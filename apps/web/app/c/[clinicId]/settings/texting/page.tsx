@@ -83,7 +83,7 @@ export default function TextingSettings() {
         </p>
       )}
       {!writable && <Alert className="mb-6">You can read these settings. A practice manager or owner can change them.</Alert>}
-      <fieldset disabled={!writable || save.isPending} className="min-w-0 space-y-6 pb-24">
+      <fieldset disabled={!writable || save.isPending} className="min-w-0 space-y-6 pb-24 max-md:pb-44">
         <Section id="texting" title="Texting" description={'What the assistant may text a caller during a call, after they say yes. Texts go only to the number they are calling from, or the number on their file, and every text ends with "Reply STOP to opt out."'}>
           <Switch id="texting-on" label="Send texts during calls" checked={draft.enabled} onCheckedChange={(enabled) => set({ enabled })}
             hint={hosted ? 'Texts start once your text registration (A2P) is approved: Phone number, under Account in the menu.' : 'Needs Twilio Messaging on the voice service.'} />
@@ -147,7 +147,7 @@ export default function TextingSettings() {
       </fieldset>
 
       {writable && dirty && (
-        <div className="fixed inset-x-0 bottom-0 z-10 border-t border-border bg-surface/95 backdrop-blur md:left-16 xl:left-60">
+        <div className="fixed inset-x-0 bottom-0 z-10 border-t border-border bg-surface/95 backdrop-blur max-md:bottom-[calc(3.5rem+1px+env(safe-area-inset-bottom))] md:left-16 xl:left-60">
           <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3 md:px-8">
             <p className="text-sm text-text-muted">You have unsaved changes.</p>
             <div className="flex gap-2">

@@ -166,3 +166,16 @@ test('D2: a refused Settings save says each problem under its field, with no dia
   await expect(page.locator('#vip').getByText(message!, { exact: true })).toHaveCount(1);
   await page.reload();
 });
+
+test('D2: on a phone the Settings save bar sits above the menu, so its message and Save changes can be reached', async ({ browser }) => {
+  const page = await openAs(browser, 'manager', (p) => p.setViewportSize({ width: 390, height: 844 }));
+  await page.goto(`/c/${clinicOf(page)}/settings`);
+  const minutes = page.locator('#visits [id^="item-"]').first().getByLabel('Minutes', { exact: true });
+  await minutes.fill('25');
+  const save = page.getByRole('button', { name: 'Save changes' });
+  const menu = page.getByRole('navigation', { name: 'Main' }).last();
+  const [bar, nav] = [await save.boundingBox(), await menu.boundingBox()];
+  expect(bar!.y + bar!.height).toBeLessThanOrEqual(nav!.y + 1);
+  await page.getByRole('button', { name: 'Discard' }).click();
+  await expect(save).toHaveCount(0);
+});

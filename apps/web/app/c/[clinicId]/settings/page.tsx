@@ -306,7 +306,7 @@ export default function Settings() {
             ))}
           </ul>
         </nav>
-      <fieldset disabled={!writable || save.isPending} className="min-w-0 space-y-6 pb-24" data-settings-form>
+      <fieldset disabled={!writable || save.isPending} className="min-w-0 space-y-6 pb-24 max-md:pb-44" data-settings-form>
         <Section id="greeting-voice" title="Greeting and voice" description="Callers must hear that they are talking to an AI assistant. The greeting cannot be saved without it.">
           <Field label="Clinic name" htmlFor="name" path="name"><Input id="name" required maxLength={100} autoComplete="off" value={c.name} onChange={(e) => rename({ name: e.target.value })} /></Field>
           <div className="grid gap-4 sm:grid-cols-2">
@@ -645,7 +645,7 @@ export default function Settings() {
       </div>
 
       {writable && dirty && (
-        <div className="fixed inset-x-0 bottom-0 z-10 border-t border-border bg-surface/95 backdrop-blur md:left-16 xl:left-60">
+        <div className="fixed inset-x-0 bottom-0 z-10 border-t border-border bg-surface/95 backdrop-blur max-md:bottom-[calc(3.5rem+1px+env(safe-area-inset-bottom))] md:left-16 xl:left-60">
           <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3 md:px-8">
             {issues.length
               ? (
