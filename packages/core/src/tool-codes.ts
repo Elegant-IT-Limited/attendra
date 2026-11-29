@@ -78,6 +78,7 @@ export const TOOL_CODES: Record<string, string> = {
   no_clear_yes: 'ask the words given (a plain yes is enough); answer a question first if they asked one',
   ask_readback_again: 'the last answer was to another question: ask the words given, then wait for their yes',
   wants_change: 'ask the words given, then propose the change they want',
+  confirm_action: 'nothing is done yet: ask the words given as your one question and wait; on their clear yes call the same tool again with the same details and caller_answer; on a no or a change nothing is done',
   // requests, texts and the end of the call
   ask_first: 'take nothing yet: say the words given and wait for their answer',
   medical_question: 'say the words given, word for word, then wait for their choice',

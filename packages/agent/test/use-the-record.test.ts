@@ -19,7 +19,7 @@ describe('caller ID', () => {
   it('never asks the name, and a new pet joins the owner on file', async () => {
     const c = await w.call('+17205550173', { clinic });
     c.caller('Hi, I\'d like to book a check-up for a new pet, my puppy, a boy, about four months old.');
-    const out = await c.delegate([{ tool: 'register_patient', args: { pet_name: 'Rolo', owner_name: null, species: null, sex: null, birthday_or_age: null, phone: null } }]);
+    const out = await c.confirm({ tool: 'register_patient', args: { pet_name: 'Rolo', owner_name: null, species: null, sex: null, birthday_or_age: null, phone: null } });
     expect(out.errors).toEqual([null]);
     expect(out.results[0]!.data.registered).toBe(true);
     expect(c.state.verifiedPatient).toMatchObject({ firstName: 'Rolo', species: 'dog', guardianName: 'Daniel Brooks' });
@@ -83,7 +83,7 @@ describe('a number the caller says', () => {
     expect(visits.errors).toEqual(['not_verified']);
     expect(handed(visits)).not.toMatch(/linh|ruiz|last visit/i);
     // the request for the team goes through
-    const request = await c.delegate([{ tool: 'create_callback', args: { reason: 'wants a check-up for Biscuit', callback_number: null, topic: null } }]);
+    const request = await c.confirm({ tool: 'create_callback', args: { reason: 'wants a check-up for Biscuit', callback_number: null, topic: null } });
     expect(request.errors).toEqual([null]);
     expect(c.state.memory.verified).toBeNull();
   });
@@ -107,7 +107,7 @@ describe('a number the caller says', () => {
   it('a new pet on a known number is added under its owner whatever name the caller gave', async () => {
     const c = await onWeb();
     c.caller('I\'m Sam, and it\'s for a new kitten, a girl, three months old.');
-    const out = await c.delegate([{ tool: 'register_patient', args: { pet_name: 'Fig', owner_name: 'Sam', species: null, sex: null, birthday_or_age: null, phone: '720 555 0172' } }]);
+    const out = await c.confirm({ tool: 'register_patient', args: { pet_name: 'Fig', owner_name: 'Sam', species: null, sex: null, birthday_or_age: null, phone: '720 555 0172' } });
     expect(out.errors).toEqual([null]);
     expect(c.state.verifiedPatient).toMatchObject({ firstName: 'Fig', guardianName: 'Linh Nguyen' });
     const [task] = (await w.t.owner.execute(sql`select details_enc from tasks where call_id = ${c.callId} and type = 'review'`)).rows as { details_enc: string }[];

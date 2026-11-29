@@ -30,3 +30,16 @@ describe('MP: one master block on both call paths', () => {
     expect(toolsBackendInstructions(clinics[0]!)).toContain('Never mention a tool, a backend');
   });
 });
+
+describe('CF1 and S1 in the master block', () => {
+  it('CF1: every action waits for a clear yes to the tool\'s read-back, one confirmation, with the exceptions', () => {
+    expect(block).toContain('is done only on the caller\'s clear yes to its read-back');
+    expect(block).toContain('One confirmation per action, never a second; steps asked for together get one read-back.');
+    expect(block).toContain('Emergency instructions and answers to questions need no confirmation; a text the caller asked for is already their yes.');
+  });
+
+  it('S1: at most two short sentences a turn, one acknowledgement at most and none when the answer is ready', () => {
+    expect(block).toContain('at most two short sentences a turn');
+    expect(block).toContain('at most one short acknowledgement and none when the answer is ready');
+  });
+});

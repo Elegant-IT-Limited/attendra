@@ -30,7 +30,7 @@ describe('G5: the pending-question state', () => {
     expect(c.state.memory.asked).toMatchObject({ kind: 'readback', pendingAction: { tool: 'commit_pending', kind: 'book', seq: c.state.pending!.seq } });
     c.readBack('Shall I book it?');
     c.caller('Yes.');
-    const done = await c.delegate([{ tool: 'commit_pending', args: {} }]);
+    const done = await c.delegate([{ tool: 'commit_pending', args: { caller_answer: 'yes' } }]);
     expect(done.errors).toEqual([null]);
     // a settled question is gone: nothing waits for an answer
     expect(c.state.memory.asked).toBeNull();
@@ -67,7 +67,7 @@ describe('G5: the pending-question state', () => {
     await c.delegate([{ tool: 'find_slots', args: { visit_type_id: 'vt_sick', provider_id: null, from_date: '2026-10-02', part_of_day: 'any' } }]);
     expect(c.state.memory.asked?.kind).toBe('slot_offer');
     c.caller('Yes.');
-    const out = await c.delegate([{ tool: 'commit_pending', args: {} }]);
+    const out = await c.delegate([{ tool: 'commit_pending', args: { caller_answer: 'yes' } }]);
     expect(out.errors[0]).toBe('ask_readback_again');
     expect(c.state.outcome).not.toBe('booked');
     // the read-back is asked again, and it is the question waiting now
@@ -94,7 +94,7 @@ describe('REV-3: switching pets with a change waiting settles it, never drops it
     expect(c.state.pending).not.toBeNull();
     expect(c.state.memory.asked).toMatchObject({ kind: 'readback', pendingAction: { kind: 'book', patientId: biscuit } });
     c.caller('Yes, book that one.');
-    const done = await c.delegate([{ tool: 'commit_pending', args: {} }]);
+    const done = await c.delegate([{ tool: 'commit_pending', args: { caller_answer: 'yes' } }]);
     expect(done.errors).toEqual([null]);
     const booked = await w.backend.scheduler.upcoming(clinic.id, biscuit, new Date('2026-09-28T00:00:00Z'));
     expect(booked.length).toBeGreaterThan(0);
@@ -111,7 +111,7 @@ describe('REV-3: switching pets with a change waiting settles it, never drops it
     await c.delegate([{ tool: 'propose_booking', args: () => ({ slot_id: firstOffered(c), replaces_appointment_id: null }) }]);
     c.readBack('¿Lo reservo?');
     c.caller('Sí.');
-    await c.delegate([{ tool: 'commit_pending', args: {} }]);
+    await c.delegate([{ tool: 'commit_pending', args: { caller_answer: 'yes' } }]);
     const [visit] = await w.backend.scheduler.upcoming(clinic.id, biscuit, new Date('2026-09-28T00:00:00Z'));
     c.caller('Mejor cancélela.');
     await c.delegate([{ tool: 'list_appointments', args: {} }, { tool: 'propose_cancellation', args: { appointment_id: visit!.id } }]);
@@ -122,7 +122,7 @@ describe('REV-3: switching pets with a change waiting settles it, never drops it
     expect(JSON.stringify(out.results[0]!.data)).toContain(readback);
     expect(c.state.memory.asked).toMatchObject({ kind: 'readback', pendingAction: { kind: 'cancel', patientId: biscuit } });
     c.caller('No, déjela.');
-    const no = await c.delegate([{ tool: 'commit_pending', args: {} }]);
+    const no = await c.delegate([{ tool: 'commit_pending', args: { caller_answer: 'yes' } }]);
     expect(no.errors[0]).toBe('no_clear_yes');
     const still = await w.backend.scheduler.upcoming(clinic.id, biscuit, new Date('2026-09-28T00:00:00Z'));
     expect(still.map((a) => a.id)).toContain(visit!.id);

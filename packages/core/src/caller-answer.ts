@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { z } from 'zod';
-import { withoutDoneCheck } from './confirmation';
+import { asksToConfirm, withoutDoneCheck } from './confirmation';
 import { detectEmergencies } from './emergency';
 import { LANGUAGES, normalise, PACKS } from './locales';
 import { isMedicalQuestion } from './medical';
@@ -15,7 +15,7 @@ import { isMedicalQuestion } from './medical';
 export const CALLER_ANSWERS = ['yes', 'no', 'change', 'unclear'] as const;
 export type CallerAnswer = (typeof CALLER_ANSWERS)[number];
 export const CallerAnswerArg = z.enum(CALLER_ANSWERS).nullable().default(null)
-  .describe('The caller\'s answer to the question this acts on, as you heard it: yes, no, change (they want something else), or unclear. Null when nothing was asked.');
+  .describe('The caller\'s answer to the question this acts on, as you heard it: yes, no, change (they want something else), or unclear. An action is done only on yes to its read-back; null when nothing was asked yet.');
 
 /** Why code vetoed a yes: the caller's words hedge, say no, or name danger or a medical question. */
 export type AnswerVeto = 'hedge' | 'no' | 'danger' | 'medical';
@@ -33,7 +33,8 @@ export function answerVeto(callerAnswer: string): AnswerVeto | null {
   if (SAYS_NO.test(t)) return 'no';
   if (detectEmergencies(callerAnswer).some((m) => m.kind !== 'general')) return 'danger';
   if (isMedicalQuestion(callerAnswer, { quantities: false })) return 'medical';
-  if (LANGUAGES.some((l) => PACKS[l].hedge.test(t))) return 'hedge';
+  // "could you just confirm it?" asks for the change itself: a question, but no doubt about it
+  if (LANGUAGES.some((l) => PACKS[l].hedge.test(t)) && !asksToConfirm(callerAnswer)) return 'hedge';
   return null;
 }
 

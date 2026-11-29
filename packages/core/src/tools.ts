@@ -27,6 +27,8 @@ export const ToolArgs = {
     // female, male, other, or undisclosed when they prefer not to say: asked, never guessed from a name or a voice
     gender: Gender,
     phone: z.string().min(3).max(30).nullable().default(null), guardian_name: z.string().trim().min(3).max(120).nullable().default(null),
+    // the caller's answer to the read-back of these details (CF1): added only on a clear yes
+    caller_answer: CallerAnswerArg,
   }),
   // date: the day a question is about ("who is the vet on 13/02?"), as YYYY-MM-DD from the date table; null when none (G6, REV-7)
   get_clinic_info: z.object({ question: z.string().min(2), date: IsoDate.nullable().default(null) }),

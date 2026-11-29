@@ -89,7 +89,7 @@ describe('an owner caller ID knows picks from their pets', () => {
         // a pet named straight away gets the same answer too, with nothing looked up
         const named = await c.delegate([{ tool: 'verify_caller', args: { owner_name: name, pet_name: 'Biscuit', phone } }]);
         // the next step is a request for the team, which goes through
-        const request = await c.delegate([{ tool: 'create_callback', args: { reason: 'wants a check-up', callback_number: null, topic: null } }]);
+        const request = await c.confirm({ tool: 'create_callback', args: { reason: 'wants a check-up', callback_number: null, topic: null } });
         return { c, out, named, request };
       };
       const client = await said('720 555 0172', '720-555-0172', 'Jordan Lee');

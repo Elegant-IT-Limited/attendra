@@ -54,6 +54,8 @@ const noticeText = (hours: number) => (hours % 24 === 0 ? `${hours / 24} ${hours
 const capitalFirst = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 /** "a sick visit", "an exam". */
 const withArticle = (s: string) => `${/^[aeiou]/i.test(s) ? 'an' : 'a'} ${s}`;
+// A date of birth as said: "March 3, 2019".
+const birthDay = (date: string) => { const d = dateParts(date); return `${MONTHS[d.month - 1]} ${d.day}, ${date.slice(0, 4)}`; };
 
 /** A note written to follow a comma, said as a sentence of its own. */
 const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -195,6 +197,15 @@ export const en: LanguagePack = {
     callbackNoted: "That's noted: the team will call you back.",
     petAdded: ({ pet }) => `${pet} is now registered with us.`,
     oldVisitStillOn: "The new time is booked, but I couldn't cancel the old one. Would you like the team to call you to sort it out?",
+    registerPetReadback: ({ pet, species, age, years, owner }) => `${[pet, withArticle(species.toLowerCase()), years !== null ? `${years} year${years === 1 ? '' : 's'} old` : age, owner ? `under ${owner}` : null].filter(Boolean).join(', ')}, right?`,
+    registerPatientReadback: ({ name, born }) => `${name}, born ${birthDay(born)}, right?`,
+    callbackReadback: ({ number }) => `I'll ask the team to call you back at ${number ?? 'this number'}. Okay?`,
+    refillReadback: ({ pet, medication, texts }) => `I'll send the team a refill request for ${pet ? `${pet}'s ` : ''}${medication}${texts ? ' and text you their answer; message and data rates may apply' : ''}. Okay?`,
+    stillRegister: ({ pet }) => `And do you still want me to add ${pet}?`,
+    stillCallback: 'And do you still want the team to call you back?',
+    stillRefill: 'And do you still want me to send the refill request?',
+    requestNotSent: "Okay, I won't send it.",
+    notDoneYet: ({ readback }) => (readback ? `Sorry, that isn't done yet. ${readback}` : "Sorry, that isn't done yet."),
   },
   keptAsIs: "Okay, I'll leave it as it is.",
   whatToChange: 'Sure, what would you like to change?',

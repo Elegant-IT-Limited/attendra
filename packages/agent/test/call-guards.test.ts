@@ -81,7 +81,32 @@ describe('no result without a tool', () => {
     expect(claimsIn('Le he enviado un mensaje de confirmación.')).toEqual(['texted']);
     expect(claimsIn('I\'ll text a confirmation to the number on file.')).toEqual([]);
     expect(claimsIn('Le enviaré una confirmación por mensaje al número de su ficha.')).toEqual([]);
-    expect(claimsIn('I\'ve sent the refill request to the team.')).toEqual([]);
+    // not a text: a request for the team, which only a request made on the call backs (CF1, FND-1108-5)
+    expect(claimsIn('I\'ve sent the refill request to the team.')).toEqual(['requested']);
+  });
+
+  it('FND-1108-5: an action claimed with no tool behind it cuts the reply at once and is corrected in words, with the question waiting', async () => {
+    const c = await w.call('+17205550172', { clinic: open });
+    c.caller('Hi, Linh Nguyen. Can Biscuit come in Thursday for a sick visit?');
+    await c.delegate([{ tool: 'verify_caller', args: { owner_name: 'Linh Nguyen', pet_name: 'Biscuit' } }, { tool: 'find_slots', args: { visit_type_id: 'vt_sick', provider_id: null, from_date: '2026-10-01', part_of_day: 'any' } }]);
+    c.caller('The first one.');
+    await c.delegate([{ tool: 'propose_booking', args: () => ({ slot_id: [...c.state.offered.keys()][0]!, replaces_appointment_id: null }) }]);
+    // the claim comes in the middle of the reply, word by word: corrected as soon as its words are in
+    expect(c.agent.onAgentTranscript('Perfect,', 5000, 5200)).toEqual([]);
+    const out = c.agent.onAgentTranscript(" I've booked Biscuit for Thursday.", 5200, 6400);
+    expect(out).toHaveLength(1);
+    expect(out[0]).toMatchObject({ type: 'instructions', cut: true });
+    expect(instructions(out)).toContain("Sorry, that isn't done yet. Shall I book");
+    // in Spanish, a pet said to be registered with none added
+    const es = await w.call('+17205550190', { clinic: open });
+    es.caller('Hola, quiero registrar a mi gata Luna.');
+    const added = es.agent.onAgentTranscript('Listo, Luna ya está registrada.', 3000, 4000);
+    expect(added[0]).toMatchObject({ type: 'instructions', cut: true });
+    expect(instructions(added)).toContain('Perdón, eso todavía no está hecho.');
+    expect(claimsIn('Bella is now registered with us.')).toEqual(['registered']);
+    expect(claimsIn("Okay, I've passed that on to the team, and someone will call you back.")).toEqual(['requested']);
+    expect(claimsIn('Le he enviado su solicitud al equipo.')).toEqual(['requested']);
+    expect(claimsIn("I'll ask the team to call you back at this number. Okay?")).toEqual([]);
   });
 
   it('a vet\'s day said before any lookup is a claim; after a slot search it is the schedule (batch 1c, live runs)', async () => {
@@ -146,6 +171,12 @@ describe('helpful within the rules', () => {
     await c.delegate([{ tool: 'verify_caller', args: { owner_name: null, pet_name: 'Luna', phone: '720 555 0174' } }]);
     c.caller('Just have someone call me back about her food.');
     const out = await c.delegate([{ tool: 'create_callback', args: { reason: 'Question about Luna\'s food', callback_number: null } }]);
-    expect(out.errors).toEqual([null]);
+    // read back first (CF1), on the number already given: never asked for it again
+    expect(out.errors).toEqual(['confirm_action']);
+    expect(String(out.results[0]!.data.say)).toMatch(/I'll ask the team to call you back at .*Okay\?/);
+    c.assistant(String(out.results[0]!.data.say));
+    c.caller('Yes.');
+    const yes = await c.confirm({ tool: 'create_callback', args: { reason: 'Question about Luna\'s food', callback_number: null, caller_answer: 'yes' } });
+    expect(yes.errors).toEqual([null]);
   });
 });

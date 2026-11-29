@@ -58,7 +58,7 @@ describe('booking over the phone', () => {
 
     c.assistant('Tuesday, September 29 at 8:00 AM with Dr. Nkem Okafor for a sick visit. Shall I book it?');
     c.caller('Yes, that works.');
-    const done = await c.delegate([{ tool: 'commit_pending', args: {} }]);
+    const done = await c.delegate([{ tool: 'commit_pending', args: { caller_answer: 'yes' } }]);
     expect(spoken(done)).toContain('"booked":true');
     expect(await bookings()).toHaveLength(1);
     expect(w.sms).toMatchObject([{ to: '+13035550147', template: 'booking_confirmed', language: 'en' }]);
@@ -79,7 +79,7 @@ describe('booking over the phone', () => {
       const proposed = await c.delegate([{ tool: 'propose_booking', args: () => ({ slot_id: [...c.state.offered.keys()][0]!, replaces_appointment_id: null }) }]);
       c.readBack('Tuesday at 8 with Dr. Okafor, and I will text you a confirmation. Shall I book it?');
       c.caller(answer);
-      return { proposed, callId: c.callId, done: await c.delegate([{ tool: 'commit_pending', args: {} }]) };
+      return { proposed, callId: c.callId, done: await c.delegate([{ tool: 'commit_pending', args: { caller_answer: 'yes' } }]) };
     };
     const before = w.sms.length;
     const had = new Set((await bookings()).map((a) => a.id));
@@ -105,7 +105,7 @@ describe('booking over the phone', () => {
     await c.delegate([{ tool: 'propose_booking', args: () => ({ slot_id: [...c.state.offered.keys()][0]!, replaces_appointment_id: null }) }]);
     c.readBack('Shall I book Tuesday at 1 PM?');
     c.caller('Hmm, maybe, is there anything Thursday?');
-    const out = await c.delegate([{ tool: 'commit_pending', args: {} }]);
+    const out = await c.delegate([{ tool: 'commit_pending', args: { caller_answer: 'yes' } }]);
     expect(out.errors).toEqual(['no_clear_yes']);
     expect(await bookings()).toHaveLength(1); // still only the one from the previous call
   });
@@ -144,7 +144,7 @@ describe('booking over the phone', () => {
     // cased and spaced differently, or the date said another way, it is still the same details
     await c.delegate([{ tool: 'verify_caller', args: { full_name: 'ana  REYES', date_of_birth: '6/1/1988' } }]);
     expect(c.state.verifyAttempts).toBe(1);
-    const added = await c.delegate([{ tool: 'register_patient', args: { first_name: 'Ana', last_name: 'Reyes', date_of_birth: 'June 1 1988', gender: 'female' } }]);
+    const added = await c.confirm({ tool: 'register_patient', args: { first_name: 'Ana', last_name: 'Reyes', date_of_birth: 'June 1 1988', gender: 'female' } });
     expect(added.errors).toEqual([null]);
     expect(c.state.verifiedPatient).toMatchObject({ firstName: 'Ana', isNew: true });
     // a pet: the same owner, pet and phone again use no try either
@@ -186,9 +186,9 @@ describe('booking over the phone', () => {
     const c = await w.call('+13035550199');
     const missing = await c.delegate([{ tool: 'verify_caller', args: { full_name: 'Ana Reyes', date_of_birth: 'June 1 2018' } }]);
     expect(missing.errors).toEqual(['not_verified']);
-    const child = await c.delegate([{ tool: 'register_patient', args: { first_name: 'Ana', last_name: 'Reyes', date_of_birth: 'June 1 2018', gender: 'female' } }]);
+    const child = await c.confirm({ tool: 'register_patient', args: { first_name: 'Ana', last_name: 'Reyes', date_of_birth: 'June 1 2018', gender: 'female' } });
     expect(child.errors).toEqual(['guardian_required']);
-    await c.delegate([{ tool: 'register_patient', args: { first_name: 'Ana', last_name: 'Reyes', date_of_birth: 'June 1 2018', gender: 'female', guardian_name: 'Luis Reyes' } }]);
+    await c.confirm({ tool: 'register_patient', args: { first_name: 'Ana', last_name: 'Reyes', date_of_birth: 'June 1 2018', gender: 'female', guardian_name: 'Luis Reyes' } });
     expect(c.state.verifiedPatient).toMatchObject({ firstName: 'Ana', isNew: true });
     const annual = await c.delegate([{ tool: 'find_slots', args: { visit_type_id: 'vt_annual', provider_id: null, from_date: null, part_of_day: 'any' } }]);
     expect(annual.errors).toEqual(['new_patient_visit_type']);
@@ -203,11 +203,11 @@ describe('booking over the phone', () => {
 
   it('adds nobody before the check has found nobody, and is no way round its limit', async () => {
     const c = await w.call('+13035550198');
-    const early = await c.delegate([{ tool: 'register_patient', args: { first_name: 'Eve', last_name: 'Early', date_of_birth: 'May 5 1990', gender: 'female' } }]);
+    const early = await c.confirm({ tool: 'register_patient', args: { first_name: 'Eve', last_name: 'Early', date_of_birth: 'May 5 1990', gender: 'female' } });
     expect(early.errors).toEqual(['verify_first']);
     for (let i = 0; i < 3; i++) await c.delegate([{ tool: 'verify_caller', args: { full_name: 'Maria Delgado', date_of_birth: `January ${i + 1} 1990` } }]);
     // three wrong guesses used up: registering the real details now would be a fourth guess
-    const late = await c.delegate([{ tool: 'register_patient', args: { first_name: 'Maria', last_name: 'Delgado', date_of_birth: 'March 4 1985', gender: 'female', phone: '303-555-0147' } }]);
+    const late = await c.confirm({ tool: 'register_patient', args: { first_name: 'Maria', last_name: 'Delgado', date_of_birth: 'March 4 1985', gender: 'female', phone: '303-555-0147' } });
     expect(late.errors).toEqual(['too_many_attempts']);
     expect(c.state.verifiedPatient).toBeNull();
   });
@@ -217,7 +217,7 @@ describe('booking over the phone', () => {
     const add = async (first: string) => {
       const c = await w.call(phone);
       await c.delegate([{ tool: 'verify_caller', args: { full_name: `${first} Limit`, date_of_birth: 'May 5 1990' } }]);
-      return c.delegate([{ tool: 'register_patient', args: { first_name: first, last_name: 'Limit', date_of_birth: 'May 5 1990', gender: 'female' } }]);
+      return c.confirm({ tool: 'register_patient', args: { first_name: first, last_name: 'Limit', date_of_birth: 'May 5 1990', gender: 'female' } });
     };
     for (const first of ['Ada', 'Bea', 'Cai', 'Dee', 'Eli']) expect((await add(first)).errors).toEqual([null]);
     expect((await add('Fay')).errors).toEqual(['daily_registration_limit']);
@@ -230,15 +230,15 @@ describe('booking over the phone', () => {
     const book = async (caller: string | null, phone: string) => {
       const c = await w.call(caller, { clinic: textingOn(w.clinic) });
       c.caller('I am new, Zoe Quill, March 3 1991, sick visit');
+      await c.delegate([{ tool: 'verify_caller', args: { full_name: 'Zoe Quill', date_of_birth: 'March 3 1991', phone } }]);
+      await c.confirm({ tool: 'register_patient', args: { first_name: 'Zoe', last_name: 'Quill', date_of_birth: 'March 3 1991', gender: 'female', phone } });
       await c.delegate([
-        { tool: 'verify_caller', args: { full_name: 'Zoe Quill', date_of_birth: 'March 3 1991', phone } },
-        { tool: 'register_patient', args: { first_name: 'Zoe', last_name: 'Quill', date_of_birth: 'March 3 1991', gender: 'female', phone } },
         { tool: 'find_slots', args: { visit_type_id: 'vt_sick', provider_id: null, from_date: null, part_of_day: 'any' } },
         { tool: 'propose_booking', args: () => ({ slot_id: [...c.state.offered.keys()][0]!, replaces_appointment_id: null }) },
       ]);
       c.readBack('Just to confirm, the first time. Is that right?');
       c.caller('Yes');
-      return c.delegate([{ tool: 'commit_pending', args: {} }]);
+      return c.delegate([{ tool: 'commit_pending', args: { caller_answer: 'yes' } }]);
     };
     const before = w.sms.length;
     await book(null, '303-555-0196'); // a browser call: nothing to match the number against
@@ -434,7 +434,7 @@ describe('safety', () => {
   it('turns a refill into a staff task and never approves it', async () => {
     const c = await w.call();
     await c.delegate([{ tool: 'verify_caller', args: { full_name: 'James Whitaker', date_of_birth: '09/09/1962', phone: '303-555-0163' } }]);
-    const out = await c.delegate([{ tool: 'create_refill_request', args: { medication: 'lisinopril 10 mg', pharmacy: 'Walgreens on Colfax', callback_number: '+13035550163' } }]);
+    const out = await c.confirm({ tool: 'create_refill_request', args: { medication: 'lisinopril 10 mg', pharmacy: 'Walgreens on Colfax', callback_number: '+13035550163' } });
     expect(spoken(out)).not.toMatch(/approved/i);
     expect(c.state.outcome).toBe('task_created');
   });
@@ -443,10 +443,12 @@ describe('safety', () => {
     const create = vi.spyOn(w.backend.tasks, 'create');
     const c = await w.call(undefined, { clinic: textingOn(w.clinic) });
     await c.delegate([{ tool: 'verify_caller', args: { full_name: 'James Whitaker', date_of_birth: '09/09/1962', phone: '303-555-0163' } }]);
+    // the text of the decision is offered in the request's own read-back (CF1: one yes for both); "yes, but no text" keeps none
     const asked = await c.delegate([{ tool: 'create_refill_request', args: { medication: 'atorvastatin', pharmacy: 'Walgreens on Colfax', callback_number: '+13035550163' } }]);
-    expect(asked.errors).toEqual(['ask_text_updates']);
-    expect(spoken(asked)).toContain('Would you like a text at that number when the team has decided? Message and data rates may apply');
-    await c.delegate([{ tool: 'create_refill_request', args: { medication: 'atorvastatin', pharmacy: 'Walgreens on Colfax', callback_number: '+13035550163', text_updates: false } }]);
+    expect(asked.errors).toEqual(['confirm_action']);
+    expect(String(asked.results[0]!.data.say)).toContain('and text you their answer; message and data rates may apply');
+    c.caller('Yes, but no text please.');
+    await c.delegate([{ tool: 'create_refill_request', args: { medication: 'atorvastatin', pharmacy: 'Walgreens on Colfax', callback_number: '+13035550163', caller_answer: 'yes' } }]);
     expect(create.mock.calls.at(-1)![1].details).toMatchObject({ medication: 'atorvastatin', texts: 'no' });
     create.mockRestore();
   });
@@ -455,14 +457,14 @@ describe('safety', () => {
     const create = vi.spyOn(w.backend.tasks, 'create');
     const c = await w.call('+13035550163');
     await c.delegate([{ tool: 'verify_caller', args: { full_name: 'James Whitaker', date_of_birth: '09/09/1962', phone: null } }]);
-    await c.delegate([{ tool: 'create_refill_request', args: { medication: 'lisinopril 10 mg', pharmacy: 'Walgreens on Colfax', callback_number: null } }]);
-    await c.delegate([{ tool: 'create_callback', args: { reason: 'billing question', callback_number: null, topic: null } }]);
+    await c.confirm({ tool: 'create_refill_request', args: { medication: 'lisinopril 10 mg', pharmacy: 'Walgreens on Colfax', callback_number: null } });
+    await c.confirm({ tool: 'create_callback', args: { reason: 'billing question', callback_number: null, topic: null } });
     expect(create.mock.calls.map(([, input]) => input.details.callback_number)).toEqual(['+13035550163', '+13035550163']);
     const hidden = await w.call(null);
-    const out = await hidden.delegate([{ tool: 'create_callback', args: { reason: 'billing question', callback_number: null, topic: null } }]);
+    const out = await hidden.confirm({ tool: 'create_callback', args: { reason: 'billing question', callback_number: null, topic: null } });
     expect(out.errors).toEqual(['no_callback_number']);
     expect(spoken(out)).toContain('What\'s the best number to reach you?');
-    await hidden.delegate([{ tool: 'create_callback', args: { reason: 'billing question', callback_number: '303 555 0199', topic: null } }]);
+    await hidden.confirm({ tool: 'create_callback', args: { reason: 'billing question', callback_number: '303 555 0199', topic: null } });
     // a number said any way is kept in the one form, E.164
     expect(create.mock.calls.at(-1)![1].details.callback_number).toBe('+13035550199');
     create.mockRestore();
@@ -473,13 +475,13 @@ describe('safety', () => {
     const register = vi.spyOn(w.backend.patients, 'register');
     for (const said of ['3035550163', '(303) 555-0163', '303-555-0163', '+1 303 555 0163', '1 303 555 0163']) {
       const c = await w.call('+13035550163');
-      const out = await c.delegate([{ tool: 'create_callback', args: { reason: 'billing question', callback_number: said, topic: null } }]);
+      const out = await c.confirm({ tool: 'create_callback', args: { reason: 'billing question', callback_number: said, topic: null } });
       expect(create.mock.calls.at(-1)![1].details.callback_number, said).toBe('+13035550163');
       expect(spoken(out), said).toContain('call you back at this number');
     }
     const c = await w.call(null);
     await c.delegate([{ tool: 'verify_caller', args: { full_name: 'Robin Vale', date_of_birth: '04/05/1990', phone: '(303) 555-0181' } }]);
-    await c.delegate([{ tool: 'register_patient', args: { first_name: 'Robin', last_name: 'Vale', date_of_birth: '04/05/1990', gender: 'female', phone: '1 303 555 0181', guardian_name: null } }]);
+    await c.confirm({ tool: 'register_patient', args: { first_name: 'Robin', last_name: 'Vale', date_of_birth: '04/05/1990', gender: 'female', phone: '1 303 555 0181', guardian_name: null } });
     expect(register.mock.calls.at(-1)?.[1].phone).toBe('+13035550181');
     create.mockRestore();
     register.mockRestore();
@@ -488,13 +490,13 @@ describe('safety', () => {
   it('takes one callback per call for the same purpose, however it is worded (a test call, 2026-10-25)', async () => {
     const create = vi.spyOn(w.backend.tasks, 'create');
     const c = await w.call('+13035550163');
-    const first = await c.delegate([{ tool: 'create_callback', args: { reason: 'Call David in the morning to arrange an appointment for Ananta', callback_number: null, topic: null } }]);
-    const second = await c.delegate([{ tool: 'create_callback', args: { reason: 'Call David in the morning to arrange a new-client exam', callback_number: null, topic: null } }]);
+    const first = await c.confirm({ tool: 'create_callback', args: { reason: 'Call David in the morning to arrange an appointment for Ananta', callback_number: null, topic: null } });
+    const second = await c.confirm({ tool: 'create_callback', args: { reason: 'Call David in the morning to arrange a new-client exam', callback_number: null, topic: null } });
     expect(first.results[0]!.data.already).toBeUndefined();
     expect(second.results[0]!.data).toMatchObject({ task_id: first.results[0]!.data.task_id, already: true });
     expect(second.errors).toEqual([null]);
     // a privacy request is its own purpose
-    const privacy = await c.delegate([{ tool: 'create_callback', args: { reason: 'Privacy request: delete my data', callback_number: null, topic: null } }]);
+    const privacy = await c.confirm({ tool: 'create_callback', args: { reason: 'Privacy request: delete my data', callback_number: null, topic: null } });
     expect(privacy.results[0]!.data.task_id).not.toBe(first.results[0]!.data.task_id);
     expect(new Set(create.mock.calls.map(([, input]) => input.idempotencyKey)).size).toBe(2);
     create.mockRestore();
@@ -535,7 +537,7 @@ describe('call control', () => {
     ]);
     c.readBack('Tuesday afternoon with Dr. Okafor. Shall I book it?');
     c.caller('Yes, please book it.');
-    const done = await c.delegate([{ tool: 'commit_pending', args: {} }]);
+    const done = await c.delegate([{ tool: 'commit_pending', args: { caller_answer: 'yes' } }]);
     expect(spoken(done)).toContain('"booked":true');
     expect(spoken(done)).not.toContain("couldn't complete");
     expect(c.state.outcome).toBe('booked');
@@ -631,13 +633,13 @@ describe('review fixes', () => {
       { tool: 'propose_booking', args: (r) => ({ slot_id: firstSlot(r), replaces_appointment_id: null }) },
     ]);
     c.caller('yeah yeah'); // over the hold music, before anything was read back
-    expect((await c.delegate([{ tool: 'commit_pending', args: {} }])).errors).toEqual(['not_read_back']);
+    expect((await c.delegate([{ tool: 'commit_pending', args: { caller_answer: 'yes' } }])).errors).toEqual(['not_read_back']);
     c.readBack('Shall I book it?');
     c.caller('Hmm, maybe.');
-    expect((await c.delegate([{ tool: 'commit_pending', args: {} }])).errors).toEqual(['no_clear_yes']);
+    expect((await c.delegate([{ tool: 'commit_pending', args: { caller_answer: 'yes' } }])).errors).toEqual(['no_clear_yes']);
     c.assistant('Would you like me to book it?');
     c.caller('Yes please.');
-    expect((await c.delegate([{ tool: 'commit_pending', args: {} }])).errors).toEqual([null]);
+    expect((await c.delegate([{ tool: 'commit_pending', args: { caller_answer: 'yes' } }])).errors).toEqual([null]);
   });
 
   it('counts the read-back only when the words carry the day and time: a yes after "I found her" books nothing (batch 1c, a live run)', async () => {
@@ -651,7 +653,7 @@ describe('review fixes', () => {
     const when = c.state.pending!.when!;
     c.assistant('Thanks, Maria. I found you.');
     c.caller('Yes, please.');
-    expect((await c.delegate([{ tool: 'commit_pending', args: {} }])).errors).toEqual(['not_read_back']);
+    expect((await c.delegate([{ tool: 'commit_pending', args: { caller_answer: 'yes' } }])).errors).toEqual(['not_read_back']);
     // another time is not this one
     const other = new Date(when.start.getTime() + 60 * 60_000);
     c.assistant(`That's ${other.toLocaleString('en-US', { timeZone: when.timeZone, weekday: 'long', hour: 'numeric', minute: '2-digit' })}.`);
@@ -662,7 +664,7 @@ describe('review fixes', () => {
     c.assistant(`at ${time} with Dr. Okafor. Shall I book it?`);
     expect(c.state.pending!.readbackAtMs).not.toBeNull();
     c.caller('Yes.');
-    expect((await c.delegate([{ tool: 'commit_pending', args: {} }])).errors).toEqual([null]);
+    expect((await c.delegate([{ tool: 'commit_pending', args: { caller_answer: 'yes' } }])).errors).toEqual([null]);
   });
 
   it('a yes to the voice\'s own line with the day and time is the read-back: no second read-back; another time still needs one (batch 1c)', async () => {
@@ -677,7 +679,7 @@ describe('review fixes', () => {
     c.caller('Yes, please.');
     const proposed = await c.delegate([{ tool: 'propose_booking', args: { slot_id: slot.slot_id, replaces_appointment_id: null } }]);
     expect(proposed.results[0]!.data.heard_yes).toBe(true);
-    expect((await c.delegate([{ tool: 'commit_pending', args: {} }])).errors).toEqual([null]);
+    expect((await c.delegate([{ tool: 'commit_pending', args: { caller_answer: 'yes' } }])).errors).toEqual([null]);
     // the voice's line named another time: the proposal is read back as usual
     const other = await w.call();
     other.caller('Maria Delgado, March 4 1985, sick visit, afternoon');
@@ -691,7 +693,7 @@ describe('review fixes', () => {
     const p2 = await other.delegate([{ tool: 'propose_booking', args: { slot_id: second!.slot_id, replaces_appointment_id: null } }]);
     expect(p2.results[0]!.data.heard_yes).toBeUndefined();
     expect(String(p2.results[0]!.data.spoken)).toContain('Shall I book it?');
-    expect((await other.delegate([{ tool: 'commit_pending', args: {} }])).errors).toEqual(['not_read_back']);
+    expect((await other.delegate([{ tool: 'commit_pending', args: { caller_answer: 'yes' } }])).errors).toEqual(['not_read_back']);
   });
 
   it('keeps the yes when the planner proposes the same change again after it, as in live run 5', async () => {
@@ -709,7 +711,7 @@ describe('review fixes', () => {
     const again = await c.delegate([
       { tool: 'verify_caller', args: { full_name: 'Maria Delgado', date_of_birth: 'March 4 1985' } }, slot,
       { tool: 'propose_booking', args: (r) => ({ slot_id: firstSlot(r), replaces_appointment_id: null }) },
-      { tool: 'commit_pending', args: {} },
+      { tool: 'commit_pending', args: { caller_answer: 'yes' } },
     ]);
     expect(again.errors).toEqual([null, null, null, null]);
     expect(again.results[2]!.data.already_read_back).toBe(true);
@@ -725,7 +727,7 @@ describe('review fixes', () => {
     c2.caller('Yes.');
     const other = await c2.delegate([
       { tool: 'propose_booking', args: () => ({ slot_id: [...c2.state.offered.keys()].at(-1)!, replaces_appointment_id: null }) },
-      { tool: 'commit_pending', args: {} },
+      { tool: 'commit_pending', args: { caller_answer: 'yes' } },
     ]);
     expect(other.errors).toEqual([null, 'not_read_back']);
   });
@@ -744,7 +746,7 @@ describe('review fixes', () => {
     c.readBack('Tuesday at 3 PM with Dr. Okafor for a sick visit. Would you like me to book it?'); // same turn
     c.caller('Yeah');
     c.assistant('Alright, booking that now.');
-    expect((await c.delegate([{ tool: 'commit_pending', args: {} }])).errors).toEqual([null]);
+    expect((await c.delegate([{ tool: 'commit_pending', args: { caller_answer: 'yes' } }])).errors).toEqual([null]);
   });
 
   it('ignores a cough or a breath after the yes', async () => {
@@ -760,7 +762,7 @@ describe('review fixes', () => {
     c.caller('Yes. I said yes');
     c.assistant('Thanks, I will book it.');
     c.caller('[clear throat');
-    expect((await c.delegate([{ tool: 'commit_pending', args: {} }])).errors).toEqual([null]);
+    expect((await c.delegate([{ tool: 'commit_pending', args: { caller_answer: 'yes' } }])).errors).toEqual([null]);
   });
 
   it('refuses to move an appointment the caller does not have', async () => {
@@ -851,7 +853,7 @@ describe('review fixes', () => {
       ]);
       c.readBack('Monday October 5 at 8 AM. Shall I book it?');
       c.caller('Yes.');
-      const out = await c.delegate([{ tool: 'commit_pending', args: {} }]);
+      const out = await c.delegate([{ tool: 'commit_pending', args: { caller_answer: 'yes' } }]);
       expect(spoken(out)).toContain('"booked":true');
       expect(spoken(out)).toContain('"confirmation_text":"none"');
     } finally {
@@ -1037,8 +1039,8 @@ describe('the clinic\'s own kinds of request', () => {
     const [info] = (await c.delegate([{ tool: 'get_clinic_info', args: { question: 'insurance' } }])).results;
     expect(info!.data.request_topics).toEqual([{ topic: 'Insurance question', ask_for: 'The insurer and the policy number' }]);
     const create = vi.spyOn(w.backend.tasks, 'create');
-    await c.delegate([{ tool: 'create_callback', args: { reason: 'Insurance question about a claim, Aetna policy 123', callback_number: '+13035550147', topic: 'insurance QUESTION' } }]);
-    await c.delegate([{ tool: 'create_callback', args: { reason: 'Something else entirely', callback_number: '+13035550147', topic: 'Made-up topic' } }]);
+    await c.confirm({ tool: 'create_callback', args: { reason: 'Insurance question about a claim, Aetna policy 123', callback_number: '+13035550147', topic: 'insurance QUESTION' } });
+    await c.confirm({ tool: 'create_callback', args: { reason: 'Something else entirely', callback_number: '+13035550147', topic: 'Made-up topic' } });
     expect(create.mock.calls.map(([, input]) => input.details.topic ?? null)).toEqual(['Insurance question', null]);
     create.mockRestore();
   });

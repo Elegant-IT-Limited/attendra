@@ -38,7 +38,7 @@ describe('T7: the household stays in the call', () => {
   it('T7: after a pet is added, another visit is "For Tango or another pet?", never the number again', async () => {
     const c = await w.call('+13035550172', { clinic });
     c.caller("Hi, I'm Corin Vale. I want to register my new cat Tango, she's two years old.");
-    const added = await c.delegate([{ tool: 'register_patient', args: { pet_name: 'Tango', owner_name: 'Corin Vale', species: 'cat', sex: 'female', birthday_or_age: 'two years', phone: null } }]);
+    const added = await c.confirm({ tool: 'register_patient', args: { pet_name: 'Tango', owner_name: 'Corin Vale', species: 'cat', sex: 'female', birthday_or_age: 'two years', phone: null } });
     expect(added.errors).toEqual([null]);
     expect(callStateNote(c.state)).toContain('For Tango or another pet?');
     c.assistant('Tango is registered. Anything else?');
@@ -49,7 +49,7 @@ describe('T7: the household stays in the call', () => {
     // two more pets added, then back to the first: opened again, never "too many tries"
     for (const [pet, kind, words] of [['Pico', 'dog', 'Pico is a dog, a boy, one year old.'], ['Juno', 'rabbit', "Juno is a rabbit, she's six months old."]] as const) {
       c.caller(words);
-      const more = await c.delegate([{ tool: 'register_patient', args: { pet_name: pet, owner_name: null, species: kind, sex: pet === 'Pico' ? 'male' : 'female', birthday_or_age: pet === 'Pico' ? 'one year' : 'six months', phone: null } }]);
+      const more = await c.confirm({ tool: 'register_patient', args: { pet_name: pet, owner_name: null, species: kind, sex: pet === 'Pico' ? 'male' : 'female', birthday_or_age: pet === 'Pico' ? 'one year' : 'six months', phone: null } });
       expect(more.errors, pet).toEqual([null]);
       c.assistant(`${pet} is registered.`);
     }
@@ -70,7 +70,7 @@ describe('T8: a visit moved from one pet to another', () => {
     await c.delegate([{ tool: 'propose_booking', args: { slot_id: (found.results[0]!.data.slots as { slot_id: string }[])[0]!.slot_id, replaces_appointment_id: null } }]);
     c.readBack('Shall I book it?');
     c.caller('Yes.');
-    await c.delegate([{ tool: 'commit_pending', args: {} }]);
+    await c.delegate([{ tool: 'commit_pending', args: { caller_answer: 'yes' } }]);
     const biscuit = c.state.verifiedPatient!.id;
     const [visit] = await w.backend.scheduler.upcoming(clinic.id, biscuit, new Date('2026-10-01T00:00:00Z'));
     const texts = w.sms.length;
@@ -80,7 +80,7 @@ describe('T8: a visit moved from one pet to another', () => {
     expect(c.state.pending?.readback).toMatch(/from Biscuit to Mochi/);
     c.readBack('Shall I?');
     c.caller('Yes, please.');
-    const done = await c.delegate([{ tool: 'commit_pending', args: {} }]);
+    const done = await c.delegate([{ tool: 'commit_pending', args: { caller_answer: 'yes' } }]);
     expect(done.errors).toEqual([null]);
     expect(await w.backend.scheduler.upcoming(clinic.id, biscuit, new Date('2026-10-01T00:00:00Z'))).toEqual([]);
     const mochi = c.state.verifiedPatient!;
@@ -101,7 +101,7 @@ describe('T10: one registration question at a time', () => {
     expect(said(out)).not.toMatch(/the kind of animal, its sex/);
     expect(said(out)).toContain('Is Pixel a boy or a girl?');
     c.caller("He's a boy.");
-    const next = await c.delegate([{ tool: 'register_patient', args: { pet_name: 'Pixel', owner_name: 'Corin Vale', species: 'dog', sex: 'male', birthday_or_age: null, phone: null } }]);
+    const next = await c.confirm({ tool: 'register_patient', args: { pet_name: 'Pixel', owner_name: 'Corin Vale', species: 'dog', sex: 'male', birthday_or_age: null, phone: null } });
     expect(next.errors).toEqual(['unclear_age']);
     expect(said(next)).toContain('How old is Pixel, roughly?');
     expect(questions(said(next))).toBe(1);
@@ -116,29 +116,30 @@ describe('T11: a fragment in another language is confirmed before it is used', (
     c.caller("Hi, I'm Corin Vale. I'd like to add a new dog, a girl, about one year old.");
     c.assistant("What is your dog's name?");
     c.caller('Es Sunny.');
-    const out = await c.delegate([{ tool: 'register_patient', args: { pet_name: 'Sunny', name_said: 'Sunny', owner_name: 'Corin Vale', species: 'dog', sex: 'female', sex_said: 'a girl', birthday_or_age: 'about one year', phone: null } }]);
+    const out = await c.confirm({ tool: 'register_patient', args: { pet_name: 'Sunny', name_said: 'Sunny', owner_name: 'Corin Vale', species: 'dog', sex: 'female', sex_said: 'a girl', birthday_or_age: 'about one year', phone: null } });
     expect(out.errors).toEqual([null]);
   });
 
-  it('T11: a name the caller never said ("Sonny" for "Es Sunny.") is asked back ("Sonny is the pet\'s name, right?") and used on a yes', async () => {
+  it('T11: a name the caller never said ("Sonny" for "Es Sunny.") is checked back with them in the one-line read-back and used on a yes (S2)', async () => {
     const c = await w.call('+13035550176', { clinic });
     c.caller("Hi, I'm Corin Vale. I'd like to add a new dog, a girl, about one year old.");
     c.assistant("What is your dog's name?");
     c.caller('Es Sunny.');
-    const out = await c.delegate([{ tool: 'register_patient', args: { pet_name: 'Sonny', name_said: 'Sonny', owner_name: 'Corin Vale', species: 'dog', sex: 'female', sex_said: 'a girl', birthday_or_age: 'about one year', phone: null } }]);
-    expect(out.errors).toEqual(['confirm_pet_name']);
-    expect(said(out)).toContain("Sonny is the pet's name, right?");
+    const sonny = { tool: 'register_patient', args: { pet_name: 'Sonny', name_said: 'Sonny', owner_name: 'Corin Vale', species: 'dog', sex: 'female', sex_said: 'a girl', birthday_or_age: 'about one year', phone: null } } as const;
+    const out = await c.delegate([sonny]);
+    expect(out.errors).toEqual(['confirm_action']);
+    expect(said(out)).toContain('Sonny, a dog, about one year, under Corin, right?');
     expect(c.state.verifiedPatient).toBeNull();
-    c.assistant("Sonny is the pet's name, right?");
+    c.assistant(said(out));
     c.caller('Yes.');
-    const added = await c.delegate([{ tool: 'register_patient', args: { pet_name: 'Sonny', name_said: 'Sonny', owner_name: 'Corin Vale', species: 'dog', sex: 'female', sex_said: 'a girl', birthday_or_age: 'about one year', phone: null } }]);
+    const added = await c.delegate([{ ...sonny, args: { ...sonny.args, caller_answer: 'yes' } }]);
     expect(added.errors).toEqual([null]);
   });
 
   it('T11: a name said in a sentence of the call\'s own language is used at once', async () => {
     const c = await w.call('+13035550175', { clinic });
     c.caller("Hi, I'm Corin Vale. I'd like to add my new dog Sunny, she's about one year old.");
-    const added = await c.delegate([{ tool: 'register_patient', args: { pet_name: 'Sunny', owner_name: 'Corin Vale', species: 'dog', sex: 'female', birthday_or_age: 'about one year', phone: null } }]);
+    const added = await c.confirm({ tool: 'register_patient', args: { pet_name: 'Sunny', owner_name: 'Corin Vale', species: 'dog', sex: 'female', birthday_or_age: 'about one year', phone: null } });
     expect(added.errors).toEqual([null]);
   });
 });
@@ -211,7 +212,7 @@ describe('T13: a pet added on the calling number makes the call verified', () =>
   it('T13: register_patient under caller ID is a verified caller, as the calls list reads it', async () => {
     const c = await w.call('+13035550176', { clinic });
     c.caller("Hi, I'm Corin Vale. I want to register my new cat Tango, she's two years old.");
-    const added = await c.delegate([{ tool: 'register_patient', args: { pet_name: 'Tango', owner_name: 'Corin Vale', species: 'cat', sex: 'female', birthday_or_age: 'two years', phone: null } }]);
+    const added = await c.confirm({ tool: 'register_patient', args: { pet_name: 'Tango', owner_name: 'Corin Vale', species: 'cat', sex: 'female', birthday_or_age: 'two years', phone: null } });
     expect(added.results[0]!.data).toMatchObject({ registered: true, verified: true });
   });
 });
@@ -220,7 +221,7 @@ describe('T8: a visit moved to another pet keeps to the vets who see that animal
   it('T8: moving a visit with a dogs-and-cats vet to a rabbit is refused plainly, with the vet who sees rabbits offered', async () => {
     const c = await w.call('+17205550172', { clinic });
     c.caller("Hi, Linh Nguyen. I want to add my new rabbit Clover, she's one year old.");
-    const added = await c.delegate([{ tool: 'register_patient', args: { pet_name: 'Clover', owner_name: 'Linh Nguyen', species: 'rabbit', sex: 'female', birthday_or_age: 'one year', phone: null } }]);
+    const added = await c.confirm({ tool: 'register_patient', args: { pet_name: 'Clover', owner_name: 'Linh Nguyen', species: 'rabbit', sex: 'female', birthday_or_age: 'one year', phone: null } });
     expect(added.errors).toEqual([null]);
     c.assistant('Clover is registered.');
     c.caller('And Biscuit, can he see Dr. Bell on Friday?');
@@ -229,7 +230,7 @@ describe('T8: a visit moved to another pet keeps to the vets who see that animal
     await c.delegate([{ tool: 'propose_booking', args: { slot_id: (found.results[0]!.data.slots as { slot_id: string }[])[0]!.slot_id, replaces_appointment_id: null } }]);
     c.readBack('Shall I book it?');
     c.caller('Yes.');
-    expect((await c.delegate([{ tool: 'commit_pending', args: {} }])).errors).toEqual([null]);
+    expect((await c.delegate([{ tool: 'commit_pending', args: { caller_answer: 'yes' } }])).errors).toEqual([null]);
     const [visit] = await w.backend.scheduler.upcoming(clinic.id, c.state.verifiedPatient!.id, new Date('2026-10-02T00:00:00Z'));
     c.caller('Actually, give that visit to Clover.');
     const out = await c.delegate([{ tool: 'move_visit_to_pet', args: { appointment_id: visit!.id, pet_name: 'Clover' } }]);
@@ -274,7 +275,7 @@ describe('PR2 review', () => {
     await c.delegate([{ tool: 'propose_booking', args: { slot_id: slot, replaces_appointment_id: null } }]);
     c.readBack('Shall I book it?');
     c.caller('Yes.');
-    await c.delegate([{ tool: 'commit_pending', args: {} }]);
+    await c.delegate([{ tool: 'commit_pending', args: { caller_answer: 'yes' } }]);
     const biscuit = c.state.verifiedPatient!.id;
     const [visit] = await w.backend.scheduler.upcoming(clinic.id, biscuit, new Date('2026-10-13T00:00:00Z'));
     await w.backend.scheduler.book(clinic.id, { patientId: w.patientIds.mochi!, callId: c.callId, idempotencyKey: 'mochi-busy', slot: { id: 'x', providerId: 'prov_bell', visitTypeId: 'vt_sick', start: visit!.start, end: new Date(visit!.start.getTime() + 20 * 60_000) } });
@@ -282,7 +283,7 @@ describe('PR2 review', () => {
     await c.delegate([{ tool: 'move_visit_to_pet', args: { appointment_id: visit!.id, pet_name: 'Mochi' } }]);
     c.readBack('Shall I?');
     c.caller('Yes.');
-    const done = await c.delegate([{ tool: 'commit_pending', args: {} }]);
+    const done = await c.delegate([{ tool: 'commit_pending', args: { caller_answer: 'yes' } }]);
     expect(done.errors[0]).toMatch(/patient_busy|swap_failed/);
     const still = await w.backend.scheduler.upcoming(clinic.id, biscuit, new Date('2026-10-13T00:00:00Z'));
     expect(still.map((a) => a.id)).toEqual([visit!.id]); // the very same visit, never cancelled and booked again
@@ -306,10 +307,10 @@ describe('PR2 review', () => {
   it('T13-review: a pet added under a number the caller said (not the one calling) does not mark the call verified', async () => {
     const c = await w.call(null, { clinic, channel: 'web' });
     c.caller("I'm Corin Vale, my new cat Tango is two years old, she's a girl. The number is 303 555 0179.");
-    let out = await c.delegate([{ tool: 'register_patient', args: { pet_name: 'Tango', owner_name: 'Corin Vale', species: 'cat', sex: 'female', birthday_or_age: 'two years', phone: '303 555 0179' } }]);
+    let out = await c.confirm({ tool: 'register_patient', args: { pet_name: 'Tango', owner_name: 'Corin Vale', species: 'cat', sex: 'female', birthday_or_age: 'two years', phone: '303 555 0179' } });
     for (let i = 0; i < 3 && out.errors[0] !== null; i++) {
       if (out.errors[0] === 'confirm_number') { c.assistant("That's 3 0 3, 5 5 5, 0 1 7 9?"); c.caller('Yes.'); }
-      out = await c.delegate([{ tool: 'register_patient', args: { pet_name: 'Tango', owner_name: 'Corin Vale', species: 'cat', sex: 'female', birthday_or_age: 'two years', phone: '303 555 0179' } }]);
+      out = await c.confirm({ tool: 'register_patient', args: { pet_name: 'Tango', owner_name: 'Corin Vale', species: 'cat', sex: 'female', birthday_or_age: 'two years', phone: '303 555 0179' } });
     }
     expect(out.results[0]!.data.registered).toBe(true);
     expect(out.results[0]!.data.verified).toBeUndefined();

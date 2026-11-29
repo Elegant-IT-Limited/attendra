@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import {
   bookableProviders, demoEmergency, detectEmergencies, joinSaid,
-  addDays, EMERGENCY_CHOICES, EMERGENCY_LINES, emergencyHandlingSummary, saysSlot, saysClockTime, saysVisitDay, bareYes, type CallerAnswer, judgeAnswer, quoteInWords, ageOn, asE164, digitByDigit, groupedNumber, heardNumber, providerName, noticeWords, relatedBookable, spokenDigits, callUsNumber, declinesText, describesPet, pointsAtPet, withoutTextRefusal, type AuditLog, dobProblem, type Gender, genderWord, type ClinicConfig, type DomainEvent, emergencyNumberFor, type EventSink, findSlots, isClearYes, isClearYesTo, asksForText, isSmallTalk, isMedicalQuestion, type KnowledgeBase, localDateOf, localName,
+  addDays, EMERGENCY_CHOICES, EMERGENCY_LINES, emergencyHandlingSummary, saysSlot, saysClockTime, saysVisitDay, bareYes, quoteInWords, ageOn, asE164, digitByDigit, groupedNumber, heardNumber, providerName, noticeWords, relatedBookable, spokenDigits, callUsNumber, declinesText, describesPet, pointsAtPet, withoutTextRefusal, type AuditLog, dobProblem, type Gender, genderWord, type ClinicConfig, type DomainEvent, emergencyNumberFor, type EventSink, findSlots, isClearYes, asksForText, isSmallTalk, isMedicalQuestion, type KnowledgeBase, localDateOf, localName,
   fold, industryPack, isOpen, isPetEmergency, LANGUAGES, normalise, localParts, matchesSpecialty, toMinutes, type Messenger, PACKS, parseDob, parsePetBirth, saidGoodbye, samePhone,
   type PatientDirectory, inProviderOrder, providerFacts, providerOrderAsked, resolveTransfer, type SchedulerAdapter, seesAge, type Slot, speakSlot, specialtyFacts, type TaskQueue,
   toolArgsFor, type ToolName, BOOKING_LEAD_MINUTES, bookingPolicy, callFacts, earliestStart, lastBookableDate, todaysHoursLine, visitTypeFacts, currentOffers, requestTopicFacts, weekHours, zonedInstant, dayShift, offerTimesLine,
@@ -14,11 +14,12 @@ import { dayReason, doesntDoType, frontDeskLine, nothingFound, vetHoursLine } fr
 import { doneAfterEmergency, justAsking } from './flow/emergency';
 import { isKindWord, unsaidPetFact } from './flow/pet-facts';
 import { askedBefore, noteAsked } from './flow/asked';
+import { type ConfirmTool, heardAnswer, keyOf, stageWrite, writeStep } from './flow/confirm';
 import { householdNames } from './flow/voice-tools';
 import type { CallState } from './call-state';
 import { answerForAsked, answersFromFaqs, asksIfOffered } from './knowledge';
 import { askedVisitWords, asksWhatVisits, bookableVisits, closestVisits, visitChoicesIn, visitSharesTopic } from './visit-offer';
-import { asksAboutTraining, asksAboutVets, asksEmergencyHandling, asksWhichVet, requestHeldForPrivacy, saysTextsNotArriving, textsNotArrivingNote, withoutMeaningAsk } from './flow/guards';
+import { asksAboutTraining, asksAboutVets, asksEmergencyHandling, asksWhichVet, offersCallback, requestHeldForPrivacy, saysTextsNotArriving, textsNotArrivingNote, withoutMeaningAsk } from './flow/guards';
 import { type UpcomingVisit, visitChangedLine, visitMeant, vetsNamedIn, whichVisitLine } from './flow/visit-pick';
 import { outOfScopeLine } from '@attendra/knowledge/scope';
 
@@ -216,6 +217,39 @@ const MEDICAL = (state: CallState) => { state.markMedicalOffer(); return refuse(
  * step is the voice's alone: TOOL_CODES says what each code means, once, in the prompt). Facts for the next step in `data`.
  */
 const refuse = (code: string, say?: string | null, data: Record<string, unknown> = {}): ToolResult => ({ ok: false, data: { error: code, ...(say ? { say } : {}), ...data } });
+
+/**
+ * The one gate before a write that is not a visit change (CF1, CF2): a new pet or patient, a request for the team. The
+ * first call with these details reads them back (`confirm_action`, the line to ask) and changes nothing; the caller's
+ * clear yes to that read-back (the voice's caller_answer, vetoed by their words) lets the next call with the same details
+ * act, once. A no or a change does nothing; an unclear answer, or an answer to another question, hears the read-back
+ * again. The voice may have read the same details back itself, in its own words, just before (`saidBack`): a yes to that
+ * is the one confirmation, never followed by a second read-back.
+ */
+function writeGate(
+  state: CallState, tool: ConfirmTool, kind: 'register' | 'request', key: string, claimed: unknown,
+  lines: () => { readback: string; stillAsk: string }, onNo: () => ToolResult, saidBack: (agentWords: string) => boolean = () => false,
+): { go: true; words: string } | { go: false; result: ToolResult } {
+  const at = writeStep(state, tool, key, claimed);
+  const pack = PACKS[state.language];
+  if (at.step === 'read_back') {
+    const lastAgent = state.turns.findLast((t) => t.speaker === 'agent');
+    const answer = lastAgent ? state.latestCallerWordsAfter(lastAgent.startMs) : '';
+    if (lastAgent && answer && saidBack(lastAgent.text) && heardAnswer(claimed, answer) === 'yes') { state.answerUsedMs = state.lastMs(); return { go: true, words: answer }; }
+    const l = lines();
+    stageWrite(state, { tool, kind, key, ...l });
+    return { go: false, result: refuse('confirm_action', l.readback) };
+  }
+  const w = state.confirmWrite!;
+  if (at.step === 'ask_again') { w.askedAtMs = state.lastMs(); return { go: false, result: refuse('ask_readback_again', w.readback) }; }
+  if (at.answer === 'yes') { state.confirmWrite = null; state.answerUsedMs = state.lastMs(); return { go: true, words: at.words }; }
+  state.confirmWrite = at.answer === 'unclear' ? w : null;
+  if (at.answer === 'no') return { go: false, result: onNo() };
+  if (at.answer === 'change') return { go: false, result: refuse('wants_change', pack.whatToChange) };
+  // asked again, shorter, and only a yes after this counts; a question is answered first
+  w.askedAtMs = state.lastMs();
+  return { go: false, result: refuse('no_clear_yes', w.readback, at.words.includes('?') || at.words.includes('¿') ? { answer_first: true } : {}) };
+}
 /** The last four digits alone, once the pet's name is known (CB11). */
 const lastFourOnly = (lang: CallState['language'], pet: string) => (lang === 'es'
   ? `¿Cuáles son los últimos cuatro dígitos del número de teléfono de la ficha de ${pet}?`
@@ -321,8 +355,6 @@ export const asksOtherVet = (text: string) => OTHER_VET.test(normalise(text));
 const askTextAgain = (lang: CallState['language'], target: 'this' | 'file') => (lang === 'es'
   ? `Para estar segura: ¿se lo mando por mensaje ${target === 'file' ? 'al número de su ficha' : 'al número desde el que llama'}? Con un sí me basta.`
   : `Just to be sure: shall I text it to ${target === 'file' ? 'the number on your file' : "the number you're calling from"}? A simple yes is fine.`);
-/** An answer to an offer that turns it down or puts it off: a no, "maybe later", "I'll remember it", any hedge. */
-const declinedOffer = (answer: string) => { const t = normalise(answer).trim(); return /^(?:no|nope|nah)\b|\blater\b|remember it|luego|despues/.test(t) || LANGUAGES.some((l) => PACKS[l].hedge.test(t)); };
 
 /**
  * A change read back and still waiting for the caller's yes when the call moves on to something else: the answer
@@ -333,6 +365,13 @@ const declinedOffer = (answer: string) => { const t = normalise(answer).trim(); 
 const SETTLES = new Set<ToolName>(['commit_pending', 'propose_booking', 'propose_cancellation', 'move_visit_to_pet', 'list_appointments', 'verify_caller', 'register_patient', 'end_call', 'transfer_call']);
 function settlePending(name: ToolName, result: ToolResult, state: CallState): ToolResult {
   const p = state.pending;
+  // a pet, a patient or a request read back and not yet answered: the same one plain question, once (CF1: a topic switch
+  // before the answer settles the action waiting first)
+  const w = state.confirmWrite;
+  if (w && !w.stillAsked && name !== w.tool && !SETTLES.has(name) && !state.emergencyLocked && !(p && p.readbackAtMs !== null && !p.stillAsked)) {
+    w.stillAsked = true;
+    return withAsk(result, w.stillAsk);
+  }
   if (!p || p.readbackAtMs === null || p.stillAsked || SETTLES.has(name) || state.emergencyLocked) return result;
   p.stillAsked = true;
   const ask = stillWantAsk(state.language, p.readback);
@@ -342,11 +381,14 @@ function settlePending(name: ToolName, result: ToolResult, state: CallState): To
   return withAsk(result, ask);
 }
 
+// A read-back of a move or a cancellation ("move Biscuit's…", "cancelar la cita…"), not of a new booking.
+const isChange = (readback: string) => /^(?:move|cancel|cambiar|cancelar) /.test(readback);
+
 /** "And do you still want me to book …?": the one plain question that settles a change still waiting (R4, REV-3). */
 function stillWantAsk(lang: CallState['language'], r: string): string {
   return lang === 'es'
-    ? `¿Y todavía quiere ${/^(cambiar|cancelar) /.test(r) ? r : `que le reserve ${r}`}?`
-    : `And do you still want me to ${/^(move|cancel) /.test(r) ? r : `book ${r}`}?`;
+    ? `¿Y todavía quiere ${isChange(r) ? r : `que le reserve ${r}`}?`
+    : `And do you still want me to ${isChange(r) ? r : `book ${r}`}?`;
 }
 
 /** A result with a question after its own words: in them when it has words to say, else as the line to ask. */
@@ -371,9 +413,19 @@ function switchPatient(state: CallState, toId: string) {
   state.offered.clear();
 }
 
+/**
+ * The question for the action waiting for the caller's yes, if any: a visit change's ("Shall I book …?") or a write's own
+ * read-back. What the correction of a claim with no tool behind it asks (FND-1108-5).
+ */
+export function readbackQuestion(state: CallState): string | null {
+  const p = state.pending;
+  if (p) return state.language === 'es' ? `¿${isChange(p.readback) ? `Quiere ${p.readback}` : `Le reservo ${p.readback}`}?` : `Shall I ${isChange(p.readback) ? p.readback : `book ${p.readback}`}?`;
+  return state.confirmWrite?.readback ?? null;
+}
+
 const askYesAgain = (lang: CallState['language'], readback: string) => (lang === 'es'
-  ? `Solo para confirmar: ${/^(cambiar|cancelar) /.test(readback) ? `¿quiere ${readback}` : `¿le reservo ${readback}`}? Con un sí me basta.`
-  : `Just to confirm: ${/^(move|cancel) /.test(readback) ? `shall I ${readback}` : `shall I book ${readback}`}? A simple yes is fine.`);
+  ? `Solo para confirmar: ${isChange(readback) ? `¿quiere ${readback}` : `¿le reservo ${readback}`}? Con un sí me basta.`
+  : `Just to confirm: ${isChange(readback) ? `shall I ${readback}` : `shall I book ${readback}`}? A simple yes is fine.`);
 
 /**
  * A visit that is none of the clinic's (grooming, a boarding stay, laser therapy; 2026-11-16): never another visit in its
@@ -872,7 +924,7 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
       if (trade.identity === 'pet') return registerPet(args, state, ctx, backend, emit, lang);
       // a new patient is added only after the check found nobody, and never as a way round its limit
       if (!state.notFound) return refuse('verify_first');
-      if (state.verifyAttempts >= MAX_VERIFY_ATTEMPTS) return refuse('too_many_attempts', PACKS[state.language].tool.tooManyAttempts);
+      if (state.verifyAttempts >= MAX_VERIFY_ATTEMPTS && state.confirmWrite?.tool !== 'register_patient') return refuse('too_many_attempts', PACKS[state.language].tool.tooManyAttempts);
       if (state.registrations >= MAX_REGISTRATIONS) return refuse('too_many_registrations', PACKS[state.language].tool.othersByDesk);
       const phone = heardPhone(clinic, args.phone) ?? ctx.callerNumber;
       if (!phone) return refuse('phone_required', askPhone(lang, false));
@@ -885,6 +937,11 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
       const first = String(args.first_name).trim();
       const last = String(args.last_name).trim();
       const gender = args.gender as Gender;
+      // read back and added only on the caller's clear yes to it (CF1)
+      const gate = writeGate(state, 'register_patient', 'register', keyOf(first, last, dob, gender, phone, guardian), args.caller_answer, () => ({
+        readback: pack.tool.registerPatientReadback({ name: `${first} ${last}`, born: dob }), stillAsk: pack.tool.stillRegister({ pet: first }),
+      }), () => refuse('wants_change', pack.whatToChange));
+      if (!gate.go) return gate.result;
       const result = await backend.patients.register(clinic.id, { firstName: first, lastName: last, dob, gender, phone, guardianName: guardian, callId: ctx.callId });
       if (result.status === 'limited') return refuse('daily_registration_limit', PACKS[state.language].tool.othersByDesk);
       switchPatient(state, result.patient.id);
@@ -1480,27 +1537,25 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
       const pending = state.pending;
       if (!pending) return refuse('nothing_pending');
       if (pending.readbackAtMs === null) return refuse('not_read_back');
-      // the caller was asked something newer since the read-back (other times, which pet, a text): their answer is to that,
-      // never a yes to this change. The read-back is asked again, and only a yes after it counts (G5)
-      if (state.memory.asked && state.memory.asked.kind !== 'readback') {
+      // the caller was asked something newer since the read-back (other times, which pet, a text, a request read back):
+      // their answer is to that, never a yes to this change; nor is a yes another write already acted on (CF2: one
+      // confirmation per action). The read-back is asked again, and only a yes after it counts (G5)
+      const asked = state.memory.asked;
+      if ((asked && (asked.kind !== 'readback' || (asked.pendingAction && asked.pendingAction.tool !== 'commit_pending'))) || state.answerUsedMs > pending.readbackAtMs) {
         pending.readbackAtMs = null;
         pending.heard = '';
         pending.proposedAtMs = state.lastMs();
         return refuse('ask_readback_again', askYesAgain(lang, pending.readback));
       }
-      // an answer naming the time offered is a yes too ("okay, 9:20 is fine"; call quality Q3)
-      const at = pending.kind === 'cancel' ? pending.start : pending.slot.start;
       // "yes, but no text": a yes to the change, and no confirmation text. After the medical line, only the words before
       // the medical question answer the read-back ("Yes. Also, how much Benadryl…"; CallState.answerAfter)
       const answer = state.answerToReadback();
       const noText = declinesText(answer);
       const words = noText ? withoutTextRefusal(answer) : answer;
       // the answer the voice heard (caller_answer), vetoed only by a hedge, a no, or danger or medical words in the caller's
-      // own answer; with none from the model, the words decide as before (G6, FND-1108-4). After the medical line with
-      // nothing said before the medical question, the answer was to the medical offer
-      const claimed = (args.caller_answer ?? null) as CallerAnswer | null;
-      const judged = state.medicalTurnAfter(pending.readbackAtMs) && !words.trim() ? 'unclear'
-        : judgeAnswer(claimed, words, () => isClearYesTo(words, clinic.languages, { start: at, timeZone: clinic.timezone })).answer;
+      // own answer; with none from the model, no yes (CF2: required for every write, no word lists as the gate). After
+      // the medical line with nothing said before the medical question, the answer was to the medical offer
+      const judged = state.medicalTurnAfter(pending.readbackAtMs) && !words.trim() ? 'unclear' : heardAnswer(args.caller_answer, words);
       if (judged === 'no') {
         // a no settles it: nothing is changed and nothing waits for a yes any more
         state.pending = null;
@@ -1523,6 +1578,7 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
       }
       // the pet the change was read back for, even when the caller has turned to another pet since (REV-3)
       const patient = pending.patient ?? state.verifiedPatient!;
+      state.answerUsedMs = state.lastMs();
 
       if (pending.kind === 'cancel') {
         const cancelled = await backend.scheduler.cancel(clinic.id, { patientId: patient.id, appointmentId: pending.appointmentId, callId: ctx.callId, idempotencyKey: key(ctx.callId, 'cancel', pending.appointmentId, pending.seq) });
@@ -1610,15 +1666,22 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
     case 'create_refill_request': {
       const callback = callbackNumber(args, ctx, state);
       if (!callback) return NO_CALLBACK_NUMBER(state.language);
-      // the team's decision goes out by text only on a yes, asked before the request is logged
-      const textUpdates = typeof args.text_updates === 'boolean' ? args.text_updates : null;
-      if (textingOf(clinic).enabled && textUpdates === null) {
-        return refuse('ask_text_updates', pack.refillTextOffer);
-      }
       // one refill request per pet per call: the caller saying more about it ("let me finish: it's his carprofen") changes
       // that request, never makes a second (call quality Q7, 2026-11-18: R-50 and R-51 for one refill)
       const petId = state.verifiedPatient!.id;
       const before = state.refillRequests.get(petId);
+      // the team's decision goes out by text only on a yes: offered in the request's own read-back, so one yes covers the
+      // request and the texts (CF1: two steps asked together, one confirmation); "yes, but no text" is a yes without them
+      let textUpdates = typeof args.text_updates === 'boolean' ? args.text_updates : null;
+      if (!before) {
+        const texts = textingOf(clinic).enabled && textUpdates !== false;
+        const pet = trade.identity === 'pet' ? state.verifiedPatient!.firstName : null;
+        const gate = writeGate(state, 'create_refill_request', 'request', keyOf(petId, args.medication, callback, texts), args.caller_answer, () => ({
+          readback: pack.tool.refillReadback({ pet, medication: String(args.medication), texts }), stillAsk: pack.tool.stillRefill,
+        }), () => ({ ok: true, data: { created: false, spoken: pack.tool.requestNotSent } }), (said) => normalise(said).includes(normalise(String(args.medication))));
+        if (!gate.go) return gate.result;
+        if (textingOf(clinic).enabled) textUpdates = texts && !declinesText(gate.words);
+      }
       const medication = before ? sameRefill(before.details.medication ?? '', String(args.medication)) : String(args.medication);
       const pharmacySaid = args.pharmacy == null ? '' : String(args.pharmacy).trim();
       const pharmacy = pharmacySaid && !/^(?:null|none|unknown)$/i.test(pharmacySaid) ? pharmacySaid : before?.details.pharmacy ?? String(args.pharmacy);
@@ -1645,15 +1708,35 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
       const topic = asked ? clinic.requestTopics?.find((t) => same(t.name) === asked || t.id === args.topic) : undefined;
       const callback = callbackNumber(args, ctx, state);
       if (!callback) return NO_CALLBACK_NUMBER(state.language);
+      // a request only on the caller's clear yes (CF1, S3): to the offer of one ("Would you like the team to call you
+      // back?"), which was its read-back, or else to the read-back given now. Never one nobody asked for or agreed to.
+      // An animal's emergency is the exception: the urgent request is the emergency's own next step
+      // one callback per purpose (a topic, a privacy request, or anything else), as the request's own key says
+      const purpose = topic?.id ?? (/^privacy request/i.test(String(args.reason)) ? 'privacy' : 'general');
+      if (!state.emergencyLocked && !state.callbackKeys.has(purpose)) {
+        const offer = state.memory.asked?.kind === 'request_offer' ? state.memory.asked : null;
+        const toOffer = offer ? heardAnswer(args.caller_answer, state.answerAfter(offer.askedAt)) : null;
+        // a no to the offer: nothing is made, and it is never read back after it
+        if (toOffer === 'no') return { ok: true, data: { created: false, spoken: pack.tool.requestNotSent } };
+        if (toOffer === 'yes') state.answerUsedMs = state.lastMs();
+        else {
+          const same = !!ctx.callerNumber && samePhone(callback, ctx.callerNumber, clinic);
+          const gate = writeGate(state, 'create_callback', 'request', keyOf(same ? 'calling' : callback, topic?.id), args.caller_answer, () => ({
+            readback: pack.tool.callbackReadback({ number: same ? null : pack.speakPhone(asE164(clinic, callback)) }), stillAsk: pack.tool.stillCallback,
+          }), () => ({ ok: true, data: { created: false, spoken: pack.tool.requestNotSent } }), offersCallback);
+          if (!gate.go) return gate.result;
+        }
+      }
       const task = await backend.tasks.create(clinic.id, {
         type: 'callback', callId: ctx.callId, patientId: state.verifiedPatient?.id ?? null,
         // one callback per call for each purpose (a topic, a privacy request, or anything else): the team calls once
-        idempotencyKey: key(ctx.callId, 'callback', topic?.id ?? (/^privacy request/i.test(String(args.reason)) ? 'privacy' : 'general')),
+        idempotencyKey: key(ctx.callId, 'callback', purpose),
         details: { ...(topic ? { topic: topic.name } : {}), reason: String(args.reason), callback_number: asGiven(clinic, callback), ...(state.emergencyNotes.length ? { note: state.emergencyNotes.join(' ') } : {}) },
         // taken while an emergency holds the call: urgent, so it leads the Requests page and Today, and marked as from
         // an emergency call (REQ-2), like the one a transfer that did not go through leaves
         ...(state.emergencyLocked ? { urgent: true, origin: 'emergency' as const } : {}),
       });
+      state.callbackKeys.add(purpose);
       if (!state.emergencyLocked) state.outcome = 'task_created';
       if (!task.created) return { ok: true, data: { task_id: task.id, already: true, spoken: pack.tool.callbackNoted } };
       await emit({ type: 'request.created', key: task.id, data: { requestId: task.id, number: task.number, type: 'callback', patientId: state.verifiedPatient?.id ?? null, callId: ctx.callId } });
@@ -1739,15 +1822,17 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
         consentAtMs = lastCaller.startMs;
       } else if (same && offer.askedAtMs !== null) {
         const answer = state.answerToTextOffer();
+        // the caller's answer as the voice heard it, vetoed by their words; none is no yes (CF2: the same judgement as every write)
+        const heard = heardAnswer(args.caller_answer, answer);
         // the medical line came after the text offer: a yes since answered it, so the text is asked again first (send-back)
-        if (!isClearYes(answer, clinic.languages) && state.medicalTurnAfter(offer.askedAtMs)) {
+        if (heard !== 'yes' && state.medicalTurnAfter(offer.askedAtMs)) {
           offer.offeredAtMs = state.lastMs();
           offer.askedAtMs = null;
           return refuse('text_yes_again', askTextAgain(lang, target));
         }
-        if (!isClearYes(answer, clinic.languages)) {
+        if (heard !== 'yes') {
           // a plain no is a no; anything else unclear is asked about once more, plainly, never taken as a no
-          if (!answer.trim() || declinedOffer(answer) || offer.reasked) return refuse('no_clear_yes');
+          if (!answer.trim() || heard === 'no' || offer.reasked) return refuse('no_clear_yes');
           offer.reasked = true;
           offer.offeredAtMs = state.lastMs();
           offer.askedAtMs = null;
@@ -1758,13 +1843,14 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
         // the assistant may have offered on its own (the emergency script ends with an offer): the yes after that counts
         const spoken = same ? null : state.spokenTextOfferMs(TEXT_OFFER_MARKER);
         // an offer whose yes already sent a text does not send another
-        if (spoken !== null && spoken > state.lastTextConsentMs && isClearYes(state.answerAfter(spoken), clinic.languages)) consentAtMs = spoken;
+        if (spoken !== null && spoken > state.lastTextConsentMs && heardAnswer(args.caller_answer, state.answerAfter(spoken)) === 'yes') consentAtMs = spoken;
         else {
           if (!same) state.textOffer = { kind, ref, to: target, offeredAtMs: state.lastMs(), askedAtMs: null };
           return refuse('consent_required', pack.textOffer({ target }));
         }
       }
       state.textOffer = null; // a yes counts once
+      state.answerUsedMs = state.lastMs();
       const sent = await backend.messenger.sendTemplate(clinic.id, {
         to, template: content.template, vars: { clinic: clinic.name, ...content.vars }, language: lang,
         idempotencyKey: key(ctx.callId, 'text', kind, ref ?? '', to.replace(/\D/g, '')),
@@ -2203,24 +2289,32 @@ function saidAsKind(name: string, state: CallState): boolean {
   return new RegExp(`\\b(?:a|an|un|una|my|mi|our|nuestro|nuestra)\\s+(?:new\\s+|nuev[oa]\\s+)?${n}\\b`).test(said);
 }
 
+// The kind of animal as the read-back says it: the caller's own word when quoted, else the record's, in Spanish on a Spanish call.
+function speciesWord(args: Record<string, unknown>, species: string, lang: CallState['language']): string {
+  const quoted = typeof args.species_said === 'string' ? args.species_said.trim() : '';
+  if (quoted && isKindWord(quoted)) return quoted.toLowerCase();
+  if (lang === 'en') return species;
+  return Object.entries(PACKS[lang].memory.species).find(([, english]) => english === species)?.[0] ?? species;
+}
+
+// The age as the read-back says it: the caller's own words when quoted, else a bare number as years, else as given.
+function ageWords(args: Record<string, unknown>): { age: string | null; years: number | null } {
+  const quoted = typeof args.age_said === 'string' ? args.age_said.trim() : '';
+  const given = String(args.birthday_or_age ?? '').trim();
+  if (quoted) return { age: quoted, years: null };
+  return given !== '' && Number.isInteger(Number(given)) ? { age: null, years: Number(given) } : { age: given || null, years: null };
+}
+
 /** A new pet, with its owner as the guardian on the record. The front desk checks every one. */
 async function registerPet(
   args: Record<string, unknown>, state: CallState, ctx: CallContext, backend: Backend, emit: (e: DomainEvent) => unknown, lang: CallState['language'],
 ): Promise<ToolResult> {
   const { clinic } = ctx;
   if (pointsAtPet(String(args.pet_name)) || saidAsKind(String(args.pet_name), state)) return noPetName();
-  if (state.verifyAttempts >= MAX_VERIFY_ATTEMPTS) return refuse('too_many_attempts', PACKS[state.language].tool.tooManyAttempts);
+  // the tries were counted when it was read back: its yes is no new try (CF1)
+  const readBack = state.confirmWrite?.tool === 'register_patient';
+  if (state.verifyAttempts >= MAX_VERIFY_ATTEMPTS && !readBack) return refuse('too_many_attempts', PACKS[state.language].tool.tooManyAttempts);
   if (state.registrations >= MAX_REGISTRATIONS) return refuse('too_many_registrations', PACKS[state.language].tool.othersByDesk);
-  // the name as the voice quoted it (name_said) must be in the caller's words; one that is not is asked back once, and
-  // used on a yes to that question (G6, in place of the per-language fragment check of T11)
-  const named = String(args.pet_name).trim();
-  const asked = state.memory.asked;
-  const confirmed = asked?.kind === 'confirm_name' && soundsLike(asked.options[0] ?? '', named)
-    && judgeAnswer((args.caller_answer ?? null) as CallerAnswer | null, state.latestCallerWordsAfter(asked.askedAt), () => isClearYes(state.latestCallerWordsAfter(asked.askedAt), LANGUAGES)).answer === 'yes';
-  if (!confirmed && typeof args.name_said === 'string' && args.name_said.trim() && !quoteInWords(args.name_said, state.callerWordsSinceFound())) {
-    const r = refuse('confirm_pet_name', PACKS[lang].confirmPetName({ name: named }));
-    return { ...r, data: { ...r.data, name: named } };
-  }
   const phone = heardPhone(clinic, args.phone) ?? ctx.callerNumber;
   if (!phone) return refuse('phone_required', askPhone(lang));
   // a number the caller said is checked by their name before a pet is added under its owner; caller ID needs nothing
@@ -2256,6 +2350,14 @@ async function registerPet(
     if (found.status === 'found') return { ok: true, data: { verified: true, pet_name: found.patient.firstName, already_a_patient: true, ...chosenNote(state, clinic, lang, ctx.now())} };
     if (found.status === 'ambiguous') return refuse('needs_staff', PACKS[state.language].tool.needsStaff);
   }
+  // read back in one line and added only on the caller's clear yes to it (CF1, S2: "Bella, a cat, 3 years old, right?",
+  // never three questions). A name heard only in a fragment is confirmed by the same line (G6, in place of its own question)
+  const ownerSaid = owner || state.verifiedOwner || null;
+  const gate = writeGate(state, 'register_patient', 'register', keyOf(petName, species, birth.dob, ownerSaid, phone), args.caller_answer, () => ({
+    readback: PACKS[lang].tool.registerPetReadback({ pet: petName, species: speciesWord(args, species, lang), ...ageWords(args), owner: ownerSaid ? ownerSaid.trim().split(' ')[0]! : null }),
+    stillAsk: PACKS[lang].tool.stillRegister({ pet: petName }),
+  }), () => refuse('wants_change', PACKS[lang].whatToChange), (said) => normalise(said).includes(normalise(petName)) && normalise(said).includes(normalise(speciesWord(args, species, lang))));
+  if (!gate.go) return gate.result;
   // under a number that has an owner, the pet joins that owner: the directory keeps the name on file
   const result = await backend.patients.register(clinic.id, {
     firstName: petName, lastName: ownerParts.length > 1 ? ownerParts.at(-1)! : '', dob: birth.dob, gender: sex, phone, guardianName: owner || state.verifiedOwner, callId: ctx.callId, species,

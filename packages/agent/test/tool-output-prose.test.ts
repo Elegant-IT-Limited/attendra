@@ -31,7 +31,7 @@ describe('G7: tool results carry a code and the words to say, never instructions
   it('G7: the locale tables\' tool lines are words for the caller in EN and ES, never instructions to the voice', () => {
     for (const l of LANGUAGES) {
       for (const [code, line] of Object.entries(PACKS[l].tool)) {
-        const words = typeof line === 'function' ? (line as (v: Record<string, unknown>) => string)({ pet: 'Biscuit', from: 'Biscuit', to: 'Mochi', number: '911', visits: ['sick visit'], specialty: 'surgery', list: ['Dr. Elena Ruiz'], gender: 'female' }) : String(line);
+        const words = typeof line === 'function' ? (line as (v: Record<string, unknown>) => string)({ pet: 'Biscuit', from: 'Biscuit', to: 'Mochi', number: '911', visits: ['sick visit'], specialty: 'surgery', list: ['Dr. Elena Ruiz'], gender: 'female', species: 'dog', age: null, years: 3, owner: 'Linh', name: 'Ana Reyes', born: '1988-06-01', medication: 'carprofen', texts: true, readback: 'Shall I book Thursday, October 1 at 8:00 AM?' }) : String(line);
         expect(instructionProse(words), `${l}.${code}: ${words}`).toBeNull();
       }
     }

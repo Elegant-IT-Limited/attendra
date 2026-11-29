@@ -10,6 +10,8 @@ const DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', '
 const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 /** "miércoles 4 de noviembre", without the article: "el" goes before it, or "del" and "al". */
 const fullDay = (date: string) => { const d = dateParts(date); return `${DIAS[d.weekday]} ${d.day} de ${MESES[d.month - 1]}`; };
+// Una fecha de nacimiento: "3 de marzo de 2019".
+const nacimiento = (date: string) => { const d = dateParts(date); return `${d.day} de ${MESES[d.month - 1]} de ${date.slice(0, 4)}`; };
 /** The part of the day as said after a time: "de la mañana" before noon, "del mediodía" at 12:00, "de la tarde" to 19:59, "de la noche" after. */
 const partOfDay = (hour: number, minute: number) => (hour === 12 && minute === 0 ? 'del mediodía' : hour > 0 && hour < 12 ? 'de la mañana' : hour >= 12 && hour < 20 ? 'de la tarde' : 'de la noche');
 /** "5:20", with "a la" before 1 o'clock and "a las" before any other hour. */
@@ -215,6 +217,15 @@ export const es: LanguagePack = {
     callbackNoted: 'Queda anotado: el equipo le llamará.',
     petAdded: ({ pet }) => `${pet} ya está en nuestra lista de pacientes.`,
     oldVisitStillOn: 'La nueva hora quedó reservada, pero no pude cancelar la anterior. ¿Quiere que el equipo le llame para arreglarlo?',
+    registerPetReadback: ({ pet, species, age, years, owner }) => `${[pet, species.toLowerCase(), years !== null ? `${years} ${years === 1 ? 'año' : 'años'}` : age, owner ? `a nombre de ${owner}` : null].filter(Boolean).join(', ')}, ¿verdad?`,
+    registerPatientReadback: ({ name, born }) => `${name}, con fecha de nacimiento ${nacimiento(born)}, ¿verdad?`,
+    callbackReadback: ({ number }) => `Le pido al equipo que le devuelva la llamada al ${number ?? 'número desde el que llama'}. ¿De acuerdo?`,
+    refillReadback: ({ pet, medication, texts }) => `Le envío al equipo la solicitud de ${medication}${pet ? ` para ${pet}` : ''}${texts ? ' y le aviso por mensaje cuando decidan; pueden aplicarse tarifas de mensajes y datos' : ''}. ¿De acuerdo?`,
+    stillRegister: ({ pet }) => `¿Y todavía quiere que registre a ${pet}?`,
+    stillCallback: '¿Y todavía quiere que el equipo le devuelva la llamada?',
+    stillRefill: '¿Y todavía quiere que envíe la solicitud?',
+    requestNotSent: 'De acuerdo, no la envío.',
+    notDoneYet: ({ readback }) => (readback ? `Perdón, eso todavía no está hecho. ${readback}` : 'Perdón, eso todavía no está hecho.'),
   },
   keptAsIs: 'De acuerdo, lo dejo como está.',
   whatToChange: 'Claro, ¿qué le gustaría cambiar?',
