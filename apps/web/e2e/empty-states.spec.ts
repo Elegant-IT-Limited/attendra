@@ -39,6 +39,6 @@ test('D5: a team of one says how to add people, with the button to do it', async
   const empty = page.getByTestId('team-only-you');
   await expect(empty).toContainText('You are the only one here so far.');
   await expect(empty).toContainText('Add the people who answer your phones');
-  await empty.getByRole('button', { name: 'Add people' }).click();
+  await empty.getByRole('button', { name: 'Invite your team' }).click();
   await expect(page.getByRole('dialog', { name: /Add people/ })).toBeVisible();
 });

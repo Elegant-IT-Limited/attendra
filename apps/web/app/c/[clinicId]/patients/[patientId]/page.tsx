@@ -84,8 +84,9 @@ export default function PatientPage() {
       {back}
       <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
         <div className="space-y-1">
-          <h1 className="flex flex-wrap items-center gap-2 text-xl font-semibold tracking-tight">{p.name}{shortNumber('P', p.number) && <span className="text-base font-normal tabular-nums text-text-muted" data-testid="patient-number">{shortNumber('P', p.number)}</span>}{p.status === 'new' && <Badge tone="warn">New, added by the assistant</Badge>}</h1>
+          <h1 className="flex flex-wrap items-center gap-2 text-xl font-semibold tracking-tight">{p.name}{p.status === 'new' && <Badge tone="warn">New, added by the assistant</Badge>}</h1>
           <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-text-muted">
+            {shortNumber('P', p.number) && <span className="font-medium tabular-nums text-text" data-testid="patient-number">{shortNumber('P', p.number)}</span>}
             <span>{p.gender ? `${sexLabel(p.gender, pet)}, age` : 'Age'} {age(p.dob, localDateOf(new Date(), tz))}, born {dob(p.dob)}</span>
             {!p.gender && <Badge tone="warn">{pet ? 'Sex' : 'Gender'} not recorded: add it under Details</Badge>}
             {p.phone ? <a href={telHref(p.phone)} className="inline-flex items-center gap-1 hover:text-text"><Phone className="size-3.5" /> {phone(p.phone)}</a> : <Badge tone="danger">No phone: add one so the assistant can verify them</Badge>}

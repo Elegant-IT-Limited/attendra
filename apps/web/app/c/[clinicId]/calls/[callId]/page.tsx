@@ -80,11 +80,9 @@ export default function CallPage() {
     <>
       {back}
       <div className="mb-6 space-y-2">
-        <h1 className="flex flex-wrap items-baseline gap-x-3 text-xl font-semibold tracking-tight">
-          {clinicTime(c.startedAt, tz, 'long')}
-          {shortNumber('C', c.number) && <span className="text-base font-normal tabular-nums text-text-muted" data-testid="call-number">Call {shortNumber('C', c.number)}</span>}
-        </h1>
+        <h1 className="text-xl font-semibold tracking-tight">{clinicTime(c.startedAt, tz, 'long')}</h1>
         <div className="flex flex-wrap items-center gap-2 text-sm text-text-muted">
+          {shortNumber('C', c.number) && <span className="font-medium tabular-nums text-text" data-testid="call-number">Call {shortNumber('C', c.number)}</span>}
           <Outcome outcome={c.outcome} emergency={c.emergency} emergencyResult={c.emergencyResult} />
           {allCancelled && <Badge tone="warn">Booking since cancelled</Badge>}
           {c.channel === 'web' && <Badge tone="accent">{testCallBadge(c.calledAsLast4)}</Badge>}
