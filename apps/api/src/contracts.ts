@@ -113,6 +113,8 @@ export const CallSummary = z.object({
   sentiment: z.enum(['calm', 'frustrated', 'distressed']).nullable(),
   /** Flagged for review and nobody has reviewed it yet. */
   needsReview: z.boolean(),
+  /** Its number in the clinic, shown as C-12 (batch G, D3); null for a call from before numbers. */
+  number: z.number().int().nullable().optional(),
 });
 export const CallList = z.object({
   calls: z.array(CallSummary), next: z.string().nullable(),
@@ -626,6 +628,8 @@ export const Appointment = z.object({
   confirmedAt: z.iso.datetime().nullable(),
   confirmedVia: z.enum(['text', 'staff']).nullable(),
   reminderSentAt: z.iso.datetime().nullable(),
+  /** Its number in the clinic, shown as V-56 (batch G, D3); null for a visit booked before numbers. */
+  number: z.number().int().nullable().optional(),
 });
 export const Schedule = z.object({ from: isoDate, days: z.number(), appointments: z.array(Appointment) });
 export const CancelledList = z.object({
@@ -759,6 +763,8 @@ export const PatientCard = z.object({
   textsOkSource: z.enum(['call', 'staff', 'import']).nullable(),
   /** From a search only: what the record matched on, so the screen can group it (an owner's pets) and highlight it. */
   matchedOn: z.enum(['request', 'name', 'owner', 'phone', 'dob']).optional(),
+  /** Its number in the clinic, shown as P-34 (batch G, D3); null for a record from before numbers. */
+  number: z.number().int().nullable().optional(),
 });
 export const PatientList = z.object({
   patients: z.array(PatientCard),

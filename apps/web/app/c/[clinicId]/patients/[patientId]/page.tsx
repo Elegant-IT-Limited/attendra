@@ -22,7 +22,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Alert, Empty, Skeleton } from '@/components/ui/feedback';
 import { api, ApiFailure, useClinic, useClinicConfig } from '@/lib/api';
-import { requestKind, requestNumber, age, clinicTime, dayTitle, dob, duration, personName, phone, sexLabel, telHref, timeOf, visitTypeName, zoneLabel } from '@/lib/format';
+import { requestKind, requestNumber, age, clinicTime, dayTitle, dob, duration, personName, phone, sexLabel, shortNumber, telHref, timeOf, visitTypeName, zoneLabel } from '@/lib/format';
 import { useTerms } from '@/lib/terms';
 import { cn } from '@/lib/utils';
 
@@ -84,7 +84,7 @@ export default function PatientPage() {
       {back}
       <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
         <div className="space-y-1">
-          <h1 className="flex flex-wrap items-center gap-2 text-xl font-semibold tracking-tight">{p.name}{p.status === 'new' && <Badge tone="warn">New, added by the assistant</Badge>}</h1>
+          <h1 className="flex flex-wrap items-center gap-2 text-xl font-semibold tracking-tight">{p.name}{shortNumber('P', p.number) && <span className="text-base font-normal tabular-nums text-text-muted" data-testid="patient-number">{shortNumber('P', p.number)}</span>}{p.status === 'new' && <Badge tone="warn">New, added by the assistant</Badge>}</h1>
           <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-text-muted">
             <span>{p.gender ? `${sexLabel(p.gender, pet)}, age` : 'Age'} {age(p.dob, localDateOf(new Date(), tz))}, born {dob(p.dob)}</span>
             {!p.gender && <Badge tone="warn">{pet ? 'Sex' : 'Gender'} not recorded: add it under Details</Badge>}
