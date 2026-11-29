@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { type ActionRecorder, type Backend, CallAgent, CallCache, cachedBackend, CallState, type Outbound, type Planner } from '@attendra/agent';
-import { digitsAsWords, callFacts, type CallEventSink, ClinicConfig, DEMO_BUSY_LINE, DEMO_GOODBYE_LINE, DEMO_LIMITS, DEMO_WRAP_UP_LINE, type DemoLimitCode, forVapiVoice, fromVapiVoice, isDemoClinic, type Language, lastFour, spokenDigits, isVapiTestClinic, longestWaitMs, repeatedQuestions, vapiAlertAt } from '@attendra/core';
+import { capItem, digitsAsWords, callFacts, type CallEventSink, ClinicConfig, ITEM_BUDGET_BYTES, itemTooLarge, DEMO_BUSY_LINE, DEMO_GOODBYE_LINE, DEMO_LIMITS, DEMO_WRAP_UP_LINE, type DemoLimitCode, forVapiVoice, fromVapiVoice, isDemoClinic, type Language, lastFour, spokenDigits, isVapiTestClinic, longestWaitMs, repeatedQuestions, vapiAlertAt } from '@attendra/core';
 import { type Alerter, isVapiCreditEnd, isVapiOpenAiQuotaEnd, type Logger } from '@attendra/observability';
 import { type CallRecorder, callFactsNote, LOOKUPS_AHEAD_MAX, VAPI_EVENTS_PATH, VAPI_SECRET_HEADER } from '@attendra/voice-engine';
 import type { FastifyInstance } from 'fastify';
@@ -293,10 +293,23 @@ export function registerVapi(app: FastifyInstance, deps: VapiDeps): { liveCalls(
     return m && typeof m.content === 'string' ? { ...c, message: { ...m, content: forVapiVoice(m.content) } } : c;
   };
 
+  /**
+   * A tool result or a message for Vapi's model, cut to the budget as on path A (G1, core capItem): JSON stays valid with
+   * its say first; a cut one is on the call's event log with the tool's name.
+   */
+  function forModel(s: Session, text: string, tool: string, budget = ITEM_BUDGET_BYTES): string {
+    const c = capItem(text, budget);
+    if (c.cut) s.events.add(itemTooLarge(tool, c.bytes, budget));
+    return c.text;
+  }
+
   /** Sends one command to the call at Vapi; a failure is logged and said, never thrown into the call. Whether it went. */
   async function control(s: Session, command: Record<string, unknown>): Promise<boolean> {
     if (!s.controlUrl || s.closed) return false;
-    const body = spokenForVapi(command);
+    const spoken = spokenForVapi(command);
+    const message = spoken.message as { role?: string; content?: unknown } | undefined;
+    // a message for the model is capped like a tool result (G1)
+    const body = spoken.type === 'add-message' && message && typeof message.content === 'string' ? { ...spoken, message: { ...message, content: forModel(s, message.content, 'instructions') } } : spoken;
     try {
       // never follows a redirect (a redirect is a failure, like any answer that is not 2xx), and gives up after 5 s
       const res = await post(s.controlUrl, { method: 'POST', redirect: 'error', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(5000) });
@@ -542,7 +555,8 @@ export function registerVapi(app: FastifyInstance, deps: VapiDeps): { liveCalls(
       withCallerId(s, spec.name, output);
       s.events.add({ type: `lookahead.${spec.name}` });
       deps.log.info({ call_id: s.callId, tool: spec.name }, 'vapi: lookup run ahead of the reply');
-      const content = forVapiVoice(`A lookup for the caller's last words has already run: ${spec.name} returned ${JSON.stringify(output)}. Answer from it now, following its say and spoken; do not call ${spec.name} again for the same details.`);
+      // the result capped with room for the words around it (G1)
+      const content = forVapiVoice(`A lookup for the caller's last words has already run: ${spec.name} returned ${forModel(s, JSON.stringify(output), spec.name, ITEM_BUDGET_BYTES - 512)}. Answer from it now, following its say and spoken; do not call ${spec.name} again for the same details.`);
       controlSoon(s, { type: 'add-message', message: { role: 'system', content }, triggerResponseEnabled: false });
       if (!output.ok) break;
     }
@@ -596,7 +610,8 @@ export function registerVapi(app: FastifyInstance, deps: VapiDeps): { liveCalls(
         // Vapi's voice hears what could not go through the control URL with the result: an emergency script first
         const notes = s.notes.splice(0);
         // in the words Vapi's voice says right: "Doctor Maya Chen", "8, 8:30 or 9 AM" (forVapiVoice, V3)
-        results.push({ toolCallId: t.id, result: forVapiVoice(JSON.stringify(notes.length ? { ...output, say: [notes.join(' '), output.say].filter(Boolean).join(' ') } : output)) });
+        // and never longer than the budget (G1): Vapi's model gets every result whole enough to answer from
+        results.push({ toolCallId: t.id, result: forModel(s, forVapiVoice(JSON.stringify(notes.length ? { ...output, say: [notes.join(' '), output.say].filter(Boolean).join(' ') } : output)), t.function?.name ?? 'tool') });
       }
       return reply.code(200).send({ results });
     }

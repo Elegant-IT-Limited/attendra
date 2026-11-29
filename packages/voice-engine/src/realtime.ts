@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { voiceToolDefinitions } from '@attendra/agent';
-import { callFacts, type CallEventInput, FILLER_PREAMBLE_LIST, type ClinicConfig, DEFAULT_VOICE, fragmentKey, industryPack, type Language, languageAfterTurn, PACKS, providerEvent, REALTIME_VOICES, strayFragment, type VoiceFlow } from '@attendra/core';
+import { callFacts, type CallEventInput, capItem, FILLER_PREAMBLE_LIST, ITEM_BUDGET_BYTES, itemTooLarge, type ClinicConfig, DEFAULT_VOICE, fragmentKey, industryPack, type Language, languageAfterTurn, PACKS, providerEvent, REALTIME_VOICES, strayFragment, type VoiceFlow } from '@attendra/core';
 
 /**
  * What a caller's line becomes when the transcriber wrote it in a script none of the clinic's languages is written in
@@ -654,7 +654,15 @@ export class RealtimeEngine implements VoiceEngine {
     };
     // a note for the model at the end of the conversation (never removed: removing one moves everything after it, and
     // the prompt cache misses from there)
-    const note = (text: string) => ws.send({ type: 'conversation.item.create', item: { type: 'message', role: 'system', content: [{ type: 'input_text', text }] } });
+    // Every tool result and note goes to the API through this cap (G1): an item over the API's limit is refused
+    // (string_above_max_length) and the model never sees it. A cut one is on the event log with its tool's name.
+    const capped = (text: string, tool: string) => {
+      const c = capItem(text);
+      if (c.cut) trace(itemTooLarge(tool, c.bytes, ITEM_BUDGET_BYTES));
+      return c.text;
+    };
+    const systemItem = (text: string, tool: string) => ({ type: 'conversation.item.create', item: { type: 'message', role: 'system', content: [{ type: 'input_text', text: capped(text, tool) }] } });
+    const note = (text: string, tool = 'note') => ws.send(systemItem(text, tool));
     const turnNote = () => { if (open) note(acks ? TURN_NOTE : TURN_NOTE_NO_ACK); };
     // the tools path: the call's own facts, once, before anything else in the conversation
     const facts = this.facts.get(callId);
@@ -889,33 +897,33 @@ export class RealtimeEngine implements VoiceEngine {
         // Only while the turn waits for the go; once it has replied by itself, the model asks for what it needs
         if (!goDue) return;
         raw({ type: 'conversation.item.create', item: { type: 'function_call', call_id: event.call_id, name: event.name, arguments: event.arguments } });
-        raw({ type: 'conversation.item.create', item: { type: 'function_call_output', call_id: event.call_id, output: event.output } });
+        raw({ type: 'conversation.item.create', item: { type: 'function_call_output', call_id: event.call_id, output: capped(event.output, event.name) } });
         return;
       }
       if (event.type === 'reply.go') return go();
       // caller ID's context: a note, on either path; it starts no reply and cuts nothing off (call quality Q11)
       if (event.type === 'context.caller') {
         if (outstanding.size) stateNote = stateNote ? `${stateNote}\n${event.content}` : event.content;
-        else raw({ type: 'conversation.item.create', item: { type: 'message', role: 'system', content: [{ type: 'input_text', text: event.content }] } });
+        else raw(systemItem(event.content, 'context.caller'));
         return;
       }
       if (event.type === 'context.note') {
         if (!toolsPath) return;
         // while the model waits on its tool calls, the note goes after their results (a call and its output stay together)
         if (outstanding.size) stateNote = event.content;
-        else raw({ type: 'conversation.item.create', item: { type: 'message', role: 'system', content: [{ type: 'input_text', text: event.content }] } });
+        else raw(systemItem(event.content, 'context.note'));
         return;
       }
       if (event.type === 'tool.result') {
         // a tool's result: the function call's output, and once every call of the response has its result, the model goes on
-        raw({ type: 'conversation.item.create', item: { type: 'function_call_output', call_id: event.call_id, output: event.output } });
+        raw({ type: 'conversation.item.create', item: { type: 'function_call_output', call_id: event.call_id, output: capped(event.output, toolNames.get(event.call_id) ?? 'tool') } });
         outstanding.delete(event.call_id);
         const endsCall = toolNames.get(event.call_id) === 'end_call' && /"ok":\s*true/.test(event.output);
         toolNames.delete(event.call_id);
         question = toolQuestion(event.output) ?? question;
         refusal = toolRefusalLine(event.output) ?? refusal;
         if (!outstanding.size) {
-          if (stateNote) { note(stateNote); stateNote = null; }
+          if (stateNote) { note(stateNote, 'context.note'); stateNote = null; }
           // the tool's own question, or its refusal line, said as written (no tools in that reply: it waits for the caller)
           let instructions = toolReplyInstructions(question, refusal);
           question = null;
@@ -936,7 +944,7 @@ export class RealtimeEngine implements VoiceEngine {
       const c = event as { type: string; delegation_id: string | null; content: string };
       if (c.type === 'session.commentary.append' && c.delegation_id) {
         // the backend's answer to the hand-off: the tool's result, then the model says it
-        raw({ type: 'conversation.item.create', item: { type: 'function_call_output', call_id: c.delegation_id, output: c.content } });
+        raw({ type: 'conversation.item.create', item: { type: 'function_call_output', call_id: c.delegation_id, output: capped(c.content, ASK_BACKEND.name) } });
         respond();
       } else if (c.type === 'session.thinking.append') {
         // GPT-Live hears progress notes as context; here only "still working" is said, the rest is silent
@@ -946,7 +954,7 @@ export class RealtimeEngine implements VoiceEngine {
         // new instructions (an emergency script, a staff note, a nudge): a system message in
         // the conversation, so it stays in context without becoming a standing rule, acted on
         // now, cutting off whatever the assistant was saying
-        raw({ type: 'conversation.item.create', item: { type: 'message', role: 'system', content: [{ type: 'input_text', text: c.content }] } });
+        raw(systemItem(c.content, 'instructions'));
         interrupt();
         noGo();
         respond();

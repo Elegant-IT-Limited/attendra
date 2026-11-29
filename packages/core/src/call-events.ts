@@ -29,7 +29,11 @@ export const CALL_EVENT_ID = /^[A-Za-z0-9_.:-]{1,80}$/;
 export const callPath = (engine: string | null | undefined, flow: string | null | undefined) =>
   `${engine && /^[a-z0-9_.-]{1,40}$/.test(engine) ? engine : 'unknown'}/${flow && /^[a-z0-9_.-]{1,40}$/.test(flow) ? flow : 'planner'}`;
 
-/** One event as the voice service hands it to the log. `atMs`: when it happened, if not now (Vapi's own times). */
+/**
+ * One event as the voice service hands it to the log. `atMs`: when it happened, if not now (Vapi's own times). `data`:
+ * an `item_too_large` event's tool, size and budget (G1), stored in the id columns (cleanEvent; read back with
+ * itemTooLargeOf), since the table has no free-form column.
+ */
 export interface CallEventInput {
   type: string;
   atMs?: number;
@@ -37,6 +41,25 @@ export interface CallEventInput {
   itemId?: string | null;
   errorCode?: string | null;
   errorType?: string | null;
+  data?: ItemTooLarge;
+}
+
+/** The event for an item cut to the budget before it went to the voice model (G1, core capItem). */
+export const ITEM_TOO_LARGE = 'item_too_large';
+/** What an `item_too_large` event says: which tool (or `context.note`, `instructions`...), its size in bytes, and the budget. */
+export interface ItemTooLarge { tool: string; bytes: number; budget: number }
+
+/** The `item_too_large` event for one cut item: the tool's name, its size and the budget. */
+export const itemTooLarge = (tool: string, bytes: number, budget: number): CallEventInput => ({ type: ITEM_TOO_LARGE, data: { tool, bytes, budget } });
+
+/**
+ * An `item_too_large` row's data, back from where cleanEvent stored it: the tool in item_id, `bytes.<n>:budget.<n>` in
+ * response_id. Null for any other row.
+ */
+export function itemTooLargeOf(e: Pick<CallEvent, 'type' | 'itemId' | 'responseId'>): ItemTooLarge | null {
+  if (e.type !== ITEM_TOO_LARGE) return null;
+  const m = /^bytes\.(\d+):budget\.(\d+)$/.exec(e.responseId ?? '');
+  return { tool: e.itemId ?? 'unknown', bytes: m ? Number(m[1]) : 0, budget: m ? Number(m[2]) : 0 };
 }
 
 /** Where a call's events go while it runs (packages/db CallEventLog). Never throws: a log that fails never fails the call. */
@@ -88,8 +111,12 @@ export function providerEvent(e: Record<string, unknown>): CallEventInput {
 }
 
 /** The fields of an input the log may keep, checked: an id that is not id-shaped is dropped, a type that is not becomes `unknown`. */
-export function cleanEvent(e: CallEventInput): Omit<CallEventInput, 'atMs'> {
+export function cleanEvent(e: CallEventInput): Omit<CallEventInput, 'atMs' | 'data'> {
   const error = e.type === 'error';
+  if (e.type === ITEM_TOO_LARGE && e.data) {
+    const n = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.round(v) : 0);
+    return { type: ITEM_TOO_LARGE, responseId: `bytes.${n(e.data.bytes)}:budget.${n(e.data.budget)}`, itemId: idOf(e.data.tool), errorCode: null, errorType: null };
+  }
   return {
     type: typeOf(e.type),
     responseId: idOf(e.responseId),
