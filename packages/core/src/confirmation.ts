@@ -31,8 +31,12 @@ export function isClearYes(callerTextSinceReadback: string, languages: readonly 
  * several things offered. A bare yes to "9:00, 9:30 or 10:00?" picks none of them (G5, replays 1213/1214).
  */
 export function bareYes(callerText: string, languages: readonly Language[]): boolean {
-  const t = normalise(callerText).replace(/[.,!¡?¿]+/g, ' ').trim();
-  return isClearYes(callerText, languages) && !/\d/.test(t) && t.split(/\s+/).filter(Boolean).length <= 3;
+  if (!isClearYes(callerText, languages)) return false;
+  // the yes taken out, at most one word may be left ("please"): "Sí, el primero" picks the first, "Yes, book it" picks none
+  let rest = normalise(callerText).replace(/[.,!¡?¿]+/g, ' ').replace(/\s+/g, ' ').trim();
+  if (/\d/.test(rest)) return false;
+  for (const l of LANGUAGES) for (const re of [PACKS[l].yes, PACKS[l].yesAlone]) rest = rest.replace(new RegExp(re.source, `${re.flags.replace('g', '')}g`), ' ').replace(/\s+/g, ' ').trim();
+  return rest.split(' ').filter(Boolean).length <= 1;
 }
 
 /**

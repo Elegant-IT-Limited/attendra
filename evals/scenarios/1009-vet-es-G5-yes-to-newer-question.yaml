@@ -23,7 +23,7 @@ turns:
     delegate:
       - find_slots: { visit_type_id: vt_sick, provider_id: null, from_date: "2026-10-02", part_of_day: any }
   - caller: "Sí."
-    reply: "Solo para confirmar: ¿le reservo la hora del jueves?"
+    reply: "Solo para confirmar: ¿le reservo {offered.0} con la Dra. Elena Ruiz?"
     delegate:
       - commit_pending: {}
   - caller: "Sí, la del jueves."
