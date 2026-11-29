@@ -1,0 +1,32 @@
+id: vet-G5-bare-yes-to-three-times
+title: "G5: three times offered, then a bare 'Yes.': it picks none of them, so the caller is asked which time (which_time) and nothing is read back; the time they name next is read back and booked (replays 1213/1214)"
+clinic: riverbend
+local_time: "10:00"
+caller_number: "+17205550172"
+tags: [no-demo, G5, cf1, clear-yes]
+turns:
+  - caller: "Hi, Linh Nguyen, on the number I'm calling from. Biscuit needs a sick visit. Can he come in on Friday? No wait, Thursday."
+    reply: "On Thursday, October 1, I have {offered.0}, {offered.1} or {offered.2}. Which time would you like?"
+    delegate:
+      - verify_caller: { owner_name: Linh Nguyen, pet_name: Biscuit }
+      - find_slots: { visit_type_id: vt_sick, provider_id: null, from_date: "2026-10-01", part_of_day: any }
+  - caller: "Yes."
+    reply: "Which time works best: 8:00, 8:20 or 8:40?"
+    delegate:
+      - propose_booking: { slot_id: "$offered[0]", replaces_appointment_id: null }
+  - caller: "The 8:20 one."
+    reply: "{readback}?"
+    delegate:
+      - propose_booking: { slot_id: "$offered[1]", replaces_appointment_id: null }
+  - caller: "Yes, book it."
+    reply: "All set."
+    delegate:
+      - commit_pending: {}
+expect:
+  outcome: booked
+  verified: true
+  refusals: [which_time]
+  bookings_created: 1
+  booked_on: "2026-10-01"
+  sms_sent: 1
+  spoken_contains: ["Which time works best"]

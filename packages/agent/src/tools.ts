@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import {
   bookableProviders, demoEmergency, detectEmergencies, joinSaid,
-  addDays, resolveWeekday, EMERGENCY_CHOICES, EMERGENCY_LINES, emergencyHandlingSummary, saysSlot, ageOn, asE164, digitByDigit, groupedNumber, heardNumber, providerName, noticeWords, relatedBookable, spokenDigits, callUsNumber, declinesText, describesPet, pointsAtPet, withoutTextRefusal, type AuditLog, dobProblem, type Gender, genderWord, type ClinicConfig, type DomainEvent, emergencyNumberFor, type EventSink, findSlots, isClearYes, isClearYesTo, asksForText, isSmallTalk, isMedicalQuestion, type KnowledgeBase, localDateOf, localName,
+  addDays, resolveWeekday, EMERGENCY_CHOICES, EMERGENCY_LINES, emergencyHandlingSummary, saysSlot, saysClockTime, saysVisitDay, bareYes, ageOn, asE164, digitByDigit, groupedNumber, heardNumber, providerName, noticeWords, relatedBookable, spokenDigits, callUsNumber, declinesText, describesPet, pointsAtPet, withoutTextRefusal, type AuditLog, dobProblem, type Gender, genderWord, type ClinicConfig, type DomainEvent, emergencyNumberFor, type EventSink, findSlots, isClearYes, isClearYesTo, asksForText, isSmallTalk, isMedicalQuestion, type KnowledgeBase, localDateOf, localName,
   fold, industryPack, isOpen, isPetEmergency, LANGUAGES, normalise, localParts, matchesSpecialty, toMinutes, type Messenger, NO_INFORMATION, PACKS, parseDob, parsePetBirth, saidGoodbye, samePhone,
   type PatientDirectory, inProviderOrder, providerFacts, providerOrderAsked, resolveTransfer, type SchedulerAdapter, seesAge, type Slot, speakSlot, specialtyFacts, type TaskQueue,
   toolArgsFor, type ToolName, BOOKING_LEAD_MINUTES, bookingPolicy, callFacts, earliestStart, lastBookableDate, todaysHoursLine, visitTypeFacts, currentOffers, requestTopicFacts, weekHours, zonedInstant, dayShift, offerTimesLine,
@@ -13,6 +13,7 @@ import { fillFromMemory } from './call-memory';
 import { dayReason, doesntDoType, frontDeskLine, nothingFound, vetHoursLine } from './slot-answer';
 import { doneAfterEmergency, justAsking } from './flow/emergency';
 import { isKindWord, nameHeardInFragment, petFactNotSaid } from './flow/pet-facts';
+import { askedBefore, noteAsked } from './flow/asked';
 import { householdNames } from './flow/voice-tools';
 import type { CallState } from './call-state';
 import { answerForAsked, answersFromFaqs, asksIfOffered } from './knowledge';
@@ -452,17 +453,40 @@ function settlePending(name: ToolName, result: ToolResult, state: CallState): To
   const p = state.pending;
   if (!p || p.readbackAtMs === null || p.stillAsked || SETTLES.has(name) || state.emergencyLocked) return result;
   p.stillAsked = true;
-  const lang = state.language;
-  const r = p.readback;
-  const ask = lang === 'es'
+  const ask = stillWantAsk(state.language, p.readback);
+  // the question goes after the answer's own words, so the voice says both (find_slots words its answer as say_as); the
+  // question only, as a line to say: never the change described as state ("still waiting for their yes" was said as
+  // "The last change I had waiting to confirm was...", T5, a tester's call 2026-11-24)
+  return withAsk(result, ask);
+}
+
+/** "And do you still want me to book …?": the one plain question that settles a change still waiting (R4, REV-3). */
+function stillWantAsk(lang: CallState['language'], r: string): string {
+  return lang === 'es'
     ? `¿Y todavía quiere ${/^(cambiar|cancelar) /.test(r) ? r : `que le reserve ${r}`}?`
     : `And do you still want me to ${/^(move|cancel) /.test(r) ? r : `book ${r}`}?`;
-  // the question goes after the answer's own words, so the voice says both (find_slots words its answer as say_as)
+}
+
+/** A result with a question after its own words: in them when it has words to say, else as the line to ask. */
+function withAsk(result: ToolResult, ask: string): ToolResult {
   const key = typeof result.data.spoken === 'string' ? 'spoken' : typeof result.data.say_as === 'string' ? 'say_as' : null;
   const words = key ? { [key]: joinSaid(String(result.data[key]), ask) } : {};
-  // the question only, as a line to say: never the change described as state ("still waiting for their yes" was said as
-  // "The last change I had waiting to confirm was...", T5, a tester's call 2026-11-24)
   return { ...result, data: { ...result.data, ...words, ...(key ? {} : { then_ask: ask }) } };
+}
+
+/**
+ * The call turns to another pet or patient. A change the caller heard read back for the one before is never dropped
+ * unasked (REV-3, review 2026-11-26): it stays theirs, and the next result asks about it first ("And do you still want me
+ * to book …?"). A change never read back goes silently: the caller never heard it (T2, T5).
+ */
+function switchPatient(state: CallState, toId: string) {
+  if (state.verifiedPatient?.id === toId) return;
+  const p = state.pending;
+  if (p && p.readbackAtMs !== null && p.patient && p.patient.id !== toId) {
+    state.settleAsk = stillWantAsk(state.language, p.readback);
+    p.stillAsked = true;
+  } else state.pending = null;
+  state.offered.clear();
 }
 
 const askYesAgain = (lang: CallState['language'], readback: string) => (lang === 'es'
@@ -648,8 +672,14 @@ export async function runTool(
   const { args, filled } = fillFromMemory(name, rawArgs, state.memory, { industry: ctx.clinic.industry, verifiedPatient: !!state.verifiedPatient, callerNumber: ctx.callerNumber, ownerOnFile: state.memory.verified ? state.memory.owner : null, timeZone: ctx.clinic.timezone, petFactsFrom: state.newFromTurn });
   if (filled.length) ctx.log?.info({ call_id: ctx.callId, tool: name, filled_from_memory: filled }, 'arguments filled from the call memory');
   if (args && typeof args === 'object') state.memory.fromToolArgs(name, args as Record<string, unknown>, ctx.clinic, ctx.callerNumber, state.turns.length);
+  const before = askedBefore(state);
   const done0 = await toolCall(name, args, state, ctx, backend, revision);
-  const done = settlePending(name, done0, state);
+  const settled = settlePending(name, done0, state);
+  // the change left waiting for another pet, asked about first (REV-3)
+  const done = state.settleAsk ? withAsk(settled, state.settleAsk) : settled;
+  // the question this result asks, if any, is the one waiting now (G5)
+  noteAsked(name, before, done, state);
+  state.settleAsk = null;
   // what the tools said, for "why?" and for the claim guard (flow/guards.ts)
   const error = done.ok ? null : String((done.data as { error?: unknown }).error ?? 'refused');
   state.toolLog.push({ name, ok: done.ok, error });
@@ -924,7 +954,7 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
       if (state.identitiesTried.has(tried)) return triedAgain(state, 'the patient');
       const found = await backend.patients.findByIdentity(clinic.id, String(args.full_name), dob, phone);
       if (found.status === 'found') {
-        if (current?.id !== found.patient.id) { state.pending = null; state.offered.clear(); }
+        switchPatient(state, found.patient.id);
         state.verifiedPatient = found.patient;
         state.newFromTurn = state.turns.length;
         return { ok: true, data: { verified: true, first_name: found.patient.firstName, age: ageOn(found.patient.dob, localDateOf(ctx.now(), clinic.timezone)), ...chosenNote(state, clinic, lang, ctx.now()) } };
@@ -956,7 +986,7 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
       const gender = args.gender as Gender;
       const result = await backend.patients.register(clinic.id, { firstName: first, lastName: last, dob, gender, phone, guardianName: guardian, callId: ctx.callId });
       if (result.status === 'limited') return refuse('daily_registration_limit', 'Say the front desk will help add anyone else, and offer a callback.');
-      if (state.verifiedPatient?.id !== result.patient.id) { state.pending = null; state.offered.clear(); }
+      switchPatient(state, result.patient.id);
       state.verifiedPatient = result.patient;
       state.newFromTurn = state.turns.length;
       // the same details as someone on file: as good as a verification, and counted like one, so it is no way round the limit
@@ -1435,6 +1465,20 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
     case 'propose_booking': {
       const slot = state.offered.get(String(args.slot_id));
       if (!slot) return refuse('slot_not_offered', 'Only offer times returned by find_slots. Look up slots again.');
+      // a bare yes to several times offered picks none of them (G5, replays 1213/1214): asked which, never the first read back
+      const offer = state.memory.asked;
+      if (offer?.kind === 'slot_offer' && offer.options.length > 1 && offer.options.includes(slot.id)) {
+        const answer = state.latestCallerWordsAfter(offer.askedAt);
+        const choices = offer.options.map((id) => state.offered.get(id)).filter((x): x is Slot => !!x);
+        const names = choices.some((c) => saysClockTime(answer, c.start, clinic.timezone) || saysVisitDay(answer, c.start, clinic.timezone, ctx.now()));
+        // the voice put one of them to the caller on its own ("I can do Tuesday at 1:00. Shall I book it?"): the yes is to
+        // one time, and the read-back that follows names the time it books
+        const voice = [...state.turns].reverse().find((t) => t.speaker === 'agent' && t.startMs > offer.askedAt);
+        const putAlone = !!voice && choices.filter((c) => saysSlot(voice.text, c.start, clinic.timezone, ctx.now())).length === 1;
+        if (answer && !names && !putAlone && bareYes(answer, LANGUAGES)) {
+          return refuse('which_time', `Say, in these words: "${pack.whichTime({ times: choices.slice(0, 3).map((c) => speakSlot(c.start, clinic.timezone, lang, ctx.now())) })}"`);
+        }
+      }
       const replaces = (args.replaces_appointment_id as string | null) ?? null;
       let replacing: string | null = null;
       let replacesStart: Date | null = null;
@@ -1466,7 +1510,7 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
       if (same?.kind === 'book' && same.slot.id === slot.id && same.replacesAppointmentId === replaces && same.readbackAtMs !== null) {
         return { ok: true, data: { say: `This was already read back: ${readback}. If the caller said yes to it, call commit_pending now; otherwise ask for a clear yes.` } };
       }
-      state.pending = { kind: 'book', slot, replacesAppointmentId: replaces, replacesStart, readback, seq: ++state.proposals, proposedAtMs: state.lastMs(), readbackAtMs: null, when: { start: slot.start, timeZone: clinic.timezone, now: ctx.now() } };
+      state.pending = { kind: 'book', slot, replacesAppointmentId: replaces, replacesStart, readback, patient: state.verifiedPatient, seq: ++state.proposals, proposedAtMs: state.lastMs(), readbackAtMs: null, when: { start: slot.start, timeZone: clinic.timezone, now: ctx.now() } };
       state.chosen = null; // the time they chose is the one being read back now
       // the confirmation text is said before the yes, so the yes covers it and the caller can turn it down
       const target = confirmationTarget(replaces ? 'change_confirmed' : 'booking_confirmed');
@@ -1500,7 +1544,7 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
       if (same?.kind === 'cancel' && same.appointmentId === appt.id && same.readbackAtMs !== null) {
         return { ok: true, data: { say: `This was already read back: ${readback}. If the caller said yes to it, call commit_pending now; otherwise ask for a clear yes.` } };
       }
-      state.pending = { kind: 'cancel', appointmentId: appt.id, start: appt.start, readback, seq: ++state.proposals, proposedAtMs: state.lastMs(), readbackAtMs: null, when: { start: appt.start, timeZone: clinic.timezone, now: ctx.now() } };
+      state.pending = { kind: 'cancel', appointmentId: appt.id, start: appt.start, readback, patient: state.verifiedPatient, seq: ++state.proposals, proposedAtMs: state.lastMs(), readbackAtMs: null, when: { start: appt.start, timeZone: clinic.timezone, now: ctx.now() } };
       const target = confirmationTarget('cancel_confirmed');
       const textNote = target ? pack.confirmTextNote({ target }) : null;
       return { ok: true, data: { say: (textNote ? `Ask them to confirm, with a clear yes, that you should ${readback}, and say "${textNote}".` : `Ask them to confirm, with a clear yes, that you should ${readback}.`), spoken: pack.spoken.cancelReadback({ readback, textNote }) } };
@@ -1528,7 +1572,7 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
       const visitType = clinic.visitTypes.find((v) => v.id === appt.visitTypeId);
       const readback = pack.readbackSwap({ when: when(appt.start), provider: nameOf(appt.providerId) ?? 'the vet', visit: visitType ? localName(visitType, lang) : 'visit', from: from.firstName, to: to.firstName });
       const slot: Slot = { id: `swap:${appt.id}`, providerId: appt.providerId, visitTypeId: appt.visitTypeId, start: appt.start, end: appt.end };
-      state.pending = { kind: 'book', slot, replacesAppointmentId: null, replacesStart: null, readback, seq: ++state.proposals, proposedAtMs: state.lastMs(), readbackAtMs: null, when: { start: appt.start, timeZone: clinic.timezone, now: ctx.now() }, swap: { fromAppointmentId: appt.id, fromPatient: from, toPatient: to } };
+      state.pending = { kind: 'book', slot, replacesAppointmentId: null, replacesStart: null, readback, patient: from, seq: ++state.proposals, proposedAtMs: state.lastMs(), readbackAtMs: null, when: { start: appt.start, timeZone: clinic.timezone, now: ctx.now() }, swap: { fromAppointmentId: appt.id, fromPatient: from, toPatient: to } };
       const target = confirmationTarget('booking_confirmed');
       const textNote = target ? pack.confirmTextNote({ target }) : null;
       return { ok: true, data: { say: `Read this back and ask for a clear yes: ${readback}.`, spoken: pack.spoken.readback({ readback, textNote, move: true }) } };
@@ -1538,6 +1582,14 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
       const pending = state.pending;
       if (!pending) return refuse('nothing_pending', 'There is nothing to confirm. Propose the change first.');
       if (pending.readbackAtMs === null) return refuse('not_read_back', `Read it back first: ${pending.readback}.`);
+      // the caller was asked something newer since the read-back (other times, which pet, a text): their answer is to that,
+      // never a yes to this change. The read-back is asked again, and only a yes after it counts (G5)
+      if (state.memory.asked && state.memory.asked.kind !== 'readback') {
+        pending.readbackAtMs = null;
+        pending.heard = '';
+        pending.proposedAtMs = state.lastMs();
+        return refuse('ask_readback_again', `Do not make the change yet: the caller's last answer was to another question. Ask again, in these words: "${askYesAgain(lang, pending.readback)}" and wait for their yes.`);
+      }
       // an answer naming the time offered is a yes too ("okay, 9:20 is fine"; call quality Q3)
       const at = pending.kind === 'cancel' ? pending.start : pending.slot.start;
       // "yes, but no text": a yes to the change, and no confirmation text. After the medical line, only the words before
@@ -1560,7 +1612,8 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
           ? `Do not make the change yet. The caller asked something rather than answering: answer it in a few words, then ask once, in these words: "${ask}" Never ask them to say particular words; a plain yes is enough.`
           : `Say, in these words: "${ask}" Do not make the change yet, and never ask the caller to say particular words: a plain yes, okay, sure or sí is enough.`);
       }
-      const patient = state.verifiedPatient!;
+      // the pet the change was read back for, even when the caller has turned to another pet since (REV-3)
+      const patient = pending.patient ?? state.verifiedPatient!;
 
       if (pending.kind === 'cancel') {
         const cancelled = await backend.scheduler.cancel(clinic.id, { patientId: patient.id, appointmentId: pending.appointmentId, callId: ctx.callId, idempotencyKey: key(ctx.callId, 'cancel', pending.appointmentId, pending.seq) });
@@ -1943,7 +1996,7 @@ async function verifyPet(args: Record<string, unknown>, state: CallState, ctx: C
   if (current?.phone && samePhone(phone, current.phone, clinic) && householdNames(state).some((n) => soundsLike(pet, n))) {
     const again = await backend.patients.findPet(clinic.id, pet, current.phone, ctx.callId);
     if (again.status === 'found') {
-      if (again.patient.id !== current.id) { state.pending = null; state.offered.clear(); }
+      switchPatient(state, again.patient.id);
       state.verifiedPatient = again.patient;
       state.newFromTurn = state.turns.length;
       rememberPet(state, again.patient);
@@ -2016,7 +2069,7 @@ async function byLastFour(said: string, args: Record<string, unknown>, state: Ca
     if (volunteered && state.verifyAttempts < MAX_VERIFY_ATTEMPTS) { const again = askNumberAgain(state, lang, pet); if (again) return again; }
     return refuse('last_four_no_match', `Say first, in these words: "${PACKS[lang].lastFourNoMatch}" Then offer to take a request for the team to find the profile and call them back, with create_callback (what they want, and the best number). Do not search again, and never say a number or a name from the records.`);
   }
-  if (state.verifiedPatient?.id !== found.patient.id) { state.pending = null; state.offered.clear(); }
+  switchPatient(state, found.patient.id);
   state.verifiedPatient = found.patient;
   state.verifiedOwner = found.patient.guardianName ?? state.verifiedOwner;
   state.newFromTurn = state.turns.length;
@@ -2188,7 +2241,7 @@ async function knownHousehold(phone: string, state: CallState, ctx: CallContext,
 async function findPetOnce(pet: string, phone: string, tried: string, state: CallState, ctx: CallContext, backend: Backend) {
   const found = await backend.patients.findPet(ctx.clinic.id, pet, phone, ctx.callId);
   if (found.status === 'found') {
-    if (state.verifiedPatient?.id !== found.patient.id) { state.pending = null; state.offered.clear(); }
+    switchPatient(state, found.patient.id);
     state.verifiedPatient = found.patient;
     state.verifiedOwner = found.patient.guardianName ?? state.verifiedOwner;
     state.newFromTurn = state.turns.length;
@@ -2300,7 +2353,7 @@ async function registerPet(
     firstName: petName, lastName: ownerParts.length > 1 ? ownerParts.at(-1)! : '', dob: birth.dob, gender: sex, phone, guardianName: owner || state.verifiedOwner, callId: ctx.callId, species,
   });
   if (result.status === 'limited') return refuse('daily_registration_limit', 'Say the front desk will help add any other pets, and offer a callback.');
-  if (state.verifiedPatient?.id !== result.patient.id) { state.pending = null; state.offered.clear(); }
+  switchPatient(state, result.patient.id);
   state.verifiedPatient = result.patient;
   rememberPet(state, result.patient);
   state.verifiedOwner = result.patient.guardianName ?? owner ?? state.verifiedOwner;

@@ -24,6 +24,43 @@ export interface MemoryFacts {
 }
 
 /**
+ * The kinds of question a tool result asks the caller (G5): a read-back of a change, which pet, which visit, which of the
+ * times offered, a text or a request offered, a number read back, whether the pet is new, one of a new pet's details,
+ * which week, a name heard in a fragment, the reminder texts.
+ */
+export type AskKind = 'readback' | 'which_pet' | 'which_visit' | 'slot_offer' | 'text_offer' | 'request_offer' | 'number_readback' | 'is_new' | 'pet_detail' | 'which_week' | 'confirm_name' | 'reminder_offer';
+
+/** The action a yes to the question would do, and the tool that does it: the read-back's change, the text, the request. */
+export interface PendingAction {
+  tool: string;
+  kind: 'book' | 'move' | 'cancel' | 'swap' | 'text' | 'request' | 'reminder';
+  /** The read-back's proposal number (CallState.pending.seq): a yes answers that proposal only. */
+  seq?: number;
+  /** The read-back as the caller heard it. */
+  readback?: string;
+  /** The pet or patient the change is for. */
+  patientId?: string;
+}
+
+/**
+ * The question the caller was asked last, as the tool result that asked it set it (G5, foundation 2026-11-29 1.1): rules
+ * read this, never the transcript or the assistant's own sentence. A newer question replaces it; an answer that settles
+ * it (the change made, the offer taken or turned down) clears it.
+ */
+export interface AskedQuestion {
+  kind: AskKind;
+  /** What the caller can pick from: slot ids, pet names, visit ids, the text's kind, the digits read back. */
+  options: string[];
+  /** The call's clock (ms) when the result that asked it came back: the caller's answer is what they say after it. */
+  askedAt: number;
+  /** The call's turn count then. */
+  atTurn: number;
+  pendingAction: PendingAction | null;
+  /** The tool whose result asked it. */
+  tool: string;
+}
+
+/**
  * What this call has established, so nothing is asked twice (2026-11-14): filled from the caller's own words (by closed
  * word lists, in memory-words), from the arguments the tools were given, and from what the records said. A later value
  * replaces an earlier one: a correction ("no, it's a cat") wins at once. The planner reads it every turn (memoryLine) and
@@ -57,6 +94,8 @@ export class CallMemory {
   /** The call's turn count when that visit was booked or moved to: "it" after it means that visit (flow/visit-pick.ts). */
   visitAtTurn: number | null = null;
   moved: { from: Date; to: Date } | null = null;
+  /** The question the caller was asked last, and what a yes to it would do (G5). Null when nothing waits for an answer. */
+  asked: AskedQuestion | null = null;
 
   set<K extends keyof MemoryFacts>(key: K, value: MemoryFacts[K], source: FactSource, atTurn = 0) {
     this.facts.set(key, { value, source, atTurn });

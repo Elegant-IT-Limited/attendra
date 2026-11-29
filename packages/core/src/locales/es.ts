@@ -176,6 +176,7 @@ export const es: LanguagePack = {
     am: /manana|a\.?m/,
   },
   // "o" becomes "u" before a name that starts with an o sound: "Max u Oreo"
+  whichTime: ({ times }) => `¿Qué hora le viene mejor: ${times.length > 1 ? `${times.slice(0, -1).join(', ')} o ${times.at(-1)}` : times[0]}?`,
   whichPet: ({ names, more }) => {
     const or = (next: string) => (/^h?o/i.test(next) ? 'u' : 'o');
     const list = names.length > 1 ? `${names.slice(0, -1).join(', ')} ${or(names.at(-1)!)} ${names.at(-1)}` : names[0]!;
