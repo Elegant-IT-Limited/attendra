@@ -18,7 +18,7 @@ turns:
   - caller: "Yeah, you should book it and send me the text."
     reply: "All set, that's booked."
     delegate:
-      - commit_pending: {}
+      - commit_pending: { caller_answer: "yes" }
   - caller: "Now I need the vaccines. Do you have any other doctor except Dr. Ruiz? Dr. Bell on Wednesday."
     reply: "{offered.0}, or {offered.1}."
     delegate:
@@ -30,7 +30,7 @@ turns:
   - caller: "Yes."
     reply: "All set, that's booked."
     delegate:
-      - commit_pending: {}
+      - commit_pending: { caller_answer: "yes" }
   - caller: "I had another booking with Dr. Ruiz, just cancel that booking."
     reply: "So I'd {readback}. Is that right?"
     delegate:
@@ -40,7 +40,7 @@ turns:
   - caller: "Yes, yes. I just said yes two to four times."
     reply: "That appointment is cancelled."
     delegate:
-      - commit_pending: {}
+      - commit_pending: { caller_answer: "yes" }
 expect:
   outcome: cancelled
   verified: true
