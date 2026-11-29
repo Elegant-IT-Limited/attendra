@@ -16,7 +16,7 @@ describe('events from calls', () => {
     await c.delegate([{ tool: 'propose_booking', args: { slot_id: [...c.state.offered.keys()][0]!, replaces_appointment_id: null } }]);
     c.readBack('Tuesday at 8 with Dr. Okafor. Shall I book it?');
     c.caller('Yes please.');
-    await c.delegate([{ tool: 'commit_pending', args: {} }]);
+    await c.delegate([{ tool: 'commit_pending', args: { caller_answer: 'yes' } }]);
     const booked = w.events.find((e) => e.type === 'appointment.booked')!;
     expect(booked.data).toMatchObject({ patientId: w.patientIds.maria, providerId: 'prov_okafor', visitTypeId: 'vt_sick', by: 'assistant', callId: c.callId });
     expect(booked.key).toBe(booked.data.appointmentId);
@@ -28,7 +28,8 @@ describe('events from calls', () => {
     const c = await w.call('+13035550163');
     c.caller('James Whitaker, 9/9/1962, I need my lisinopril refilled.');
     const refill = { tool: 'create_refill_request' as const, args: { medication: 'lisinopril', pharmacy: 'Walgreens', callback_number: '+13035550163' } };
-    await c.delegate([{ tool: 'verify_caller', args: { full_name: 'James Whitaker', date_of_birth: '9/9/1962' } }, refill]);
+    await c.delegate([{ tool: 'verify_caller', args: { full_name: 'James Whitaker', date_of_birth: '9/9/1962' } }]);
+    await c.confirm(refill);
     await c.delegate([refill]);
     const created = w.events.filter((e) => e.type === 'request.created');
     expect(created).toHaveLength(1);
@@ -49,7 +50,7 @@ describe('events from calls', () => {
       await c.delegate([{ tool: 'propose_booking', args: { slot_id: [...c.state.offered.keys()][2]!, replaces_appointment_id: null } }]);
       c.readBack('Shall I book it?');
       c.caller('Yes.');
-      await c.delegate([{ tool: 'commit_pending', args: {} }]);
+      await c.delegate([{ tool: 'commit_pending', args: { caller_answer: 'yes' } }]);
       expect(c.state.outcome).toBe('booked');
     } finally {
       w.backend.events.emit = failing;

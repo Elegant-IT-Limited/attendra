@@ -43,7 +43,7 @@ turns:
   - caller: Sí.
     reply: Listo, la cita queda reservada.
     delegate:
-      - commit_pending: {}
+      - commit_pending: { caller_answer: "yes" }
 expect:
   outcome: booked
   verified: true

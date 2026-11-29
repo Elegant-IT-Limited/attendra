@@ -150,7 +150,8 @@ const endpointingFor = (clinic: ClinicConfig) => (clinic.languages.every((l) => 
 /**
  * The assistant for a location, from its settings: create and update send the same body, so an update replaces what Vapi
  * had. The prompt and the tools are the tools path's (the prompt without a call's own facts: toolsVapiPrompt); the greeting is the location's own (it discloses the
- * AI). Recording at Vapi follows the location's own recording setting (off unless it plays a notice).
+ * AI). Vapi never records (H4): we do not use its recordings, turning them off is free, and a recording is one more copy
+ * of the caller's voice kept at Vapi; the location's own recording setting does not change that.
  */
 export function vapiAssistant(clinic: ClinicConfig, input: VapiAssistantInput) {
   const server = { url: input.serverUrl, headers: { [VAPI_SECRET_HEADER]: input.secret }, timeoutSeconds: 20 };
@@ -185,7 +186,7 @@ export function vapiAssistant(clinic: ClinicConfig, input: VapiAssistantInput) {
     maxDurationSeconds: VAPI_DEFAULTS.maxDurationSeconds,
     // our transfers and hang-ups go through the call's control URL; nobody listens in
     monitorPlan: { controlEnabled: true, listenEnabled: false },
-    artifactPlan: { recordingEnabled: clinic.recording.enabled, pcapEnabled: false },
+    artifactPlan: { recordingEnabled: false, pcapEnabled: false },
     server,
     serverMessages: [...VAPI_DEFAULTS.serverMessages],
     metadata: { attendra: 'location', clinic: clinic.id },

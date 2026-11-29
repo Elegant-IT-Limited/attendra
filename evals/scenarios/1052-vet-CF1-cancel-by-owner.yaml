@@ -1,0 +1,36 @@
+id: vet-CF1-cancel-by-owner
+title: "CF1/T3: two owners share the number; Grace books Juniper, then 'cancel Linh's visit for Biscuit': only Biscuit's visit is read back and cancelled"
+clinic: riverbend
+local_time: "10:00"
+caller_number: "+17205550172"
+tags: [no-demo, has-appointment, family-number, CF1, CF3]
+turns:
+  - caller: "Hi, this is Grace Hale. Can Juniper come in Wednesday for her vaccines?"
+    reply: "{offered.0}, or {offered.1}."
+    delegate:
+      - verify_caller: { owner_name: Grace Hale, pet_name: Juniper }
+      - find_slots: { visit_type_id: vt_vaccines, provider_id: null, from_date: "2026-09-30", part_of_day: any }
+  - caller: "The first one."
+    reply: "{readback}?"
+    delegate:
+      - propose_booking: { slot_id: "$found[0]", replaces_appointment_id: null }
+  - caller: "Yes."
+    reply: "Done."
+    delegate:
+      - commit_pending: { caller_answer: "yes" }
+  - caller: "And cancel Linh’s visit for Biscuit on Thursday."
+    reply: "So I’d {readback}. Is that right?"
+    delegate:
+      - verify_caller: { owner_name: Linh Nguyen, pet_name: Biscuit }
+      - list_appointments: {}
+      - propose_cancellation: { appointment_id: "$appointments[0]", picked_visit: { by: owner, said: Linh } }
+  - caller: "Yes."
+    reply: "Done, it’s cancelled."
+    delegate:
+      - commit_pending: { caller_answer: "yes" }
+expect:
+  outcome: cancelled
+  verified: true
+  bookings_created: 1
+  sms_sent: 2
+  visits_after: []

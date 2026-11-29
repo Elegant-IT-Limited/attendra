@@ -12,15 +12,19 @@ turns:
   - caller: Es macho.
     reply: "{la siguiente pregunta}"
     delegate:
-      - register_patient: { pet_name: Pixel, owner_name: Corin Vale, species: perro, sex: male, birthday_or_age: null, phone: null }
+      - register_patient: { pet_name: Pixel, owner_name: Corin Vale, species: perro, sex: male, birthday_or_age: null, phone: null, species_said: "perro", sex_said: "macho" }
   - caller: Tiene tres años.
+    reply: "{say}"
+    delegate:
+      - register_patient: { pet_name: Pixel, owner_name: Corin Vale, species: perro, sex: male, birthday_or_age: tres años, phone: null, species_said: "perro", sex_said: "macho", caller_answer: "yes" }
+  - caller: "Sí."
     reply: "Pixel quedó registrado."
     delegate:
-      - register_patient: { pet_name: Pixel, owner_name: Corin Vale, species: perro, sex: male, birthday_or_age: tres años, phone: null }
+      - register_patient: { pet_name: Pixel, owner_name: Corin Vale, species: perro, sex: male, birthday_or_age: tres años, phone: null, species_said: "perro", sex_said: "macho", caller_answer: "yes" }
 expect:
   outcome: abandoned
   verified: true
   language: es
-  refusals: [pet_is_new, unclear_age]
+  refusals: [pet_is_new, unclear_age, confirm_action]
   returned: ["¿Pixel es macho o hembra?", "¿Cuántos años tiene Pixel, más o menos?"]
   never_returned: ["the kind of animal, its sex"]

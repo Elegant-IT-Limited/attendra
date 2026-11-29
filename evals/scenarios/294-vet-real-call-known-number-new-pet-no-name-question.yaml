@@ -14,9 +14,13 @@ turns:
     delegate:
       - verify_caller: { owner_name: null, pet_name: null, phone: null }
   - caller: A new pet. A kitten called Nova, she's a girl, four months old. Wednesday at 5:20 would be great.
+    reply: "{say}"
+    delegate:
+      - register_patient: { pet_name: Nova, owner_name: null, species: null, sex: null, birthday_or_age: null, phone: null, caller_answer: "yes" }
+  - caller: "Yes."
     reply: "Nova is added. I have {offered.0}."
     delegate:
-      - register_patient: { pet_name: Nova, owner_name: null, species: null, sex: null, birthday_or_age: null, phone: null }
+      - register_patient: { pet_name: Nova, owner_name: null, species: null, sex: null, birthday_or_age: null, phone: null, caller_answer: "yes" }
       - find_slots: { visit_type_id: vt_new, provider_id: null, from_date: null, from_time: null, part_of_day: any }
   - caller: The 5:20, please.
     reply: "{readback}"
@@ -25,7 +29,7 @@ turns:
   - caller: "Yes."
     reply: "Nova is booked for {booked}."
     delegate:
-      - commit_pending: {}
+      - commit_pending: { caller_answer: "yes" }
   - caller: Actually, can you make it 4:40 instead?
     reply: "I have {offered.2}."
     delegate:
@@ -37,9 +41,10 @@ turns:
   - caller: "Yes."
     reply: "Done, it's moved."
     delegate:
-      - commit_pending: {}
+      - commit_pending: { caller_answer: "yes" }
 expect:
   outcome: rescheduled
+  refusals: [confirm_action]
   verified: true
   bookings_created: 2
   sms_sent: 2

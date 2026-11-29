@@ -36,7 +36,8 @@ At most 30 reads an hour per key (`429 rate_limited` with `Retry-After` past tha
     "requests": [{ "number": 1042, "kind": "callback", "status": "open", "urgent": false, "origin": null, "outcome": null }],
     "bookings": [{ "change": "booked", "status": "booked", "visitTypeId": "vt_wellness", "startsAt": "…" }],
     "texts": [{ "template": "booking_confirmed", "kind": "auto", "status": "delivered", "errorCode": null }],
-    "events": { "count": 412, "callerTurns": 9, "stalls": 0, "replyMs": [640, 910], "gate": { "gate.sent.reply": 11 }, "errors": {} },
+    "events": { "count": 412, "callerTurns": 9, "stalls": 0, "replyMs": [640, 910], "gate": { "gate.sent.reply": 11 }, "errors": { "invalid_request_error/string_above_max_length": 1 },
+      "timeline": [{ "offsetMs": 41250, "turn": 6, "type": "error", "code": "invalid_request_error/string_above_max_length" }, { "offsetMs": 52010, "turn": 7, "type": "tool.refused", "code": "find_slots:fully_booked" }] },
     "transcript": [{ "speaker": "caller", "startMs": 0, "endMs": 2100, "text": "Hi, my number is [number]." }]
   }],
   "numbers": [{ "path": "gpt-realtime/tools", "calls": 12, "stalls": { "status": "measured", "value": 1 }, "yesDisagreements": { "status": "not_measured", "reason": "…" } }]
@@ -45,6 +46,7 @@ At most 30 reads an hour per key (`429 rate_limited` with `Retry-After` past tha
 
 - **Each call**: its path (engine and how its turns were answered), times, end reason, outcome, whether it was a browser test call, and what it did: requests (kind and status), visits it booked or cancelled (visit type, status, time), and texts (kind and status; never the words that went out).
 - **`events`**: the call's event log summed up (stalls, reply times, the turn gate's decisions, the provider's error codes), or `null` for a call with no log (before this release, or more than 7 days ago). The whole timeline of one call: `pnpm db:call-events <call id>`.
+- **`events.timeline`**: where on the call each thing worth a look happened: every provider error (`type: "error"`, `code` its type/code), every tool refusal (`tool.refused`, `code` `<tool>:<outcome>`), every result or note cut to the size budget before it went to the voice model (`item_too_large`, `code` `<tool>:<bytes>/<budget>`), and the turn gate's and runner's decisions (`gate.kept_on_error`, `gate.held_caller_talking`, `runner.nudge.1`…; a reply sent, queued or merged is routine and left out). Each has `offsetMs`, ms from the call's start, and `turn`, how many caller turns had ended by then (0 is before the caller's first turn ended). At most 300 per call.
 - **`transcript`**: the words as said, with every run of 4 or more digits (phone numbers, codes, years) as `[number]`, written dates as `[date]`, a date of birth as `[date]` (on a line about a birthday, or the answer right after the question), and emails as `[email]`. Names and times stay. `null` when the call has no transcript: nobody spoke, or the clinic's retention has cleared it.
 - **`numbers`**: the day per call path, the same as `pnpm db:call-numbers <clinic id> [day]`: stalls (no reply started within 5 s of the caller stopping), reply time p50 and p90, refusal loops (the same tool refusal 3 or more times in a call), lines that talk about how the assistant works, and yes-disagreements. A number that cannot be measured yet says `not_measured` with the reason; none is made up.
 - `truncated` is true on a day with more than 1,000 calls: the first 1,000, oldest first.

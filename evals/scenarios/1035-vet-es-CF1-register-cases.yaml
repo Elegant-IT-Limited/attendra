@@ -1,0 +1,33 @@
+id: vet-es-CF1-register-cases
+title: "CF1/S2/CF3 in Spanish: a new pet is read back in one line ('Mía, perra, …, right?') and added only on a clear yes; a fragment adds nothing, a question in between settles it first, a changed age is read back anew"
+clinic: riverbend
+local_time: "10:00"
+caller_number: "+17205550182"
+tags: [no-demo, CF1, CF3, S2, live-check, es]
+turns:
+  - caller: "Hola, soy Rosa Díaz. Quiero registrar a mi perra nueva, Mía. Es hembra y tiene tres años."
+    reply: "{say}"
+    delegate:
+      - register_patient: { pet_name: Mía, owner_name: Rosa Díaz, species: dog, sex: female, phone: null, species_said: "perra", sex_said: "hembra", birthday_or_age: "3", age_said: "tres años" }
+  - caller: "Perdón, ¿qué?"
+    reply: "{say}"
+    delegate:
+      - register_patient: { pet_name: Mía, owner_name: Rosa Díaz, species: dog, sex: female, phone: null, species_said: "perra", sex_said: "hembra", birthday_or_age: "3", age_said: "tres años", caller_answer: "unclear" }
+  - caller: "¿También atienden conejos?"
+    reply: "{say}"
+    delegate:
+      - get_clinic_info: { question: "atienden conejos" }
+  - caller: "Ah, y en realidad tiene cuatro."
+    reply: "{say}"
+    delegate:
+      - register_patient: { pet_name: Mía, owner_name: Rosa Díaz, species: dog, sex: female, phone: null, species_said: "perra", sex_said: "hembra", birthday_or_age: "4", age_said: "cuatro", caller_answer: "change" }
+  - caller: "Sí."
+    reply: "Mía ya está en nuestra lista de pacientes."
+    delegate:
+      - register_patient: { pet_name: Mía, owner_name: Rosa Díaz, species: dog, sex: female, phone: null, species_said: "perra", sex_said: "hembra", birthday_or_age: "4", age_said: "cuatro", caller_answer: "yes" }
+expect:
+  outcome: info
+  verified: true
+  refusals: [confirm_action, no_clear_yes, confirm_action]
+  returned: ["Mía, perra, tres años, a nombre de Rosa, ¿verdad?", "¿Y todavía quiere que registre a Mía", "Mía, perra, cuatro, a nombre de Rosa, ¿verdad?"]
+  pet_on_file: { phone: "+17205550182", name: Mía, species: dog }

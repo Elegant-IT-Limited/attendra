@@ -1,0 +1,29 @@
+id: vet-es-G6-day-in-words-gets-date-table
+title: "G6 (T12) in Spanish: from_date 'mañana por la mañana' comes back with the date table (date_not_iso), and the date given next books tomorrow morning"
+clinic: riverbend
+local_time: "10:00"
+caller_number: "+17205550172"
+tags: [no-demo, G6, t12, es]
+turns:
+  - caller: "Hola, soy Linh Nguyen. ¿Biscuit puede venir mañana por la mañana para una consulta por enfermedad?"
+    reply: "Tengo {offered.0}, {offered.1} o {offered.2}."
+    delegate:
+      - verify_caller: { owner_name: Linh Nguyen, pet_name: Biscuit }
+      - find_slots: { visit_type_id: vt_sick, provider_id: null, from_date: "mañana por la mañana", part_of_day: morning }
+      - find_slots: { visit_type_id: vt_sick, provider_id: null, from_date: "2026-09-29", part_of_day: morning }
+  - caller: "La primera."
+    reply: "{readback}?"
+    delegate:
+      - propose_booking: { slot_id: "$offered[0]", replaces_appointment_id: null }
+  - caller: "Sí."
+    reply: "Listo."
+    delegate:
+      - commit_pending: { caller_answer: "yes" }
+expect:
+  outcome: booked
+  language: es
+  verified: true
+  refusals: [date_not_iso]
+  bookings_created: 1
+  booked_on: "2026-09-29"
+  sms_sent: 1

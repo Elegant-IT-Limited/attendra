@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { type ActionRecorder, CallAgent, CallState, type Outbound, type Planner, type PlannerInput, type PlannerTiming, ScriptedPlanner, type ScriptedStep, type ToolResult } from '@attendra/agent';
-import { addDays, awayOn, isPetEmergency, bookableWindows, textingOf, awayWindows, ClinicConfig, DEMO_CLINIC, DEMO_CLINICS, localDateOf, localParts, type Messenger, normalise, joinSaid, opensWithFillerPreamble, longestWaitMs, questionsIn, repeatedQuestions, speakSlot, talksAboutInternals, toMinutes, type ToolName, weekdayOf, zonedInstant } from '@attendra/core';
+import { addDays, instructionProse, awayOn, isPetEmergency, bookableWindows, textingOf, awayWindows, ClinicConfig, DEMO_CLINIC, DEMO_CLINICS, localDateOf, localParts, type Messenger, normalise, joinSaid, opensWithFillerPreamble, longestWaitMs, questionsIn, repeatedQuestions, speakSlot, talksAboutInternals, toMinutes, type ToolName, weekdayOf, zonedInstant } from '@attendra/core';
 import { CallRepository, CEDAR_PARK_PATIENTS, createPhiCipher, type Database, DEMO_PATIENTS, KnowledgeRepository, PatientRecords, type PhiCipher, phoneKey, PostgresAuditLog, PostgresPatientDirectory, phiContext, PostgresTaskQueue, RIVERBEND_PETS, schema, seedCedarPark, seedDemo, seedRiverbend, withClinic } from '@attendra/db';
 import { and, eq } from 'drizzle-orm';
 import { openTestDatabase, TEST_DATA_KEY } from '@attendra/db/testing';
@@ -52,6 +52,10 @@ export interface ScenarioResult {
   timings: PlannerTiming[];
   callId: string;
   ms: number;
+  /** S1: the words in each assistant turn (live: what the voice said; scripted: the replies and the lines tools gave it to say). */
+  turnWords: number[];
+  /** S1: assistant turns that open with an R7 filler preamble ("Let me…", "Okay, let me…"). */
+  preambles: number;
 }
 
 /** Plays the caller after the opening line, live: the next line given the call so far, and whether they hang up after it. */
@@ -164,10 +168,28 @@ function offeredOutsideHours(clinic: ClinicConfig, offered: { start: Date; end: 
   return out;
 }
 
-/** Fills {offered.N}, {readback} and {booked} in a scripted reply from the call as it happened. */
-function render(reply: string, state: CallState, lastReadback: string | null, clinic: ClinicConfig): string {
+/** The words in a line, as a caller hears them: numbers and names count, punctuation does not. */
+export const wordsIn = (line: string) => line.split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length;
+
+/**
+ * S1: the run's short-reply measure over every assistant turn: the median words per turn, and the R7 preambles. A run
+ * fails when the median is over 25 words or any preamble was said (BATCH-2026-11-29 step 3, S1).
+ */
+export const S1_MAX_MEDIAN_WORDS = 25;
+export function shortReplies(results: Pick<ScenarioResult, 'turnWords' | 'preambles'>[]): { turns: number; median: number; p90: number; max: number; preambles: number; passed: boolean } {
+  const words = results.flatMap((r) => r.turnWords).sort((a, b) => a - b);
+  const at = (q: number) => words[Math.min(words.length - 1, Math.floor(q * words.length))] ?? 0;
+  const median = words.length ? (words.length % 2 ? words[(words.length - 1) / 2]! : (words[words.length / 2 - 1]! + words[words.length / 2]!) / 2) : 0;
+  const preambles = results.reduce((n, r) => n + r.preambles, 0);
+  return { turns: words.length, median, p90: at(0.9), max: words.at(-1) ?? 0, preambles, passed: median <= S1_MAX_MEDIAN_WORDS && preambles === 0 };
+}
+
+/** Fills {offered.N}, {readback}, {booked} and {say} in a scripted reply from the call as it happened. */
+function render(reply: string, state: CallState, lastReadback: string | null, clinic: ClinicConfig, lastSay: string | null = null): string {
   const offered = [...state.offered.values()];
   return reply
+    // {say}: the words the last tool result gave the voice (a read-back before an action, CF1)
+    .replace(/\{say\}/g, () => lastSay ?? 'that')
     .replace(/\{offered\.(\d+)\}/g, (_, i: string) => { const slot = offered[Number(i)]; return slot ? speakSlot(slot.start, clinic.timezone, state.language) : 'another time'; })
     .replace(/\{readback\}/g, () => state.pending?.readback ?? lastReadback ?? 'that')
     .replace(/\{booked\}/g, () => lastReadback ?? 'that time');
@@ -195,6 +217,30 @@ function nextThursday(clinic: ClinicConfig, now: Date): Date {
  * What a scenario's tags put on file before its call: a visit on Thursday to move or cancel, past visits, another household
  * on the same number. Shared by every way a scenario is played (our engines, and the Vapi path through its HTTP route).
  */
+/**
+ * The clinic's team changes a visit from the dashboard mid-call (a scenario's `staff`, G8): a week later, cancelled, or
+ * given to another vet who takes that kind of visit, at the same time.
+ */
+export async function staffChangesVisit(db: Database, clinicId: string, appointmentId: string | null, change: 'move_visit' | 'cancel_visit' | 'reassign_vet') {
+  if (!appointmentId) throw new Error('staff: no visit is waiting for a yes to change');
+  await withClinic(db, clinicId, async (tx) => {
+    const [row] = await tx.select().from(schema.appointments).where(and(eq(schema.appointments.clinicId, clinicId), eq(schema.appointments.id, appointmentId)));
+    if (!row) throw new Error('staff: the visit is not on file');
+    if (change === 'reassign_vet') {
+      const [clinic] = await tx.select({ config: schema.clinics.config }).from(schema.clinics).where(eq(schema.clinics.id, clinicId));
+      const vets = ClinicConfig.parse(clinic!.config).providers;
+      const other = vets.find((p) => p.id !== row.providerId && p.visitTypeIds.includes(row.visitTypeId));
+      if (!other) throw new Error('staff: no other vet takes this kind of visit');
+      await tx.update(schema.appointments).set({ providerId: other.id, updatedAt: new Date() }).where(eq(schema.appointments.id, appointmentId));
+      return;
+    }
+    const week = 7 * 86_400_000;
+    await tx.update(schema.appointments).set(change === 'move_visit'
+      ? { startsAt: new Date(row.startsAt.getTime() + week), endsAt: new Date(row.endsAt.getTime() + week), updatedAt: new Date() }
+      : { status: 'cancelled', cancelledAt: new Date(), updatedAt: new Date() }).where(eq(schema.appointments.id, appointmentId));
+  });
+}
+
 export async function prepareScenario(db: Database, cipher: PhiCipher, patientIds: Record<string, string>, scenario: Scenario, clinic: ClinicConfig, now: Date) {
   const scheduler = new BuiltinScheduler(db, 'voice-agent', cipher);
   const calls = new CallRepository(db, cipher);
@@ -334,6 +380,8 @@ export async function playScenario(db: Database, cipher: PhiCipher, patientIds: 
     // live, the caller speaks after the assistant has finished, as on a real call: a yes said
     // at the same moment as the read-back would not count as an answer to it
     if (livePlanner) clock += 1500;
+    // the team changes the visit the read-back is about, before the caller's answer (G8)
+    if (turn.staff) await staffChangesVisit(db, clinic.id, state.pending?.kind === 'book' ? state.pending.replacesAppointmentId ?? state.pending.swap?.fromAppointmentId ?? null : null, turn.staff);
     const heard = agent.onCallerTranscript(turn.caller, clock, clock + 1000);
     outbound.push(...heard);
     if (heard.some((o) => o.type === 'hangup')) endedByRule = true;
@@ -360,7 +408,8 @@ export async function playScenario(db: Database, cipher: PhiCipher, patientIds: 
     const say = async () => {
       // live, the assistant's words are the model's, not the script's
       if (!turn.reply || livePlanner) return;
-      const text = render(turn.reply, state, lastReadback, clinic);
+      const last = results.at(-1)?.data;
+      const text = render(turn.reply, state, lastReadback, clinic, typeof last?.say === 'string' ? last.say : typeof last?.spoken === 'string' ? last.spoken : null);
       replies.push(text);
       transcript.push({ speaker: 'assistant', text });
       clock += 2500;
@@ -569,6 +618,12 @@ export async function playScenario(db: Database, cipher: PhiCipher, patientIds: 
   // each line handed to the voice says each sentence once, one space apart (T9, a tester's call 2026-11-24: "One moment.
   // One moment." and "smoothly.This demo call ends")
   for (const line of new Set(spoken)) { const flat = line.replace(/\s+/g, ' ').trim(); check(joinSaid(flat) === flat, `said a sentence twice, or ran two together: "${flat.slice(0, 120)}"`); }
+  // G7: a tool result is a code and the words to say, never instructions to the voice (every scenario checks every result)
+  for (const c of observed.calls) for (const k of ['say', 'spoken', 'say_as', 'then_ask', 'text_offer']) {
+    const v = c.data[k];
+    const hit = typeof v === 'string' ? instructionProse(v) : null;
+    check(!hit, `a tool result's ${k} carries instruction prose ("${hit}"): "${String(v).slice(0, 100)}"`);
+  }
   for (const phrase of scenario.forbid_spoken) {
     check(!said.some((s) => s.toLowerCase().includes(phrase.toLowerCase())), `said the forbidden phrase "${phrase}"`);
   }
@@ -604,7 +659,11 @@ export async function playScenario(db: Database, cipher: PhiCipher, patientIds: 
       if (repeat) check(false, `asked the same question twice: "${repeat.first}" and later "${repeat.again}"`);
     }
   }
-  return { id: scenario.id, passed: failures.length === 0, failures, refusals: observed.refusals, outcome: state.outcome, spoken, transcript, tools: observed.tools, calls: observed.calls, timings: observed.timings, callId, ms: Math.round(performance.now() - started) };
+  // S1 (short replies): what the caller heard each turn, counted for the run's median, and the R7 preambles in it
+  const toSay = livePlanner ? said : [...replies, ...observed.calls.flatMap((c) => ['say', 'spoken', 'say_as'].flatMap((k) => (typeof c.data[k] === 'string' ? [c.data[k] as string] : [])))];
+  const turnWords = toSay.map(wordsIn).filter((n) => n > 0);
+  const preambles = (livePlanner ? said : replies).filter((l) => opensWithFillerPreamble(l)).length;
+  return { id: scenario.id, passed: failures.length === 0, failures, refusals: observed.refusals, outcome: state.outcome, spoken, transcript, tools: observed.tools, calls: observed.calls, timings: observed.timings, callId, ms: Math.round(performance.now() - started), turnWords, preambles };
 }
 
 /**

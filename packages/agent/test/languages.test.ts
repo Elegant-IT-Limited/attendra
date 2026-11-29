@@ -28,7 +28,7 @@ describe('a Spanish call at Maple Street', () => {
     expect(said(proposed)).toContain('consulta por enfermedad');
     c.assistant('Para confirmar: martes a las 8 con la doctora Okafor. ¿Está bien?');
     c.caller('Sí, está bien.');
-    await c.delegate([{ tool: 'commit_pending', args: {} }]);
+    await c.delegate([{ tool: 'commit_pending', args: { caller_answer: 'yes' } }]);
     expect(c.state.outcome).toBe('booked');
     expect(w.sms.at(-1)).toMatchObject({ template: 'booking_confirmed', language: 'es', when: 'el martes 29 de septiembre a las 8:00 de la mañana' });
   });

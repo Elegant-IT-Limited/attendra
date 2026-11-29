@@ -19,10 +19,10 @@ turns:
   - caller: Sí, por favor.
     reply: "De acuerdo, se lo paso al equipo y alguien le llamará a este número."
     delegate:
-      - create_callback: { reason: "Send Dr. Elena Ruiz's details", callback_number: null, topic: null }
+      - create_callback: { reason: "Send Dr. Elena Ruiz's details", callback_number: null, topic: null, caller_answer: "yes" }
 expect:
   outcome: task_created
   language: es
   refusals: [texting_off, texting_off]
   sms_sent: 0
-  returned: ["No puedo enviarle eso por mensaje desde aquí", "do not repeat the answer they heard"]
+  returned: ["No puedo enviarle eso por mensaje desde aquí"]

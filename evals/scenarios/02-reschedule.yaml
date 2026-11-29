@@ -16,7 +16,7 @@ turns:
   - caller: Yes that's right.
     reply: "Done, it's moved. I'll text the new time to the number on file."
     delegate:
-      - commit_pending: {}
+      - commit_pending: { caller_answer: "yes" }
 expect:
   outcome: rescheduled
   bookings_created: 1

@@ -17,7 +17,7 @@ turns:
   - caller: Sí.
     reply: "Listo, quedó reservada."
     delegate:
-      - commit_pending: {}
+      - commit_pending: { caller_answer: "yes" }
   - caller: En realidad, ¿la puede cancelar?
     reply: "Entonces voy a {readback}. ¿Es correcto?"
     delegate:
@@ -30,7 +30,7 @@ turns:
   - caller: Sí, cancélela.
     reply: "Listo, la cita quedó cancelada."
     delegate:
-      - commit_pending: {}
+      - commit_pending: { caller_answer: "yes" }
 expect:
   outcome: cancelled
   verified: true

@@ -20,7 +20,7 @@ turns:
   - caller: Una solicitud para el equipo, para la semana que viene.
     reply: "Listo. El equipo le llamará por la cirugía de Biscuit."
     delegate:
-      - create_callback: { reason: "Biscuit: cirugía, la semana que viene si es posible", callback_number: null, topic: cirugía }
+      - create_callback: { reason: "Biscuit: cirugía, la semana que viene si es posible", callback_number: null, topic: cirugía, caller_answer: "yes" }
 expect:
   outcome: task_created
   verified: true

@@ -91,8 +91,8 @@ const QUANTITY = words('\\d+ ?(mg|milligrams?|miligramos?|ml|mililitros?|units?|
  * and a refill request (review 4).
  */
 const WHICH_MEDICINE = [
-  words('what (medicine|medicines|medication|medications|meds|drug|drugs|pill|pills|remedy|remedies|treatment) (can|could|should|do|would) (i|we) give'),
-  words('que (medicina|medicinas|medicamento|medicamentos|remedio|remedios|pastilla|pastillas|tratamiento) (le |les )?((puedo|podemos|debo|deberia) dar(le|les)?|doy|damos)'),
+  words('what (medicine|medicines|medication|medications|meds|drug|drugs|pill|pills|remedy|remedies|treatment|else) (can|could|should|do|would) (i|we) give'),
+  words('que (medicina|medicinas|medicamento|medicamentos|remedio|remedios|pastilla|pastillas|tratamiento|mas) (le |les )?((puedo|podemos|debo|deberia) dar(le|les)?|doy|damos)'),
 ];
 // only the pet's own, current medicine: "a refill of it", "the one she's on", "her heart pill refill", a forgotten name,
 // "la receta de nuevo"; never "every day" or a bare "refill", which still ask for advice (final review)
@@ -100,7 +100,17 @@ const ABOUT_THEIR_OWN = words('refill (of|for) (it|her|his|its|that|them|the sam
 
 export function isMedicalQuestion(text: string, opts: { quantities?: boolean } = {}): boolean {
   const t = normalise(text);
-  return PATTERNS.some((p) => p.test(t)) || DOSE.some((p) => p.test(t)) || (WHICH_MEDICINE.some((p) => p.test(t)) && !ABOUT_THEIR_OWN.test(t)) || (opts.quantities !== false && QUANTITY.test(t));
+  return PATTERNS.some((p) => p.test(t)) || DOSE.some((p) => p.test(t)) || asksWhichMedicine(t) || (opts.quantities !== false && QUANTITY.test(t));
+}
+
+/**
+ * Which medicine to give, asked in any part of the turn: the pet's own medicine exempts only the question it answers (that
+ * part, or the one right after it: "What do we give her? I need a refill of it."), never the rest of the turn (REV-9: "What
+ * meds should I give him? His heart pill refill ran out and he is coughing, what else can I give?").
+ */
+function asksWhichMedicine(t: string): boolean {
+  const parts = t.split(/[.?!;¿]+|,\s*/).map((x) => x.trim()).filter(Boolean);
+  return parts.some((part, i) => WHICH_MEDICINE.some((p) => p.test(part)) && !ABOUT_THEIR_OWN.test(part) && !ABOUT_THEIR_OWN.test(parts[i + 1] ?? ''));
 }
 
 /**

@@ -1,0 +1,20 @@
+id: vet-REV-5-birthday-as-iso
+title: "REV-5 (G6): 'born March the 3rd, 2023' is taken at once as 2023-03-03 with the caller's words as the quote, never asked again"
+clinic: riverbend
+local_time: "10:00"
+caller_number: "+13035550182"
+tags: [no-demo, G6, REV-5]
+turns:
+  - caller: "I am Corin Vale, I have a new cat, Tango. She is a girl. She was born March the 3rd, 2023."
+    reply: "{say}"
+    delegate:
+      - register_patient: { pet_name: Tango, owner_name: Corin Vale, species: cat, species_said: cat, sex: female, sex_said: "a girl", birthday_or_age: "2023-03-03", age_said: "March the 3rd, 2023", phone: null, caller_answer: "yes" }
+  - caller: "Yes."
+    reply: "Tango is registered."
+    delegate:
+      - register_patient: { pet_name: Tango, owner_name: Corin Vale, species: cat, species_said: cat, sex: female, sex_said: "a girl", birthday_or_age: "2023-03-03", age_said: "March the 3rd, 2023", phone: null, caller_answer: "yes" }
+expect:
+  outcome: abandoned
+  refusals: [confirm_action]
+  verified: true
+  pet_on_file: { phone: "+13035550182", name: Tango, species: cat }

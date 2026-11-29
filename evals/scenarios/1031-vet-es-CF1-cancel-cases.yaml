@@ -1,0 +1,32 @@
+id: vet-es-CF1-cancel-cases
+title: "CF1/CF3 in Spanish: a cancellation read back; 'Uh, well…' cancels nothing, a question in between settles it first, and only the clear yes cancels it"
+clinic: riverbend
+local_time: "10:00"
+caller_number: "+17205550172"
+tags: [no-demo, has-appointment, CF1, CF3, live-check, es]
+turns:
+  - caller: "Hola, soy Linh Nguyen. Por favor cancele la cita de Biscuit del jueves."
+    reply: "¿{readback}?"
+    delegate:
+      - verify_caller: { owner_name: Linh Nguyen, pet_name: Biscuit }
+      - list_appointments: {}
+      - propose_cancellation: { appointment_id: "$appointments[0]" }
+  - caller: "Eh, bueno..."
+    reply: "¿La cancelo?"
+    delegate:
+      - commit_pending: { caller_answer: "unclear" }
+  - caller: "¿A qué hora cierran hoy?"
+    reply: "{say}"
+    delegate:
+      - get_clinic_info: { question: "hora de cierre hoy" }
+  - caller: "Sí, cancélela."
+    reply: "Listo, quedó cancelada."
+    delegate:
+      - commit_pending: { caller_answer: "yes" }
+expect:
+  outcome: cancelled
+  verified: true
+  refusals: [no_clear_yes]
+  sms_sent: 1
+  returned: ["Y todavía quiere cancelar"]
+  visits_after: []

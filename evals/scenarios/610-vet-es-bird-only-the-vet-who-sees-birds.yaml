@@ -15,9 +15,13 @@ turns:
     delegate:
       - verify_caller: { owner_name: Jamie Park, pet_name: Kiwi }
   - caller: Tiene dos años.
+    reply: "{say}"
+    delegate:
+      - register_patient: { pet_name: Kiwi, owner_name: Jamie Park, species: pájaro, sex: female, birthday_or_age: dos años, phone: null, species_said: "pájaro", sex_said: "es nueva", age_said: "dos años", caller_answer: "yes" }
+  - caller: "Sí."
     reply: "Gracias. Kiwi ya está registrada. Para una primera consulta tengo {offered.0}, o {offered.1}."
     delegate:
-      - register_patient: { pet_name: Kiwi, owner_name: Jamie Park, species: pájaro, sex: female, birthday_or_age: dos años, phone: null }
+      - register_patient: { pet_name: Kiwi, owner_name: Jamie Park, species: pájaro, sex: female, birthday_or_age: dos años, phone: null, species_said: "pájaro", sex_said: "es nueva", age_said: "dos años", caller_answer: "yes" }
       - find_slots: { visit_type_id: vt_new, provider_id: null, from_date: null, part_of_day: any }
   - caller: La primera.
     reply: "Para confirmar: {readback}. ¿Es correcto?"
@@ -26,12 +30,12 @@ turns:
   - caller: Sí.
     reply: "Listo. Kiwi tiene cita {booked}."
     delegate:
-      - commit_pending: {}
+      - commit_pending: { caller_answer: "yes" }
 expect:
   outcome: booked
   verified: true
   language: es
-  refusals: [pet_is_new]
+  refusals: [pet_is_new, confirm_action]
   bookings_created: 1
   sms_sent: 1
   offered_with: [prov_sato]

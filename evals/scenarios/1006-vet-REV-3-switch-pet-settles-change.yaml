@@ -1,0 +1,32 @@
+id: vet-REV-3-switch-pet-settles-change
+title: "REV-3: a time read back for Biscuit, then the caller turns to Mochi: never dropped silently. Mochi's result asks whether they still want Biscuit's booking, and the yes books it for Biscuit"
+clinic: riverbend
+local_time: "10:00"
+caller_number: "+17205550172"
+tags: [no-demo, G5, REV-3, clear-yes]
+turns:
+  - caller: "Hi, Linh Nguyen. Can Biscuit come in Thursday for a sick visit?"
+    reply: "I have {offered.0}, {offered.1} or {offered.2}."
+    delegate:
+      - verify_caller: { owner_name: Linh Nguyen, pet_name: Biscuit }
+      - find_slots: { visit_type_id: vt_sick, provider_id: null, from_date: "2026-10-01", part_of_day: any }
+  - caller: "The first one."
+    reply: "{readback}?"
+    delegate:
+      - propose_booking: { slot_id: "$offered[0]", replaces_appointment_id: null }
+  - caller: "Oh, and Mochi needs a check-up too."
+    reply: "I found Mochi. And do you still want me to book Biscuit's Thursday visit?"
+    delegate:
+      - verify_caller: { owner_name: Linh Nguyen, pet_name: Mochi }
+  - caller: "Yes, book that one."
+    reply: "Biscuit is booked."
+    delegate:
+      - commit_pending: { caller_answer: "yes" }
+expect:
+  outcome: booked
+  verified: true
+  bookings_created: 1
+  booked_on: "2026-10-01"
+  sms_sent: 1
+  returned: ["And do you still want me to book"]
+  never_returned: ["tentative", "won't be used", "contact the clinic"]

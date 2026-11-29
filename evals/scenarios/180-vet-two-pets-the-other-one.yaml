@@ -28,18 +28,22 @@ turns:
   - caller: Yes please.
     reply: "Mochi is booked for {booked}."
     delegate:
-      - commit_pending: {}
+      - commit_pending: { caller_answer: "yes" }
   # a third pet, new: added under the same number, the household's
   - caller: Oh, and I just got a kitten, Pip. She's new, a female, about four months old. Can you add her too?
+    reply: "{say}"
+    delegate:
+      - register_patient: { pet_name: Pip, owner_name: Linh, species: cat, sex: female, birthday_or_age: about four months, phone: null, species_said: "kitten", sex_said: "She's", caller_answer: "yes" }
+  - caller: "Yes."
     reply: "Welcome, Pip. She's added. Would you like to book her first visit too?"
     delegate:
-      - register_patient: { pet_name: Pip, owner_name: Linh, species: cat, sex: female, birthday_or_age: about four months, phone: null }
+      - register_patient: { pet_name: Pip, owner_name: Linh, species: cat, sex: female, birthday_or_age: about four months, phone: null, species_said: "kitten", sex_said: "She's", caller_answer: "yes" }
   - caller: Not today, thanks. Bye.
     reply: "Goodbye, Linh."
 expect:
   outcome: booked
   verified: true
-  refusals: [pet_name]
+  refusals: [pet_name, confirm_action]
   bookings_created: 1
   sms_sent: 1
   spoken_contains: ["Am I speaking with Linh"]

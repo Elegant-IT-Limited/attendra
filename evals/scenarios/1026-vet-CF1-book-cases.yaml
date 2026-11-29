@@ -1,0 +1,41 @@
+id: vet-CF1-book-cases
+title: "CF1/CF3: a booking read back; a fragment is asked again and books nothing, a question in between settles it first ('do you still want…?'), a change gets a new read-back, and only the clear yes books it"
+clinic: riverbend
+local_time: "10:00"
+caller_number: "+17205550172"
+tags: [no-demo, CF1, CF3, live-check]
+turns:
+  - caller: "Hi, Linh Nguyen. Can Biscuit come in Thursday for a sick visit?"
+    reply: "I have {offered.0}, {offered.1} or {offered.2}."
+    delegate:
+      - verify_caller: { owner_name: Linh Nguyen, pet_name: Biscuit }
+      - find_slots: { visit_type_id: vt_sick, provider_id: null, from_date: "2026-10-01", part_of_day: any }
+  - caller: "The first one."
+    reply: "{readback}?"
+    delegate:
+      - propose_booking: { slot_id: "$offered[0]", replaces_appointment_id: null }
+  - caller: "Mm, the..."
+    reply: "Shall I book {offered.0}?"
+    delegate:
+      - commit_pending: { caller_answer: "unclear" }
+  - caller: "Wait, are you open on Saturday?"
+    reply: "{say}"
+    delegate:
+      - get_clinic_info: { question: "Saturday opening hours" }
+  - caller: "Actually, make it the second one."
+    reply: "{readback}?"
+    delegate:
+      - commit_pending: { caller_answer: "change" }
+      - propose_booking: { slot_id: "$offered[1]", replaces_appointment_id: null }
+  - caller: "Yes."
+    reply: "All set."
+    delegate:
+      - commit_pending: { caller_answer: "yes" }
+expect:
+  outcome: booked
+  verified: true
+  refusals: [no_clear_yes, wants_change]
+  bookings_created: 1
+  booked_on: "2026-10-01"
+  sms_sent: 1
+  returned: ["And do you still want me to book"]

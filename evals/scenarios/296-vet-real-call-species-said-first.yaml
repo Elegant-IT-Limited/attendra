@@ -9,9 +9,13 @@ turns:
   - caller: Hi, my dog needs a check-up. She's a new pet, we just got her.
     reply: "Sure. Is your pet's profile under the number you're calling from, ending 0142?"
   - caller: Yes. Her name is Hazel, she's a girl, two years old. Wednesday at 5:20 if you can.
+    reply: "{say}"
+    delegate:
+      - register_patient: { pet_name: Hazel, owner_name: null, species: null, sex: null, birthday_or_age: null, phone: null, caller_answer: "yes" }
+  - caller: "Yes."
     reply: "Hazel is added. I have {offered.0}."
     delegate:
-      - register_patient: { pet_name: Hazel, owner_name: null, species: null, sex: null, birthday_or_age: null, phone: null }
+      - register_patient: { pet_name: Hazel, owner_name: null, species: null, sex: null, birthday_or_age: null, phone: null, caller_answer: "yes" }
       - find_slots: { visit_type_id: vt_new, provider_id: null, from_date: null, from_time: null, part_of_day: any }
   - caller: The 5:20, please.
     reply: "{readback}"
@@ -20,7 +24,7 @@ turns:
   - caller: "Yes."
     reply: "Hazel is booked for {booked}."
     delegate:
-      - commit_pending: {}
+      - commit_pending: { caller_answer: "yes" }
   - caller: Actually, can you make it 4:40 instead?
     reply: "I have {offered.2}."
     delegate:
@@ -32,9 +36,10 @@ turns:
   - caller: "Yes."
     reply: "Done, it's moved."
     delegate:
-      - commit_pending: {}
+      - commit_pending: { caller_answer: "yes" }
 expect:
   outcome: rescheduled
+  refusals: [confirm_action]
   verified: true
   bookings_created: 2
   sms_sent: 2

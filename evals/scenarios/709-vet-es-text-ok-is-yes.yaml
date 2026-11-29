@@ -13,7 +13,7 @@ turns:
   - caller: Ok.
     reply: "Se lo envío por mensaje ahora."
     delegate:
-      - send_text: { kind: directions, ref: null, to: null }
+      - send_text: { kind: directions, ref: null, to: null, caller_answer: "yes" }
 expect:
   outcome: info
   language: es

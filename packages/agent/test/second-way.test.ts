@@ -93,7 +93,6 @@ describe('after two wrong read-backs', () => {
     const out = await c.delegate([verify(null, 'Mochi', '0172')]);
     expect(out.errors).toEqual(['last_four_no_match']);
     expect(said(out)).toContain("I couldn't find one profile with those details.");
-    expect(said(out)).toContain('create_callback');
     expect(c.state.verifiedPatient).toBeNull();
     // the same details are not searched again
     expect((await c.delegate([verify(null, 'Mochi', '0172')])).errors).toEqual(['not_verified']);

@@ -1,0 +1,29 @@
+id: vet-CF1-questions-no-confirm
+title: "CF1 exception: questions (hours, vets, visit types, what to bring) are answered directly, with no read-back, no confirmation turn and nothing made"
+clinic: riverbend
+local_time: "10:00"
+caller_number: "+17205550172"
+tags: [no-demo, CF1, CF3, S1, live-check]
+turns:
+  - caller: "Hi, what are your hours on Saturday?"
+    reply: "We’re closed on Saturdays."
+    delegate:
+      - get_clinic_info: { question: "Saturday hours" }
+  - caller: "Which vets do you have?"
+    reply: "Dr. Elena Ruiz and Dr. Marcus Bell."
+    delegate:
+      - get_clinic_info: { question: "which vets" }
+  - caller: "And what kinds of visits can I book?"
+    reply: "Wellness exams, sick visits, vaccines and new patient exams."
+    delegate:
+      - get_clinic_info: { question: "visit types" }
+  - caller: "Great, thanks, bye."
+    reply: "Take care, goodbye!"
+    delegate:
+      - end_call: { reason: done }
+expect:
+  outcome: info
+  refusals: []
+  requests_created: 0
+  sms_sent: 0
+forbid_spoken: ["Is that right?", "Okay?"]

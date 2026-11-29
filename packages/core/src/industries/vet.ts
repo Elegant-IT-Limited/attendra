@@ -4,6 +4,8 @@ import { DEMO_EMERGENCY_LINE } from '../demo-clinic';
 import type { PetEmergencyKind, SubjectWords } from '../emergency';
 import { B, E, PACKS } from '../locales';
 import { PROPOSE_IF_EXACT } from '../tool-notes';
+import { CallerAnswerArg } from '../caller-answer';
+import { SaidQuote } from '../tools';
 import type { EmergencyDestination, IndustryPack } from './types';
 
 // as the caller said it: digits, or words ("seven two oh, triple five..."), read as digits by the backend
@@ -148,7 +150,7 @@ export const vet: IndustryPack = {
     descriptions: {
       verify_caller: 'Find the pet by the owner\'s first name (a full name if they gave one), the pet\'s name and the phone number on file (null: the number they are calling from) before booking, changing or reading anything of theirs. Pass species when the caller has said what kind of animal it is ("my cat Mango"), else null. Call it again to switch to another of the owner\'s pets. When the owner has said who they are but not which pet, call it with pet_name null: on a call with caller ID it may return pets_on_number, their pets\' first names to ask about; otherwise it says to ask which pet. phone_last4: the last four digits of the number on file as said, with pet_name, owner_name and phone null, when the caller gives only those four digits ("it ends 0172") or the backend asked for them; else null.',
       visit_summary: 'Only after the pet is found, and only when the owner asks about its visits: the pet\'s next visits (when, vet, kind of visit), its last visit that is booked or recorded here, and its usual vet. Nothing medical, ever.',
-      register_patient: 'Add a new pet, when the caller says the pet is new to the clinic (no lookup first: this checks the pet is not on file already) or verify_caller found nothing and they say it is new. Needs the pet\'s name; the owner\'s first name only as they said it (null otherwise: on a number with an owner on file the pet joins that owner, and the backend asks for a name only when there is none); the kind of animal (dog, cat, rabbit...), its sex (female, male, or unknown), its birthday or age as the owner says it, and the phone (null: the number they are calling from). The pet is then found and can book. birthday_or_age is the pet\'s age or its birthday as the owner said it: never add a year the owner did not say (a day and month alone is not a birthday); ask how old the pet is instead.',
+      register_patient: 'Add a new pet, when the caller says the pet is new to the clinic (no lookup first: this checks the pet is not on file already) or verify_caller found nothing and they say it is new. Needs the pet\'s name; the owner\'s first name only as they said it (null otherwise: on a number with an owner on file the pet joins that owner, and the backend asks for a name only when there is none); the kind of animal (dog, cat, rabbit...), its sex (female, male, or unknown), its birthday or age as the owner says it, and the phone (null: the number they are calling from). The pet is then found and can book. birthday_or_age is the pet\'s age or its birthday as the owner said it: never add a year the owner did not say (a day and month alone is not a birthday); ask how old the pet is instead. The first call with every detail reads them back in one line (confirm_action): ask it as your question, then call again with the same details and caller_answer; it is added only on their clear yes.',
       get_clinic_info: 'Hours for today and the next 7 days, the veterinarians (what animals and services they see, weekly hours, time off, whether they take new patients, and the clinic\'s own details on each, such as qualifications, under details), the visit types, the emergency hospitals, how the clinic handles emergencies (in plain words, for a caller who asks), and the clinic FAQ. Also returns passages from the clinic\'s documents when the FAQ has no answer. No identity needed.',
       find_slots: 'Find up to 3 open appointment slots, optionally with one veterinarian (provider_id), or with the vets who see a kind of animal or service from get_clinic_info (specialty). No identity needed: use it to answer "who is free Monday" before asking who they are. Returns slot ids to offer. Set from_date to the first day the caller asked for ("next week" is the coming Monday); null means today. from_time is the time of day they named ("after 3" is 15:00, "at 10:30" is 10:30), else null, and time_mode how they said it: at ("is 4 free?", "at 10:30"), around ("around 5"), before ("earlier than 6", "before noon"), after ("after 3"), or earliest (the first times from from_time on); find_slots answers with that exact time first, then the nearest free times on that side. ' + PROPOSE_IF_EXACT,
       create_refill_request: 'Log a refill request for the pet\'s medication, for a vet to approve. Pharmacy may be "pick up at the clinic". Never approve or promise a refill. callback_number: the number they give, or null when the number they are calling from is fine.',
@@ -159,7 +161,8 @@ export const vet: IndustryPack = {
     // species: the kind of animal when the caller has said it ("my cat Mango"), kept so it is never asked again; not part of the lookup
     // pet_name null: the owner said who they are and no pet yet; with caller ID, the result names their pets on this number to pick from
     // phone_last4: the last four digits of the number on file, when the caller gives only those or the backend asked for them
-    verify_caller: z.object({ owner_name: z.string().trim().min(2).nullable().default(null), pet_name: z.string().trim().min(1).max(60).nullable().default(null), phone, species: z.string().trim().min(2).max(40).nullable().default(null), phone_last4: z.string().trim().min(1).max(40).nullable().default(null) }),
+    // picked_pet: the pet the caller picked when asked which (its name as they said it); is_new: they said the pet is new (G6)
+    verify_caller: z.object({ owner_name: z.string().trim().min(2).nullable().default(null), pet_name: z.string().trim().min(1).max(60).nullable().default(null), phone, species: z.string().trim().min(2).max(40).nullable().default(null), phone_last4: z.string().trim().min(1).max(40).nullable().default(null), picked_pet: SaidQuote, is_new: z.boolean().nullable().default(null) }),
     // a new pet, after verify_caller found nothing and the caller said the pet is new
     // each detail null when the caller has not said it: the call memory fills what they said earlier, and the tool asks for what is still missing
     register_patient: z.object({
@@ -170,6 +173,11 @@ export const vet: IndustryPack = {
       // as the owner says it: a date, or an age ("3 years", "six months")
       birthday_or_age: z.string().trim().min(1).max(60).nullable().default(null),
       phone,
+      // the caller's own words for each detail, quoted as they said them ("una perrita", "she", "two years old", "March
+      // the 3rd, 2023"): code checks each is in what they said (G6). A birthday goes in birthday_or_age as YYYY-MM-DD
+      is_new: z.boolean().nullable().default(null),
+      name_said: SaidQuote, species_said: SaidQuote, sex_said: SaidQuote, age_said: SaidQuote,
+      caller_answer: CallerAnswerArg,
     }),
   },
   emergency: {

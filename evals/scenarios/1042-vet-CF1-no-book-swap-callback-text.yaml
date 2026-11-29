@@ -1,0 +1,63 @@
+id: vet-CF1-no-book-swap-callback-text
+title: "CF1/CF3: a no to a booking, to a visit given to another pet, to a callback and to a text does nothing at all"
+clinic: riverbend
+local_time: "10:00"
+caller_number: "+17205550172"
+tags: [no-demo, CF1, CF3, live-check]
+turns:
+  - caller: "Hi, Linh Nguyen. Can Biscuit see Dr. Bell on Thursday for a sick visit?"
+    reply: "{offered.0}, or {offered.1}."
+    delegate:
+      - verify_caller: { owner_name: Linh Nguyen, pet_name: Biscuit }
+      - find_slots: { visit_type_id: vt_sick, provider_id: prov_bell, from_date: "2026-10-01", part_of_day: any }
+  - caller: "The first one."
+    reply: "{readback}?"
+    delegate:
+      - propose_booking: { slot_id: "$found[0]", replaces_appointment_id: null }
+  - caller: "No, not that one."
+    reply: "Okay, I’ll leave it as it is."
+    delegate:
+      - commit_pending: { caller_answer: "no" }
+  - caller: "Fine, book the second one."
+    reply: "{readback}?"
+    delegate:
+      - propose_booking: { slot_id: "$found[1]", replaces_appointment_id: null }
+  - caller: "Yes."
+    reply: "Done."
+    delegate:
+      - commit_pending: { caller_answer: "yes" }
+  - caller: "Could you give it to Mochi?"
+    reply: "So I’d {readback}. Shall I go ahead?"
+    delegate:
+      - list_appointments: {}
+      - move_visit_to_pet: { appointment_id: "$appointments[0]", pet_name: Mochi }
+  - caller: "No, leave it with Biscuit."
+    reply: "Okay, I’ll leave it as it is."
+    delegate:
+      - commit_pending: { caller_answer: "no" }
+  - caller: "Can someone call me about his diet?"
+    reply: "{say}"
+    delegate:
+      - create_callback: { reason: "Diet question for Biscuit", callback_number: null, topic: null }
+  - caller: "No, never mind."
+    reply: "{say}"
+    delegate:
+      - create_callback: { reason: "Diet question for Biscuit", callback_number: null, topic: null, caller_answer: "no" }
+  - caller: "What is your address?"
+    reply: "{say}"
+    delegate:
+      - get_clinic_info: { question: "clinic address" }
+      - send_text: { kind: directions, ref: null, to: null }
+  - assistant: "We're at 88 Riverbend Road. Would you like me to text that to the number you're calling from?"
+  - caller: "No thanks."
+    reply: "No problem."
+    delegate:
+      - send_text: { kind: directions, ref: null, to: null, caller_answer: "no" }
+expect:
+  outcome: booked
+  verified: true
+  refusals: [confirm_action, consent_required, no_clear_yes]
+  bookings_created: 1
+  requests_created: 0
+  sms_sent: 1
+  sms_vars: [{ pet: Biscuit }]

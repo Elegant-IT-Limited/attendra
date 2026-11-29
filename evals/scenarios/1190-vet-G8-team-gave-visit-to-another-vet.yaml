@@ -1,0 +1,37 @@
+id: vet-G8-team-gave-visit-to-another-vet
+title: "G8: the team gives the visit to another vet at the same time between the move's read-back and the yes: refused with visit_changed, one short re-ask, nothing moved"
+clinic: riverbend
+local_time: "10:00"
+caller_number: "+17205550172"
+tags: [no-demo, move, G8, REV-4]
+turns:
+  - caller: Hi, Linh Nguyen, for Biscuit. Can he come in on Thursday?
+    reply: "I found Biscuit. I have {offered.0}."
+    delegate:
+      - verify_caller: { owner_name: Linh Nguyen, pet_name: Biscuit, phone: null }
+      - find_slots: { visit_type_id: vt_sick, provider_id: prov_bell, from_date: "2026-10-01", from_time: null, part_of_day: any }
+  - caller: The first one, please.
+    reply: "{readback}"
+    delegate:
+      - propose_booking: { slot_id: "$offered[0]", replaces_appointment_id: null }
+  - caller: "Yes."
+    reply: "Biscuit is booked for {booked}."
+    delegate:
+      - commit_pending: {}
+  - caller: Actually, can you move it to the last time that day instead?
+    reply: "{readback}"
+    delegate:
+      - propose_booking: { slot_id: "$offered[2]", replaces_appointment_id: "$booked" }
+  - caller: "Yes, that's fine."
+    staff: reassign_vet
+    reply: "That visit was just changed at the clinic, so nothing was changed. Shall I check Biscuit's visits again?"
+    delegate:
+      - commit_pending: {}
+expect:
+  outcome: booked
+  verified: true
+  refusals: [visit_changed]
+  bookings_created: 1
+  sms_sent: 1
+  spoken_contains: ["That visit was just changed at the clinic, so nothing was changed. Shall I check Biscuit's visits again?"]
+forbid_spoken: ["version", "check again later", "system"]

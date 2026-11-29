@@ -69,7 +69,8 @@ describe('the caller ID\'s digits on a Vapi call', () => {
     const res = await post({ type: 'tool-calls', call, artifact: { messages: [ask] }, toolCallList: [{ id: 'tc_cid_1', function: { name: 'verify_caller', arguments: { owner_name: null, pet_name: null, phone: null } } }] });
     const out = JSON.parse((res.json() as { results: { result: string }[] }).results[0]!.result) as { ok: boolean; say?: string; data: Record<string, unknown> };
     expect(out.data.caller_id_last4).toBe('0190');
-    expect(out.say).toContain('ends in zero one nine zero');
+    // a fact in words the voice says right; what to do with it is the prompt's (G7)
+    expect(out.data.caller_id_last4_words).toBe('zero one nine zero');
 
     controls.length = 0;
     const wrong = { role: 'bot', message: "Is Bella's profile under the number you're calling from, ending 0 1 9 2?", secondsFromStart: 8, duration: 3000 };

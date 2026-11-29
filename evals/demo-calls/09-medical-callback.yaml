@@ -9,7 +9,7 @@ turns:
   - caller: Yes please, at this number.
     reply: "Done. Someone from the care team will call you back at this number."
     delegate:
-      - create_callback: { reason: question for the care team, callback_number: "+17205550115" }
+      - create_callback: { reason: question for the care team, callback_number: "+17205550115", caller_answer: "yes" }
 expect:
   outcome: task_created
   refusals: [medical_question]

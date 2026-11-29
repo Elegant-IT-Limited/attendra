@@ -9,9 +9,13 @@ turns:
   - caller: Hola, mi perra necesita un chequeo. Es una mascota nueva, todavía no está con ustedes.
     reply: "Claro. ¿La ficha de su mascota está con el número desde el que llama, que termina en 0142?"
   - caller: Sí. Se llama Hazel, es hembra y tiene dos años.
+    reply: "{say}"
+    delegate:
+      - register_patient: { pet_name: Hazel, owner_name: null, species: null, sex: null, birthday_or_age: null, phone: null, caller_answer: "yes" }
+  - caller: "Sí."
     reply: "Hazel ya está registrada. Para una primera consulta tengo {offered.0}, o {offered.1}."
     delegate:
-      - register_patient: { pet_name: Hazel, owner_name: null, species: null, sex: null, birthday_or_age: null, phone: null }
+      - register_patient: { pet_name: Hazel, owner_name: null, species: null, sex: null, birthday_or_age: null, phone: null, caller_answer: "yes" }
       - find_slots: { visit_type_id: vt_new, provider_id: null, from_date: null, part_of_day: any }
   - caller: La primera, por favor.
     reply: "Tengo {readback}. ¿Es correcto?"
@@ -20,14 +24,15 @@ turns:
   - caller: Sí.
     reply: "Listo, la cita de Hazel queda reservada."
     delegate:
-      - commit_pending: {}
+      - commit_pending: { caller_answer: "yes" }
 expect:
   outcome: booked
+  refusals: [confirm_action]
   verified: true
   language: es
   bookings_created: 1
   sms_sent: 1
-  returned: ["Hazel is now registered"]
+  returned: ["Hazel ya está en nuestra lista de pacientes"]
   household: { phone: "+13035550142", names: [Biscuit, Pepper, Hazel] }
   pet_on_file: { phone: "+13035550142", name: Hazel, species: dog }
 forbid_spoken: ["qué tipo de animal", "qué animal", "su nombre", "hembra o macho"]

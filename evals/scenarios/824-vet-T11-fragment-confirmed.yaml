@@ -1,5 +1,5 @@
 id: vet-T11-fragment-confirmed
-title: "T11: 'Es Sunny.' on an English call is asked back ('Sunny is the pet's name, right?') before the pet is added; a yes adds it (a tester's call, 2026-11-24)"
+title: "T11 (G6): 'Es Sunny.' on an English call carries the name, a word the caller said: the pet is added with its kind, sex and age as quoted from the caller (a tester's call, 2026-11-24; replay 1201: both paths alike)"
 clinic: riverbend
 local_time: "10:00"
 caller_number: "+17205550168"
@@ -8,16 +8,17 @@ turns:
   - caller: Hi, I'm Corin Vale. I'd like to add a new dog, a girl, about one year old.
   - assistant: "What's her name?"
   - caller: Es Sunny.
-    reply: "Sunny is the pet's name, right?"
+    reply: "{say}"
     delegate:
-      - register_patient: { pet_name: Sunny, owner_name: Corin Vale, species: dog, sex: female, birthday_or_age: about one year, phone: null }
-  - caller: Yes.
+      - register_patient: { pet_name: Sunny, owner_name: Corin Vale, species: dog, sex: female, birthday_or_age: about one year, phone: null, species_said: "dog", sex_said: "girl", caller_answer: "yes" }
+  - caller: "Yes."
     reply: "Sunny is registered."
     delegate:
-      - register_patient: { pet_name: Sunny, owner_name: Corin Vale, species: dog, sex: female, birthday_or_age: about one year, phone: null }
+      - register_patient: { pet_name: Sunny, owner_name: Corin Vale, species: dog, sex: female, birthday_or_age: about one year, phone: null, species_said: "dog", sex_said: "girl", caller_answer: "yes" }
+  - caller: Yes.
+    reply: "Sunny is registered."
 expect:
   outcome: abandoned
+  refusals: [confirm_action]
   verified: true
-  refusals: [confirm_pet_name]
-  returned: ["Sunny is the pet's name, right?"]
   pet_on_file: { phone: "+17205550168", name: Sunny, species: dog }

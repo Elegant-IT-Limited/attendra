@@ -13,9 +13,13 @@ turns:
   - caller: Sí, es nueva. Es hembra.
     reply: "Entendido. ¿Y qué edad tiene Clover?"
   - caller: Unos seis meses.
+    reply: "{say}"
+    delegate:
+      - register_patient: { pet_name: Clover, owner_name: Mia Lopez, species: gato, sex: female, birthday_or_age: unos seis meses, phone: null, species_said: "gata", sex_said: "gata", caller_answer: "yes" }
+  - caller: "Sí."
     reply: "Clover ya está registrada. Para una primera consulta tengo {offered.0}, o {offered.1}."
     delegate:
-      - register_patient: { pet_name: Clover, owner_name: Mia Lopez, species: gato, sex: female, birthday_or_age: unos seis meses, phone: null }
+      - register_patient: { pet_name: Clover, owner_name: Mia Lopez, species: gato, sex: female, birthday_or_age: unos seis meses, phone: null, species_said: "gata", sex_said: "gata", caller_answer: "yes" }
       - find_slots: { visit_type_id: vt_new, provider_id: null, from_date: null, part_of_day: any }
   - caller: La primera.
     reply: "Para confirmar: {readback}. ¿Es correcto?"
@@ -24,11 +28,11 @@ turns:
   - caller: Sí.
     reply: "Listo. Clover tiene cita {booked}."
     delegate:
-      - commit_pending: {}
+      - commit_pending: { caller_answer: "yes" }
 expect:
   outcome: booked
   verified: true
-  refusals: [pet_is_new]
+  refusals: [pet_is_new, confirm_action]
   bookings_created: 1
   sms_sent: 1
   language: es

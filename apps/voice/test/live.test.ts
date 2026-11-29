@@ -103,8 +103,9 @@ describe('a simulated live call, over HTTP', () => {
     const deps: VoiceDeps = {
       verifyWebhook: async () => { throw new Error('no webhooks here'); },
       claimDelivery: async () => true,
-      clinicForNumber: async () => DEMO_CLINIC,
-      clinicById: async (id) => (id === DEMO_CLINIC.id ? DEMO_CLINIC : null),
+      // these fakes have no scheduler or directory: the planner path, set explicitly since a clinic with no flow is on tools (H5)
+      clinicForNumber: async () => ({ ...DEMO_CLINIC, voiceFlow: 'planner' as const }),
+      clinicById: async (id) => (id === DEMO_CLINIC.id ? { ...DEMO_CLINIC, voiceFlow: 'planner' as const } : null),
       openCall: (clinicId, sessionId, from, channel, startedBy) => calls.open(clinicId, sessionId, from, channel, startedBy),
       recorderFor: (clinicId, callId) => ({ appendSegment: (s) => calls.appendSegment(clinicId, callId, s), close: (c) => calls.close(clinicId, callId, c) }),
       actionsFor: () => ({ record: async () => {} }),
@@ -218,7 +219,7 @@ describe('taking over a phone call', () => {
     engine.create({ turns: [{ assistant: 'Hello.' }] }, 'live_phone_1');
     const app = buildServer({
       verifyWebhook: async (raw) => JSON.parse(raw), claimDelivery: async () => true,
-      clinicForNumber: async () => DEMO_CLINIC, clinicById: async () => DEMO_CLINIC,
+      clinicForNumber: async () => ({ ...DEMO_CLINIC, voiceFlow: 'planner' as const }), clinicById: async () => ({ ...DEMO_CLINIC, voiceFlow: 'planner' as const }),
       openCall: async () => '00000000-0000-4000-8000-00000000abcd',
       recorderFor: () => ({ appendSegment: async () => {}, close: async () => {} }), actionsFor: () => ({ record: async () => {} }),
       engine, backend: {} as never, planner: { plan: async () => ({ say: null }) }, log, internalToken: TOKEN,

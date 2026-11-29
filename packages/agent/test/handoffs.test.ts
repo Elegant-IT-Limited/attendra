@@ -21,11 +21,11 @@ describe('handoffs', () => {
     c.caller('Hi, my number is 720 555 0199, my dog is Rex.');
     await c.delegate([{ tool: 'verify_caller', args: { owner_name: null, pet_name: 'Rex', phone: '720 555 0199' } }]);
     c.caller('Just have someone call me back please.');
-    await c.delegate([{ tool: 'create_callback', args: { reason: 'wants a visit', callback_number: '+17205550199' } }]);
+    await c.confirm({ tool: 'create_callback', args: { reason: 'wants a visit', callback_number: '+17205550199' } });
     await settle();
     expect(got).toHaveLength(1);
     expect(got[0]).toMatchObject({ kind: 'callback', lineId: 'callback_taken', excerpt: null });
-    expect(got[0]!.steps.map((s) => s.tool)).toEqual(['verify_caller']);
+    expect(got[0]!.steps.map((s) => s.tool)).toEqual(['verify_caller', 'create_callback']); // the callback's read-back is a step too (CF1)
     expect(['identity_not_verified', 'caller_asked_person']).toContain(got[0]!.reason);
     expect(JSON.stringify(got)).not.toContain('Rex');
   });
@@ -39,7 +39,7 @@ describe('handoffs', () => {
     c.assistant(EMERGENCY_LINES.question('en'));
     c.caller('Yes.');
     c.assistant(EMERGENCY_LINES.transferFailed('en', '+17205550179'));
-    await c.delegate([{ tool: 'create_callback', args: { reason: 'emergency', callback_number: '+17205550172' } }]);
+    await c.confirm({ tool: 'create_callback', args: { reason: 'emergency', callback_number: '+17205550172' } });
     c.caller('사장님 이거 테스트예요');
     await settle();
     expect(got.map((h) => [h.kind, h.reason])).toEqual([['no_answer', 'no_answer_in_clinic_info'], ['emergency', 'emergency'], ['no_answer', 'language']]);
@@ -53,7 +53,7 @@ describe('handoffs', () => {
     await c.delegate([{ tool: 'verify_caller', args: { owner_name: 'Linh Nguyen', pet_name: 'Biscuit', phone: null } }]);
     c.assistant('I found Biscuit, your dog.');
     c.caller('Can a real person call me back about his teeth?');
-    await c.delegate([{ tool: 'create_callback', args: { reason: 'teeth question', callback_number: '+13035550147' } }]);
+    await c.confirm({ tool: 'create_callback', args: { reason: 'teeth question', callback_number: '+13035550147' } });
     await settle();
     const h = got.find((x) => x.kind === 'callback')!;
     expect(h.excerpt!.length).toBeGreaterThan(0);

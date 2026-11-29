@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { type CallFacts, callerIdOf, type ClinicConfig, clinicNowLine, greetingFor, industryPack, openingWords, PACKS } from '@attendra/core';
+import { type CallFacts, callerIdOf, type ClinicConfig, clinicNowLine, greetingFor, industryPack, openingWords, PACKS, TOOL_CODES } from '@attendra/core';
 import { VISIT_TYPES_RULE } from '@attendra/agent';
 import { masterLines, REPLACED_BY_MASTER } from './master-prompt';
 import { LISTENING, talkLines } from './prompt';
@@ -21,12 +21,24 @@ export const viaTools = (line: string) => line
   .replace(/\bthe backend's\b/g, 'the tool\'s')
   .replace(/\bthe backend\b/g, 'the tools');
 
+/**
+ * What each code a result can carry means, and the next step's codes, once in the prompt (G7: results are {code, say}; the
+ * meaning is never repeated in each result). Static, so the prompt cache holds.
+ */
+export function toolCodesLine(): string {
+  return `Result codes (what to do; "the words given" are the result's say): ${Object.entries(TOOL_CODES).map(([c, m]) => `${c}: ${m}`).join('; ')}.`;
+}
+/** The facts some results carry, and what each is for: said here once, never as prose in a result (G7). */
+export const RESULT_FACTS_LINE = 'Result facts: chosen (a time the caller chose before the pet was found: look for it again with find_slots and read it back if still free); vet_day (whether that vet is in that day comes only from find_slots with their provider_id and that date); usual_vet (offer the usual vet\'s times first, or say they have nothing soon and offer others); first_time (if the caller cannot choose, offer this time alone); nearest_that_day (the nearest free times on the day asked); move_instead (the visit they already have: move it with replaces_appointment_id if they would rather move it); already_read_back or heard_yes (on their yes, commit_pending now, with no second read-back); answer_first (they asked a question: answer it, then say the words given); first_visit (the first visit for a new pet: look for its times unless they asked for another); last_visit_said and records_offer (the words for a past visit, and for anything from the records); days (clinic_now: say that day\'s answer as written: a yes or no, then its hours); text_offer (after the answer, ask the words given; send on their yes); caller_id_last4_words (the caller ID\'s last four digits: if you mention them, say exactly these words); no_answer (nothing the clinic has answers it: say you don\'t have that information and offer a call back); out_of_scope (say the words given, as written); meant (the visit the caller means: propose that one); next_on_yes (the tool to call on their yes).';
+
 /** How to work with the tools: the same lines for the voice (gpt-realtime) and for the delegated model (GPT-Live). */
 export function toolWork(clinic: ClinicConfig): string[] {
   const pets = industryPack(clinic.industry).identity === 'pet';
   return [
     'How you work: you have tools for everything about this clinic and its callers. You know nothing about the clinic, its staff, its schedule, its hours or its callers except what a tool returns: never say a time, a date, an opening hour, a name, a price or an outcome that no tool returned.',
-    'Each tool result has ok and outcome, and some of: spoken (the exact words for the caller: say them; you may smooth the wording, never the facts), say (how to answer: follow it, never read it out), data (the facts), stage and next (where a visit stands and the next step: do it).',
+    'Each tool result has ok and code, and some of: say (the exact words for the caller: say them; you may smooth the wording, never the facts), data (the facts), stage and next (where a visit stands and the next step\'s code: do it).',
+    toolCodesLine(),
+    RESULT_FACTS_LINE,
     // "Hi, how are you?" was answered with the clock time and the hours (call quality Q10, 2026-11-18)
     'A greeting or "how are you?" on its own is answered in kind, warmly and briefly ("I\'m doing well, thanks for asking. How can I help you today?"), with no tool.',
     'Call clinic_now before you say anything about the time, the day, today\'s hours or whether the clinic is open, and to turn "tomorrow", "Friday" or "next week" into a date: its days list has the dates.',

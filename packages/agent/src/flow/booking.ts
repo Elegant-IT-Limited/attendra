@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { callerIdOf, type ClinicConfig, industryPack, localName, PACKS } from '@attendra/core';
+import { callerIdOf, type ClinicConfig, industryPack, PACKS } from '@attendra/core';
 import type { CallState } from '../call-state';
-import { NOT_OFFERED_VISIT } from '../visit-offer';
 import { householdNames } from './voice-tools';
 
 /**
@@ -36,34 +35,34 @@ export function afterTool(flow: FlowMemory, name: string, ok: boolean, turn: num
   else if (RESTARTS.has(name)) flow.committedAt = null;
 }
 
+/** The flow's next step as a code (TOOL_CODES' "next:" entries say what each means, once, in the prompt), with the words to say when there are any. */
+export interface NextStep { code: string; say?: string }
+
 /**
  * What to do next, from where the visit stands, in the call's language where words are said: the order of a booking
  * as code (number first, then the pet, times before questions, a read-back as a question, the yes, then the commit),
- * instead of rules in a prompt. Null when the tool's own result already says what to do, or nothing needs doing.
+ * as a step code and its words (G7), never instructions in the result. Null when nothing needs doing.
  */
-export function nextStep(stage: FlowStage, state: CallState, clinic: ClinicConfig, callerNumber: string | null): string | null {
+export function nextStep(stage: FlowStage, state: CallState, clinic: ClinicConfig, callerNumber: string | null): NextStep | null {
   const pack = PACKS[state.language];
   const pets = industryPack(clinic.industry).identity === 'pet';
   switch (stage) {
     case 'idle':
-      if (!pets) return 'For a visit, find the patient first with verify_caller: their full name and date of birth, phone null for the number they are calling from.';
-      return `For a visit, the number comes first: ask "${pack.profileNumberQuestion({ last4: callerIdOf(callerNumber)?.last4 ?? null })}" then call verify_caller with what they say (phone null when it is the number they are calling from) and pet_name when they named the pet. A question about the clinic needs no number: answer it with get_clinic_info.`;
+      return pets ? { code: 'ask_number', say: pack.profileNumberQuestion({ last4: callerIdOf(callerNumber)?.last4 ?? null }) } : { code: 'find_patient' };
     case 'number_asked':
-      return 'Wait for the caller\'s answer to the number read-back. On a yes, call verify_caller again with the same number; on a no, ask for the number again.';
+      return { code: 'wait_number_answer' };
     case 'number_confirmed':
-      return state.memory.pets.length
-        ? 'The number is confirmed. Ask which pet the visit is for (the tool result has the words), then call verify_caller with pet_name.'
-        : 'The number is confirmed. Ask the pet\'s name, then call verify_caller with it; a pet not on the number is new: register_patient.';
+      return state.memory.pets.length ? { code: 'ask_which_pet' } : { code: 'ask_pet_name', say: pack.tool.petNameQuestion };
     case 'pet_chosen':
-      return `Offer times now: call find_slots with the visit they asked for, or else the most likely one for what they described (a check-up for a well animal, a sick visit for a problem), from these only: ${clinic.visitTypes.map((v) => `${v.id} (${localName(v, 'en')})`).join(', ')}, or ${NOT_OFFERED_VISIT} when what they asked for is none of these; and the day and time they asked for. Say which visit the times are for. Do not ask about preferences first.`;
+      return { code: 'offer_times' };
     case 'times_offered':
-      return 'Offer at most three of the times returned, with the weekday and date. When the caller picks one, call propose_booking with its slot_id; when they want another day or time, call find_slots again.';
+      return { code: 'take_pick' };
     case 'readback_pending':
-      return `Read the change back as a question, in these words: "${state.pending!.readback}?" Then wait. On a clear yes, call commit_pending at once, before anything else; on a no or a change, ask what to change.`;
+      return { code: 'read_back' };
     case 'done': {
       // another visit on the same call keeps the household: never the number question again (T7)
       const names = pets && state.verifiedPatient ? householdNames(state) : [];
-      return `It is done: say so in the words given, then ask "${pack.spoken.anythingElse}"${names.length ? ` If they want another visit, ask only "${pack.forWhichPet({ names })}", never the number again.` : ''}`;
+      return { code: names.length ? 'done_household' : 'done', say: pack.spoken.anythingElse };
     }
     default:
       return null;

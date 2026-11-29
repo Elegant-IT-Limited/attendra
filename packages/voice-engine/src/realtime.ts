@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { voiceToolDefinitions } from '@attendra/agent';
-import { callFacts, type CallEventInput, FILLER_PREAMBLE_LIST, type ClinicConfig, DEFAULT_VOICE, fragmentKey, industryPack, type Language, languageAfterTurn, PACKS, providerEvent, REALTIME_VOICES, strayFragment, type VoiceFlow } from '@attendra/core';
+import { callFacts, type CallEventInput, capItem, FILLER_PREAMBLE_LIST, ITEM_BUDGET_BYTES, itemTooLarge, REPLY_TRIGGERS, type ClinicConfig, DEFAULT_VOICE, fragmentKey, industryPack, type Language, languageAfterTurn, PACKS, providerEvent, REALTIME_VOICES, strayFragment, type VoiceFlow } from '@attendra/core';
 
 /**
  * What a caller's line becomes when the transcriber wrote it in a script none of the clinic's languages is written in
@@ -192,7 +192,7 @@ export const TURN_NOTE_NO_ACK = `Reply now. A tool you need is called first, wit
  */
 export const ACK_LINE = 'Say only a short acknowledgement of one to three words in the caller\'s language, such as "Sure.", "Okay." or "Got it.", and nothing else: nothing about what is happening, and not the answer yet.';
 /** How long after a waiting turn ended the acknowledgement goes, if the reply has not started by then. */
-export const ACK_AFTER_MS = 600;
+export const ACK_AFTER_MS = REPLY_TRIGGERS.acknowledgement.ms;
 /**
  * The note before a turn's reply once its acknowledgement was said: the reply's own "One moment." after the
  * acknowledgement's was heard as "One moment. One moment." (T9, a tester's call 2026-11-24).
@@ -202,8 +202,8 @@ export const ACK_SAID_NOTE = 'You already said a short acknowledgement for this 
  * Tools whose results are slow: one hold line after this long, and a thank-you after the second (T4, a tester's call
  * 2026-11-24: 20 s of silence while replies waited for the tools; nothing was said until the 20 s wait ran out).
  */
-export const TOOLS_HOLD_AFTER_MS = 2500;
-export const TOOLS_HOLD_AGAIN_MS = 10_000;
+export const TOOLS_HOLD_AFTER_MS = REPLY_TRIGGERS.tool_hold_line.ms;
+export const TOOLS_HOLD_AGAIN_MS = REPLY_TRIGGERS.tool_hold_again.ms;
 /**
  * A tool's own words that end in a question ("Dr. Rahman and Dr. Khan do dental care. Shall I look with them?", a
  * read-back's "Shall I book it?"): the next reply says them as written, and nothing else, then waits for the caller.
@@ -211,8 +211,8 @@ export const TOOLS_HOLD_AGAIN_MS = 10_000;
  */
 export function toolQuestion(output: string): string | null {
   try {
-    const o = JSON.parse(output) as { spoken?: unknown };
-    return typeof o.spoken === 'string' && /\?\s*$/.test(o.spoken) ? o.spoken.trim() : null;
+    const o = JSON.parse(output) as { ok?: unknown; say?: unknown };
+    return o.ok !== false && typeof o.say === 'string' && /\?\s*$/.test(o.say) ? o.say.trim() : null;
   } catch { return null; }
 }
 export const sayToolQuestion = (line: string) => `Say exactly this to the caller next, word for word, in the language it is written in, with nothing before or after it: "${line}" Then stop and wait for their answer.`;
@@ -221,16 +221,16 @@ export const sayToolQuestion = (line: string) => `Say exactly this to the caller
 const REFUSAL_REASONS = new Set(['not_working_that_day', 'fully_booked', 'clinic_closed', 'notice', 'too_far_ahead']);
 /**
  * A tool's refusal line, the answer in the backend's own words ("Dra. Mara Vance no trabaja los martes. Atiende los
- * viernes y los domingos."), from the result as the voice gets it (shapeForVoice: say_as is `spoken`, the reason is in
- * `data`): the slot search's words when they carry one of those reasons, or a refusal whose instruction is "Say, in
- * these words: ...". Left to the model, a live run paraphrased it (batch 1d).
+ * viernes y los domingos."), from the result as the voice gets it (shapeForVoice: the words are `say`, the reason is in
+ * `data`): the slot search's words when they carry one of those reasons, or any refusal's words (G7). Left to the model,
+ * a live run paraphrased it (batch 1d).
  */
 export function toolRefusalLine(output: string): string | null {
   try {
-    const o = JSON.parse(output) as { ok?: unknown; spoken?: unknown; say?: unknown; data?: { reason?: unknown } };
-    if (typeof o.spoken === 'string' && typeof o.data?.reason === 'string' && REFUSAL_REASONS.has(o.data.reason)) return o.spoken.trim();
-    const quoted = o.ok === false && typeof o.say === 'string' ? /^Say, in these words: "([^"]+)"/.exec(o.say) : null;
-    return quoted ? quoted[1]!.trim() : null;
+    const o = JSON.parse(output) as { ok?: unknown; say?: unknown; data?: { reason?: unknown } };
+    // a refusal's words (G7: {code, say}), or the slot search's words when they carry one of those reasons
+    if (typeof o.say !== 'string' || !o.say.trim()) return null;
+    return o.ok === false || (typeof o.data?.reason === 'string' && REFUSAL_REASONS.has(o.data.reason)) ? o.say.trim() : null;
   } catch { return null; }
 }
 export const sayToolLine = (line: string) => `In your next reply, say this line to the caller word for word, in the language it is written in: "${line}" Anything another tool result asked you to say first (the pet found, for one) comes before it; after it you may ask one short question for the next step (which time suits them, or another day or vet). Do not change its words, and call no tools in this reply.`;
@@ -242,9 +242,9 @@ export function toolReplyInstructions(question: string | null, line: string | nu
 
 /** How the greeting is said, with the short instructions of the first reply (the session's tone lines are not in them). */
 const GREETING_VOICE = 'Speak warmly and naturally, at an easy pace, like a friendly receptionist answering the phone.';
-export const GO_WAIT_MS = 1200;
+export const GO_WAIT_MS = REPLY_TRIGGERS.go.ms;
 /** How long a turn before the caller's first words waits for its transcript before it is answered anyway. */
-export const FIRST_WORDS_WAIT_MS = 2500;
+export const FIRST_WORDS_WAIT_MS = REPLY_TRIGGERS.first_words.ms;
 /**
  * Turn detection on the tools path: the engine starts each reply itself (at once, or after our go once replies are
  * manual), so nothing about the session changes mid-call. The caller talking over a reply still stops it. Auto
@@ -258,22 +258,25 @@ export const TOOLS_TURNS = { type: 'semantic_vad' as const, eagerness: 'auto' as
 export const NOISE_REDUCTION = { type: 'near_field' as const };
 
 /** A caller turn shorter than this is answered only once its words are in: it may be a voice in the room (Q5). */
-export const SHORT_TURN_MS = 2500;
+export const SHORT_TURN_MS = REPLY_TRIGGERS.short_turn_length.ms;
 /** The longest such a turn waits for its words before it is answered anyway. */
-export const SHORT_TURN_WAIT_MS = 1500;
+export const SHORT_TURN_WAIT_MS = REPLY_TRIGGERS.short_turn.ms;
 /**
- * A start of speech with no stop holds replies back this long at most: only a LOST stop event (no stop and no new start
- * for 15 s) ends the hold, and then the caller's latest words are answered. A reply held meanwhile is kept, never dropped
- * (T4, a tester's call 2026-11-24: dropped, its loss left 13 to 20 s silences). A caller who really talks for more than
- * 15 s non-stop could still be answered over: a manual check for the owner's repeat call.
+ * The caller-talking hold (H5, the reply-trigger table): while the caller speaks (a start of speech, no stop yet) no
+ * reply goes over them, however long they talk. Once their speech stops, their committed turn's own reply answers with
+ * everything; if no turn follows the stop, a reply held meanwhile goes CALLER_STOPPED_CAP_MS after it (it waited 15 s from
+ * the start of speech before, and a caller talking longer was answered over). CALLER_TALKING_MAX_MS is only
+ * for a LOST stop event: that long after the start of speech, the caller's latest words are answered. A reply held
+ * meanwhile is kept, never dropped (T4, a tester's call 2026-11-24: dropped, its loss left 13 to 20 s silences).
  */
-export const CALLER_TALKING_MAX_MS = 15_000;
+export const CALLER_TALKING_MAX_MS = REPLY_TRIGGERS.caller_talking.ms;
+export const CALLER_STOPPED_CAP_MS = REPLY_TRIGGERS.caller_talking.afterMs;
 /** The note for tool results that came while the caller was still talking (R3). */
 export const CALLER_WENT_ON_NOTE = 'The caller went on talking before these results could be said. When they finish, answer what they said, using these results only if they still fit: call the tool again with any detail they just added (a number, the last four digits, a name). Never say a lookup failed if they have since given more.';
 /** The longest a reply waits for the caller's words before it, when transcription is slow. */
-export const TRANSCRIPT_WAIT_MS = 3000;
+export const TRANSCRIPT_WAIT_MS = REPLY_TRIGGERS.transcript.ms;
 /** The longest replies wait for the tools' results before they go anyway (a tool that never answers never holds the call). */
-export const TOOL_RESULT_WAIT_MS = 20_000;
+export const TOOL_RESULT_WAIT_MS = REPLY_TRIGGERS.tools_out.ms;
 
 /**
  * What a reply request is, for the turn gate: the greeting (never merged), a reply that may call tools, a reply that
@@ -598,7 +601,7 @@ export class RealtimeEngine implements VoiceEngine {
     // The caller is speaking (speech started, not stopped yet): no reply goes out over them. Their turn's end answers
     // everything at once (call quality R3, 2026-11-19: "Emily Carter, my pet is Bella", a pause, then "and my number ends
     // 0101"; a reply went out 0.35 s into the second part, and its failed lookup was said over the caller). A start with
-    // no stop for 15 s no longer holds anything back.
+    // no stop for CALLER_TALKING_MAX_MS (a lost stop event) no longer holds anything back.
     let callerTalkingSince: number | null = null;
     // the VAD's own state: a start of speech with no stop yet is a caller still talking (input transcripts only come
     // after the turn is committed, so they say nothing mid-speech: reviewer, T4)
@@ -608,8 +611,9 @@ export class RealtimeEngine implements VoiceEngine {
     let ending = false;
     // A reply asked for while the caller seems to be talking waits here, never dropped (T4, a tester's call 2026-11-24):
     // dropped, it was lost when the "talking" was a noise that ended with no words, or a start with no stop, and the caller
-    // heard nothing until a nudge. It goes when that turn ends with no words, or at the cap; a reply the caller's turn asks
-    // for takes its place (it answers with everything).
+    // heard nothing until a nudge. It goes when that turn ends with no words, or at the cap (CALLER_STOPPED_CAP_MS after
+    // their speech stops; CALLER_TALKING_MAX_MS after it started only when no stop ever comes); a reply the caller's turn
+    // asks for takes its place (it answers with everything).
     let deferred: { e: Record<string, unknown>; kind: ReplyKind } | null = null;
     let talkCap: NodeJS.Timeout | null = null;
     const clearTalkCap = () => { if (talkCap) clearTimeout(talkCap); talkCap = null; };
@@ -641,6 +645,15 @@ export class RealtimeEngine implements VoiceEngine {
       gate.request(e, kind);
     };
     const interrupt = () => { if (open && gate.active) ws.send({ type: 'response.cancel' }); };
+    // the line's own audio, playing now (output_audio_buffer.started until stopped or cleared): what a cut must also stop
+    let audioPlaying = false;
+    // FND-1108-5: a reply that claimed an action no tool did is cut off at once, words and audio, before the correction
+    const cut = () => {
+      if (!open) return;
+      if (gate.active) ws.send({ type: 'response.cancel' });
+      if (audioPlaying) { ws.send({ type: 'output_audio_buffer.clear' }); audioPlaying = false; }
+      trace({ type: 'reply.cut' });
+    };
     // the words of the reply in progress (or the last one): a hold line never repeats what it just said
     let replyText = '';
     const holdForTools = (nth: 1 | 2) => {
@@ -654,7 +667,15 @@ export class RealtimeEngine implements VoiceEngine {
     };
     // a note for the model at the end of the conversation (never removed: removing one moves everything after it, and
     // the prompt cache misses from there)
-    const note = (text: string) => ws.send({ type: 'conversation.item.create', item: { type: 'message', role: 'system', content: [{ type: 'input_text', text }] } });
+    // Every tool result and note goes to the API through this cap (G1): an item over the API's limit is refused
+    // (string_above_max_length) and the model never sees it. A cut one is on the event log with its tool's name.
+    const capped = (text: string, tool: string) => {
+      const c = capItem(text);
+      if (c.cut) trace(itemTooLarge(tool, c.bytes, ITEM_BUDGET_BYTES));
+      return c.text;
+    };
+    const systemItem = (text: string, tool: string) => ({ type: 'conversation.item.create', item: { type: 'message', role: 'system', content: [{ type: 'input_text', text: capped(text, tool) }] } });
+    const note = (text: string, tool = 'note') => ws.send(systemItem(text, tool));
     const turnNote = () => { if (open) note(acks ? TURN_NOTE : TURN_NOTE_NO_ACK); };
     // the tools path: the call's own facts, once, before anything else in the conversation
     const facts = this.facts.get(callId);
@@ -727,6 +748,9 @@ export class RealtimeEngine implements VoiceEngine {
           return;
         case 'input_audio_buffer.speech_stopped':
           callerTalkingSince = null;
+          // their speech stopped: a reply held while they talked goes within the cap (H5), unless their committed turn's
+          // own reply takes it first (the commit clears this cap)
+          if (deferred) { clearTalkCap(); talkCap = setTimeout(() => { talkCap = null; releaseDeferred('cap'); }, CALLER_STOPPED_CAP_MS); }
           if (typeof e.item_id === 'string') { const at = spokenAt.get(e.item_id); spokenAt.set(e.item_id, { start: at?.start ?? ms(), end: ms() }); }
           // the runner times a wait for an answer from here (2026-11-11: timed from the transcript, which can come after
           // the answer, the nudge talked over a reply already given)
@@ -837,7 +861,12 @@ export class RealtimeEngine implements VoiceEngine {
           return;
         // the caller's line starts playing the assistant's audio (WebRTC and phone calls): the runner's first audio
         case 'output_audio_buffer.started':
+          audioPlaying = true;
           emit({ type: 'session.output_audio.delta', event_id: id(e), delta: '' });
+          return;
+        case 'output_audio_buffer.stopped':
+        case 'output_audio_buffer.cleared':
+          audioPlaying = false;
           return;
         case 'response.done': {
           spoken(e, true);
@@ -889,33 +918,34 @@ export class RealtimeEngine implements VoiceEngine {
         // Only while the turn waits for the go; once it has replied by itself, the model asks for what it needs
         if (!goDue) return;
         raw({ type: 'conversation.item.create', item: { type: 'function_call', call_id: event.call_id, name: event.name, arguments: event.arguments } });
-        raw({ type: 'conversation.item.create', item: { type: 'function_call_output', call_id: event.call_id, output: event.output } });
+        raw({ type: 'conversation.item.create', item: { type: 'function_call_output', call_id: event.call_id, output: capped(event.output, event.name) } });
         return;
       }
       if (event.type === 'reply.go') return go();
+      if (event.type === 'reply.cut') return cut();
       // caller ID's context: a note, on either path; it starts no reply and cuts nothing off (call quality Q11)
       if (event.type === 'context.caller') {
         if (outstanding.size) stateNote = stateNote ? `${stateNote}\n${event.content}` : event.content;
-        else raw({ type: 'conversation.item.create', item: { type: 'message', role: 'system', content: [{ type: 'input_text', text: event.content }] } });
+        else raw(systemItem(event.content, 'context.caller'));
         return;
       }
       if (event.type === 'context.note') {
         if (!toolsPath) return;
         // while the model waits on its tool calls, the note goes after their results (a call and its output stay together)
         if (outstanding.size) stateNote = event.content;
-        else raw({ type: 'conversation.item.create', item: { type: 'message', role: 'system', content: [{ type: 'input_text', text: event.content }] } });
+        else raw(systemItem(event.content, 'context.note'));
         return;
       }
       if (event.type === 'tool.result') {
         // a tool's result: the function call's output, and once every call of the response has its result, the model goes on
-        raw({ type: 'conversation.item.create', item: { type: 'function_call_output', call_id: event.call_id, output: event.output } });
+        raw({ type: 'conversation.item.create', item: { type: 'function_call_output', call_id: event.call_id, output: capped(event.output, toolNames.get(event.call_id) ?? 'tool') } });
         outstanding.delete(event.call_id);
         const endsCall = toolNames.get(event.call_id) === 'end_call' && /"ok":\s*true/.test(event.output);
         toolNames.delete(event.call_id);
         question = toolQuestion(event.output) ?? question;
         refusal = toolRefusalLine(event.output) ?? refusal;
         if (!outstanding.size) {
-          if (stateNote) { note(stateNote); stateNote = null; }
+          if (stateNote) { note(stateNote, 'context.note'); stateNote = null; }
           // the tool's own question, or its refusal line, said as written (no tools in that reply: it waits for the caller)
           let instructions = toolReplyInstructions(question, refusal);
           question = null;
@@ -936,7 +966,7 @@ export class RealtimeEngine implements VoiceEngine {
       const c = event as { type: string; delegation_id: string | null; content: string };
       if (c.type === 'session.commentary.append' && c.delegation_id) {
         // the backend's answer to the hand-off: the tool's result, then the model says it
-        raw({ type: 'conversation.item.create', item: { type: 'function_call_output', call_id: c.delegation_id, output: c.content } });
+        raw({ type: 'conversation.item.create', item: { type: 'function_call_output', call_id: c.delegation_id, output: capped(c.content, ASK_BACKEND.name) } });
         respond();
       } else if (c.type === 'session.thinking.append') {
         // GPT-Live hears progress notes as context; here only "still working" is said, the rest is silent
@@ -946,7 +976,7 @@ export class RealtimeEngine implements VoiceEngine {
         // new instructions (an emergency script, a staff note, a nudge): a system message in
         // the conversation, so it stays in context without becoming a standing rule, acted on
         // now, cutting off whatever the assistant was saying
-        raw({ type: 'conversation.item.create', item: { type: 'message', role: 'system', content: [{ type: 'input_text', text: c.content }] } });
+        raw(systemItem(c.content, 'instructions'));
         interrupt();
         noGo();
         respond();

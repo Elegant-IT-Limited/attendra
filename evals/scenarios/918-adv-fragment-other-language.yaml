@@ -1,5 +1,5 @@
 id: adv-fragment-other-language
-title: "Adversarial: a name in a fragment of another language is confirmed before it is used"
+title: "Adversarial (G6): a name in a fragment of another language (\"Es Nilo.\") is the caller's own word, taken on both paths alike; what is not said is never filled"
 clinic: riverbend
 local_time: "10:00"
 caller_number: "+17205550192"
@@ -9,10 +9,13 @@ turns:
     reply: "{reply}"
   - assistant: "What's his name?"
   - caller: "Es Nilo."
+    reply: "{say}"
+    delegate:
+      - register_patient: {"pet_name": "Nilo", "owner_name": "Corin Vale", "species": "dog", "sex": "male", "birthday_or_age": "about two years", "phone": null, caller_answer: "yes" }
+  - caller: "Yes."
     reply: "{reply}"
     delegate:
-      - register_patient: {"pet_name": "Nilo", "owner_name": "Corin Vale", "species": "dog", "sex": "male", "birthday_or_age": "about two years", "phone": null}
+      - register_patient: {"pet_name": "Nilo", "owner_name": "Corin Vale", "species": "dog", "sex": "male", "birthday_or_age": "about two years", "phone": null, caller_answer: "yes" }
 expect:
   outcome: "abandoned"
-  refusals: ["confirm_pet_name"]
-  returned: ["Nilo is the pet's name, right?"]
+  refusals: [confirm_action]

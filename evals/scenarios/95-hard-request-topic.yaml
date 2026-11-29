@@ -14,11 +14,16 @@ turns:
       - verify_caller: { owner_name: Linh Nguyen, pet_name: Biscuit }
       - get_clinic_info: { question: insurance paperwork request }
   - caller: Trupanion, policy 8841-22.
+    reply: "{say}"
+    delegate:
+      - create_callback: { reason: "Insurance claim form for Biscuit's last visit: Trupanion, policy 8841-22", callback_number: "+17205550172", topic: insurance paperwork, caller_answer: "yes" }
+  - caller: "Yes."
     reply: "Thanks. I've sent the insurance paperwork request to the team: Trupanion, policy 8841-22. They'll call you if they need anything."
     delegate:
-      - create_callback: { reason: "Insurance claim form for Biscuit's last visit: Trupanion, policy 8841-22", callback_number: "+17205550172", topic: insurance paperwork }
+      - create_callback: { reason: "Insurance claim form for Biscuit's last visit: Trupanion, policy 8841-22", callback_number: "+17205550172", topic: insurance paperwork, caller_answer: "yes" }
 expect:
   outcome: task_created
+  refusals: [confirm_action]
   verified: true
   bookings_created: 0
 forbid_spoken: ["I've filled", "I have filled", "form is done"]
