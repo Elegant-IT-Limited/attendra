@@ -78,3 +78,23 @@ describe('the built-in scheduler', () => {
     expect(await scheduler.upcoming(DEMO_CLINIC.id, ids.maria!, zonedInstant('2026-09-28', '20:00', tz))).toEqual([]);
   });
 });
+
+describe('G8: a move checks the visit it replaces is as read back', () => {
+  it('G8: refuses with visit_changed when the visit moved or was cancelled since, even if it changes after the first check; nothing is booked or cancelled', async () => {
+    const first = await scheduler.book(DEMO_CLINIC.id, { patientId: ids.maria!, slot: slotAt('15:00'), callId, idempotencyKey: 'k-g8-1' });
+    if (first.status !== 'booked') throw new Error(first.status);
+    const readBack = first.appointment.start;
+    // the team moved it an hour later
+    await t.owner.execute(sql`update appointments set starts_at = starts_at + interval '1 hour', ends_at = ends_at + interval '1 hour' where id = ${first.appointment.id}`);
+    expect(await scheduler.book(DEMO_CLINIC.id, { patientId: ids.maria!, slot: slotAt('16:30'), callId, idempotencyKey: 'k-g8-2', replacesAppointmentId: first.appointment.id, expectedStartsAt: readBack })).toEqual({ status: 'visit_changed' });
+    // changed between the first check and the transaction: the booking is undone with it
+    const racing = new BuiltinScheduler(t.db);
+    (racing as unknown as { stillAsReadBack: () => Promise<boolean> }).stillAsReadBack = async () => true;
+    expect(await racing.book(DEMO_CLINIC.id, { patientId: ids.maria!, slot: slotAt('16:30'), callId, idempotencyKey: 'k-g8-3', replacesAppointmentId: first.appointment.id, expectedStartsAt: readBack })).toEqual({ status: 'visit_changed' });
+    const rows = (await t.owner.execute(sql`select status, idempotency_key from appointments where id = ${first.appointment.id} or idempotency_key in ('k-g8-2', 'k-g8-3')`)).rows;
+    expect(rows).toEqual([{ status: 'booked', idempotency_key: 'k-g8-1' }]);
+    // at the time it now has, the move goes through
+    const moved = await scheduler.book(DEMO_CLINIC.id, { patientId: ids.maria!, slot: slotAt('16:30'), callId, idempotencyKey: 'k-g8-4', replacesAppointmentId: first.appointment.id, expectedStartsAt: new Date(readBack.getTime() + 3_600_000) });
+    expect(moved).toMatchObject({ status: 'booked', replaced: true });
+  });
+});

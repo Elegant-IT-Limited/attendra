@@ -18,7 +18,7 @@ import type { CallState } from './call-state';
 import { answerForAsked, answersFromFaqs, asksIfOffered } from './knowledge';
 import { askedVisitWords, asksWhatVisits, bookableVisits, closestVisits, visitChoicesIn, visitSharesTopic } from './visit-offer';
 import { asksAboutTraining, asksAboutVets, asksEmergencyHandling, asksWhichVet, requestHeldForPrivacy, saysTextsNotArriving, textsNotArrivingNote, withoutMeaningAsk } from './flow/guards';
-import { visitMeant, whichVisitLine } from './flow/visit-pick';
+import { visitChangedLine, visitMeant, whichVisitLine } from './flow/visit-pick';
 import { outOfScopeLine } from '@attendra/knowledge/scope';
 
 export interface Backend {
@@ -869,13 +869,24 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
   // can't finalize the booking from here. Please contact the clinic directly" for a time it could book (T2, T5, a
   // tester's call 2026-11-24).
 
+  /**
+   * G8 (REV-4): the visit a move or a swap was read back for is no longer as it was (the team moved or cancelled it):
+   * nothing changed, the call forgets that visit (a fresh look finds where it is now), and the caller hears one short line.
+   */
+  const visitChanged = (appointmentId: string, pet: string | null): ToolResult => {
+    if (state.memory.visit?.appointmentId === appointmentId) { state.memory.visit = null; state.memory.visitAtTurn = null; }
+    return refuse('visit_changed', `Say, in these words: "${visitChangedLine(lang, trade.identity === 'pet' ? pet : null)}"`);
+  };
+
   /** A visit given to another pet: cancelled for the first, booked for the other at the same time, one text (T8). */
   const commitSwap = async (pending: Extract<NonNullable<CallState['pending']>, { kind: 'book' }> & { swap: NonNullable<Extract<NonNullable<CallState['pending']>, { kind: 'book' }>['swap']> }, noText: boolean): Promise<ToolResult> => {
     const { swap, slot } = pending;
     state.pending = null;
     // one step, in one transaction: the other pet's visit is booked and this one cancelled together, or nothing changes
     // (reviewer, T8: a cancel, then a booking, then an unchecked re-booking if it failed)
-    const booked = await backend.scheduler.book(clinic.id, { patientId: swap.toPatient.id, slot, callId: ctx.callId, idempotencyKey: key(ctx.callId, 'swap', swap.fromAppointmentId, pending.seq), replacesAppointmentId: swap.fromAppointmentId, replacesPatientId: swap.fromPatient.id });
+    // only the visit as it was read back (G8): moved or cancelled by the team since, nothing changes
+    const booked = await backend.scheduler.book(clinic.id, { patientId: swap.toPatient.id, slot, callId: ctx.callId, idempotencyKey: key(ctx.callId, 'swap', swap.fromAppointmentId, pending.seq), replacesAppointmentId: swap.fromAppointmentId, replacesPatientId: swap.fromPatient.id, expectedStartsAt: slot.start });
+    if (booked.status === 'visit_changed') return visitChanged(swap.fromAppointmentId, swap.fromPatient.firstName);
     if (booked.status === 'patient_busy') return refuse('patient_busy', `Say, in a few words, that ${swap.toPatient.firstName} already has a visit at that time, so nothing was changed and ${swap.fromPatient.firstName} keeps it. Offer another time for ${swap.toPatient.firstName}.`);
     if (booked.status !== 'booked' && booked.status !== 'already_done') return refuse('swap_failed', `Say, in a few words, that it could not be moved and nothing was changed: ${swap.fromPatient.firstName} keeps the visit. Offer another time for ${swap.toPatient.firstName}.`);
     // the first pet's visit was no longer there to give: the other pet has the time, and the caller is told so
@@ -1570,9 +1581,12 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
       const result = await backend.scheduler.book(clinic.id, {
         patientId: patient.id, slot: pending.slot, callId: ctx.callId, idempotencyKey: key(ctx.callId, 'book', pending.slot.id, pending.seq),
         replacesAppointmentId: pending.replacesAppointmentId,
+        // a move goes only if the visit is still where the caller heard it read back (G8)
+        expectedStartsAt: pending.replacesAppointmentId ? pending.replacesStart ?? null : null,
         ...bookingNote(state, byCaller, clinic),
       });
       state.pending = null;
+      if (result.status === 'visit_changed') return visitChanged(pending.replacesAppointmentId!, patient.firstName);
       if (result.status === 'slot_taken') {
         state.offered.delete(pending.slot.id);
         return refuse('slot_taken', 'That time was just taken. Apologise and look up slots again.');

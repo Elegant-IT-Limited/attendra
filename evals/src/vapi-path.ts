@@ -15,7 +15,7 @@ import { eq } from 'drizzle-orm';
 import Fastify from 'fastify';
 import { Writable } from 'node:stream';
 import type { Scenario } from './scenario';
-import { clinicOf, defaultCaller, prepareScenario, SEEDS, SIM_NOW } from './simulator';
+import { clinicOf, defaultCaller, prepareScenario, SEEDS, SIM_NOW, staffChangesVisit } from './simulator';
 
 /** A scenario the Vapi path can play as written: one that needs no part of our own call runner or of the planner path. */
 export function playableOnVapi(s: Scenario): boolean {
@@ -66,6 +66,8 @@ export const VAPI_PATH_SCENARIOS = [
   'vet-T11-fragment-confirmed', 'vet-es-T11-fragment-confirmed', 'vet-T12-slot-args-shapes', 'vet-es-T12-slot-args-shapes', 'vet-T12-day-with-part', 'vet-es-T12-day-with-part',
   'vet-T13-verified-on-calling-number', 'vet-es-T13-verified-on-calling-number',
   'vet-T8-swap-wrong-vet', 'vet-es-T8-swap-wrong-vet',
+  // the team changed the visit between a move's read-back and the yes (G8, REV-4)
+  'vet-G8-team-moved-visit', 'vet-es-G8-team-moved-visit', 'vet-G8-team-cancelled-visit', 'vet-es-G8-team-cancelled-visit',
   // a plain yes in either language at every clinic (owner decision, 26 Nov)
   'vet-YES-ANY-LANG-si-at-english-clinic', 'vet-es-YES-ANY-LANG-yes-at-spanish-clinic',
   // "move it" / "cancel it" right after a booking, and "move that one": played since the Vapi script reads $booked and
@@ -176,9 +178,12 @@ export async function runScenarioOnVapi(scenario: Scenario): Promise<VapiPathRes
     let lastReadback: string | null = null;
     let n = 0;
     const over = () => controls.some((c) => c.type === 'transfer' || c.type === 'end-call');
+    // the visit the last move or swap proposed is about, as its tool call named it (a scenario's `staff`, G8)
+    let changing: string | null = null;
     for (const turn of scenario.turns) {
       if (over()) break;
       if ('assistant' in turn) { say('bot', turn.assistant); continue; }
+      if (turn.staff) await staffChangesVisit(t.db, clinic.id, changing, turn.staff);
       say('user', turn.caller);
       onCallerWords = true;
       await post({ type: 'conversation-update', messages: [...lines] });
@@ -192,6 +197,8 @@ export async function runScenarioOnVapi(scenario: Scenario): Promise<VapiPathRes
         const booked = ([...outputs].reverse().find((o) => o.data?.booked === true && typeof o.data.appointment_id === 'string')?.data.appointment_id as string | undefined) ?? null;
         const putForward = [...JSON.stringify(searches).matchAll(/replaces_appointment_id ([\w-]+)/g)].at(-1)?.[1] ?? null;
         const args = resolve(raw, offered, outputs.map((o) => o.data), clinic, now, { booked, putForward });
+        if (tool === 'propose_booking' && typeof args.replaces_appointment_id === 'string') changing = args.replaces_appointment_id;
+        if (tool === 'move_visit_to_pet' && typeof args.appointment_id === 'string') changing = args.appointment_id;
         const res = await post({ type: 'tool-calls', toolCallList: [{ id: `tc_${++n}`, function: { name: tool, arguments: JSON.stringify(args) } }], artifact: { messages: [...lines] } });
         const r = res.results?.[0];
         if (!r?.result) throw new Error(r?.error ?? 'no result');
