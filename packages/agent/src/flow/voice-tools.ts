@@ -50,20 +50,20 @@ export function voiceToolDefinitions(clinic: ClinicConfig) {
  * - `stage` and `next`: where the visit stands, and the booking flow's next step, as a code.
  */
 export interface VoiceToolOutput {
-  ok: boolean; code: string; say?: string; data: Record<string, unknown>; stage: FlowStage; next?: string;
+  ok: boolean; code: string; say?: string; data: Record<string, unknown>; stage?: FlowStage; next?: string;
 }
 
 /**
  * The tool result shaped for the voice. A visit type the clinic does not have comes back with the ones it does, with
  * their ids, from find_slots itself (visit_types, in the caller's language), as on the planner path.
  */
-export function shapeForVoice(name: string, result: ToolResult, stage: FlowStage, next: NextStep | null): VoiceToolOutput {
+export function shapeForVoice(name: string, result: ToolResult, stage: FlowStage | null, next: NextStep | null): VoiceToolOutput {
   // the words: a tool's spoken line, find_slots' say_as, a refusal's line, a question asked after them (then_ask)
   const { error, say, spoken, say_as: sayAs, then_ask: thenAsk, ...data } = result.data as Record<string, unknown> & { error?: unknown; say?: unknown; spoken?: unknown; say_as?: unknown; then_ask?: unknown };
   const out: VoiceToolOutput = {
     ok: result.ok,
     code: typeof error === 'string' ? error : result.ok ? okOutcome(name, data) : 'refused',
-    data, stage,
+    data, ...(stage ? { stage } : {}),
   };
   const parts = [spoken, sayAs, say, thenAsk].filter((w): w is string => typeof w === 'string' && !!w.trim());
   const words = joinSaid(...[...new Set(parts)]);

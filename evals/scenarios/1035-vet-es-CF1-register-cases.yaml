@@ -5,7 +5,7 @@ local_time: "10:00"
 caller_number: "+17205550182"
 tags: [no-demo, CF1, CF3, S2, live-check, es]
 turns:
-  - caller: "Hola, soy Rosa Díaz. Quiero registrar a mi perra nueva, Mía. Es hembra y tiene tres años."
+  - caller: "Hola, soy Rosa Díaz, desde el número desde el que llamo. Quiero registrar a mi perra nueva, Mía. Es hembra y tiene tres años."
     reply: "{say}"
     delegate:
       - register_patient: { pet_name: Mía, owner_name: Rosa Díaz, species: dog, sex: female, phone: null, species_said: "perra", sex_said: "hembra", birthday_or_age: "3", age_said: "tres años" }

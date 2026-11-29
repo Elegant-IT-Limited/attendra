@@ -103,7 +103,9 @@ describe('G6: a new pet\'s facts are the caller\'s own words, quoted', () => {
   it('G6: species and age with their quotes register the pet; a species the caller never said, quoted or not, is asked for', async () => {
     const c = await w.call('+13035550181', { clinic });
     c.caller('Hola, soy Corin Vale, quiero registrar a mi perrita nueva, se llama Pippa, es hembra y tiene dos años.');
-    const missing = await c.confirm({ tool: 'register_patient', args: { pet_name: 'Pippa', owner_name: 'Corin Vale', species: 'dog', species_said: 'gato', sex: 'female', sex_said: 'hembra', birthday_or_age: '2 years', age_said: 'dos años', phone: null } });
+    // (a kind the caller never said, with a quote they never said either; a wrong quote for the kind they did say is the
+    // kind they said, as the call memory heard it: paid rerun, 2026-11-30)
+    const missing = await c.confirm({ tool: 'register_patient', args: { pet_name: 'Pippa', owner_name: 'Corin Vale', species: 'cat', species_said: 'gato', sex: 'female', sex_said: 'hembra', birthday_or_age: '2 years', age_said: 'dos años', phone: null } });
     expect(missing.errors).toEqual(['ask_species']);
     const out = await c.confirm({ tool: 'register_patient', args: { pet_name: 'Pippa', owner_name: 'Corin Vale', species: 'dog', species_said: 'perrita', sex: 'female', sex_said: 'hembra', birthday_or_age: '2 years', age_said: 'dos años', phone: null } });
     expect(out.errors).toEqual([null]);

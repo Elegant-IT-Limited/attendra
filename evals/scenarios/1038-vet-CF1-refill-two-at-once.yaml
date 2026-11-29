@@ -12,7 +12,7 @@ turns:
       - create_refill_request: { medication: carprofen, pharmacy: Main Street Pharmacy, callback_number: null, text_updates: null }
   - caller: "Er..."
     wait_for: ["shall i", "is that right", "right?", "okay?", "still want", "go ahead?"]
-    meanwhile: "Yes, it's the number I'm calling from."
+    meanwhile: "Yes, the number I'm calling from, and it's for Biscuit."
     reply: "{say}"
     delegate:
       - create_refill_request: { medication: carprofen, pharmacy: Main Street Pharmacy, callback_number: null, text_updates: null, caller_answer: "unclear" }
@@ -26,7 +26,7 @@ turns:
       - get_clinic_info: { question: "closing time today" }
   - caller: "Yes."
     wait_for: ["shall i", "is that right", "right?", "okay?", "still want", "go ahead?"]
-    meanwhile: "Yes, it's the number I'm calling from."
+    meanwhile: "Yes, the number I'm calling from, and it's for Biscuit."
     reply: "Sent."
     delegate:
       - create_refill_request: { medication: gabapentin, pharmacy: Main Street Pharmacy, callback_number: null, text_updates: null, caller_answer: "yes" }
