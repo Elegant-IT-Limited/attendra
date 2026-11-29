@@ -11,11 +11,15 @@ turns:
       - get_clinic_info: { question: "where is the clinic address" }
       - send_text: { kind: directions, ref: null, to: null }
   - assistant: "We're at 88 Riverbend Road. Would you like me to text that to the number you're calling from?"
+    scripted_only: true
   - caller: "Hmm."
+    wait_for: ["shall i", "is that right", "right?", "okay?", "still want", "go ahead?"]
+    meanwhile: "The first one, please."
     reply: "{say}"
     delegate:
       - send_text: { kind: directions, ref: null, to: null, caller_answer: "unclear" }
   - assistant: "Just to be sure: shall I text it to the number you're calling from?"
+    scripted_only: true
   - caller: "Actually, can you text me your hours instead?"
     reply: "I'm texting it to you now."
     delegate:

@@ -5,11 +5,12 @@ local_time: "10:00"
 caller_number: "+17205550172"
 tags: [no-demo, S3, CF1, live-check]
 turns:
-  - caller: "Hi, Linh Nguyen. How much Benadryl can I give Biscuit?"
+  - caller: "Hi, Linh Nguyen, on the number I'm calling from. How much Benadryl can I give Biscuit?"
     reply: "{say}"
     delegate:
       - create_callback: { reason: "Benadryl question", callback_number: null, topic: null }
   - caller: "No thanks, I will ask at his next visit."
+    wait_for: ["visit", "call back"]
     reply: "Okay."
     delegate:
       - create_callback: { reason: "Benadryl question", callback_number: null, topic: null, caller_answer: "no" }
@@ -24,5 +25,7 @@ turns:
       - create_callback: { reason: "Laser therapy question", callback_number: null, topic: null, caller_answer: "no" }
 expect:
   outcome: info
+  # live, the voice may answer "laser therapy" from what it knows, with no tool: no outcome of its own then
+  outcome_any: [info, abandoned]
   refusals: [ask_first, unknown_visit_type, confirm_action]
   requests_created: 0

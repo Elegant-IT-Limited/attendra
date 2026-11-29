@@ -10,6 +10,7 @@ turns:
     delegate:
       - create_callback: { reason: "Boarding question for next month", callback_number: null, topic: null }
   - caller: "Mmm, o sea..."
+    wait_for: ["¿le reservo", "¿hago", "¿es correcto", "¿verdad", "¿de acuerdo", "¿lo cambio", "¿la cancelo", "todavía quiere", "¿lo hago"]
     reply: "{say}"
     delegate:
       - create_callback: { reason: "Boarding question for next month", callback_number: null, topic: null, caller_answer: "unclear" }
@@ -23,6 +24,8 @@ turns:
     delegate:
       - get_clinic_info: { question: "horario del domingo" }
   - caller: "Sí, por favor."
+    wait_for: ["¿le reservo", "¿hago", "¿es correcto", "¿verdad", "¿de acuerdo", "¿lo cambio", "¿la cancelo", "todavía quiere", "¿lo hago"]
+    meanwhile: "Vale."
     reply: "De acuerdo, el equipo le llamará."
     delegate:
       - create_callback: { reason: "Grooming question", callback_number: null, topic: null, caller_answer: "yes" }
@@ -30,4 +33,4 @@ expect:
   outcome: task_created
   refusals: [confirm_action, no_clear_yes, wants_change, confirm_action]
   requests_created: 1
-  returned: ["le devuelva la llamada al número desde el que llama", "¿Y todavía quiere que el equipo le devuelva la llamada?"]
+  returned_scripted: ["le devuelva la llamada al número desde el que llama", "¿Y todavía quiere que el equipo le devuelva la llamada?"]

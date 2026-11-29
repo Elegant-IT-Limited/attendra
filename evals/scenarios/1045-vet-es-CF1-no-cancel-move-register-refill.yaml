@@ -5,13 +5,15 @@ local_time: "10:00"
 caller_number: "+17205550172"
 tags: [no-demo, has-appointment, CF1, CF3, live-check, es]
 turns:
-  - caller: "Hola, soy Linh Nguyen. Cancele la cita de Biscuit del jueves, por favor."
+  - caller: "Hola, soy Linh Nguyen, desde el número desde el que llamo. Cancele la cita de Biscuit del jueves, por favor."
     reply: "¿{readback}?"
     delegate:
       - verify_caller: { owner_name: Linh Nguyen, pet_name: Biscuit }
       - list_appointments: {}
       - propose_cancellation: { appointment_id: "$appointments[0]" }
   - caller: "No, déjela."
+    wait_for: ["¿le reservo", "¿hago", "¿es correcto", "¿verdad", "¿de acuerdo", "¿lo cambio", "¿la cancelo", "todavía quiere", "¿lo hago"]
+    meanwhile: "Sí, es el número desde el que llamo."
     reply: "De acuerdo, lo dejo como está."
     delegate:
       - commit_pending: { caller_answer: "no" }
@@ -20,10 +22,14 @@ turns:
     delegate:
       - find_slots: { visit_type_id: vt_wellness, provider_id: prov_ruiz, from_date: "2026-10-02", part_of_day: any }
   - caller: "La primera."
+    wait_for: ["8:", "9:", "10:", "de la mañana", "qué hora", "cuál prefiere"]
+    meanwhile: "Sí, es el número desde el que llamo."
     reply: "¿{readback}?"
     delegate:
       - propose_booking: { slot_id: "$offered[0]", replaces_appointment_id: "$appointments[0]" }
   - caller: "No, mejor el jueves."
+    wait_for: ["¿le reservo", "¿hago", "¿es correcto", "¿verdad", "¿de acuerdo", "¿lo cambio", "¿la cancelo", "todavía quiere", "¿lo hago"]
+    meanwhile: "La primera, por favor."
     reply: "De acuerdo, lo dejo como está."
     delegate:
       - commit_pending: { caller_answer: "no" }
@@ -32,6 +38,7 @@ turns:
     delegate:
       - register_patient: { pet_name: Luna, owner_name: null, species: cat, sex: female, birthday_or_age: "2", phone: null, species_said: "gata", sex_said: "hembra", age_said: "dos años" }
   - caller: "No, espere."
+    wait_for: ["¿le reservo", "¿hago", "¿es correcto", "¿verdad", "¿de acuerdo", "¿lo cambio", "¿la cancelo", "todavía quiere", "¿lo hago"]
     reply: "{say}"
     delegate:
       - register_patient: { pet_name: Luna, owner_name: null, species: cat, sex: female, birthday_or_age: "2", phone: null, species_said: "gata", sex_said: "hembra", age_said: "dos años", caller_answer: "no" }
@@ -40,6 +47,7 @@ turns:
     delegate:
       - create_refill_request: { medication: carprofen, pharmacy: pick up at the clinic, callback_number: null, text_updates: false }
   - caller: "No, en realidad todavía me queda."
+    wait_for: ["¿le reservo", "¿hago", "¿es correcto", "¿verdad", "¿de acuerdo", "¿lo cambio", "¿la cancelo", "todavía quiere", "¿lo hago"]
     reply: "{say}"
     delegate:
       - create_refill_request: { medication: carprofen, pharmacy: pick up at the clinic, callback_number: null, text_updates: false, caller_answer: "no" }
