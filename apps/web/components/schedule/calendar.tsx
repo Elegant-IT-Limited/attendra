@@ -3,7 +3,7 @@
 import type { Appointment } from '@attendra/api/contracts';
 import { bufferOf, type ClinicConfig, localParts, providerName, toMinutes } from '@attendra/core';
 import { Bot, Check, User } from 'lucide-react';
-import type { CSSProperties } from 'react';
+import type { CSSProperties, KeyboardEvent } from 'react';
 import { MarkedIcon, markedWords } from '@/components/schedule/visit-status';
 import { Empty } from '@/components/ui/feedback';
 import { Popover } from '@/components/ui/overlay';
@@ -133,6 +133,18 @@ export function Calendar({ clinic, dates, collapsed = [], providers, appointment
   );
 }
 
+
+/** Left and right from a lane go to the lane beside it, in the order drawn; anything else is the lane's own. */
+function laneKeys(e: KeyboardEvent<HTMLDivElement>) {
+  if (e.target !== e.currentTarget || (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft')) return;
+  const all = [...(e.currentTarget.closest('[data-testid="schedule-scroller"]')?.querySelectorAll<HTMLElement>('[data-testid="lane"]') ?? [])];
+  const next = all[all.indexOf(e.currentTarget) + (e.key === 'ArrowRight' ? 1 : -1)];
+  if (!next) return;
+  e.preventDefault();
+  next.focus();
+  next.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+}
+
 function Lane({ clinic, provider, date, start, end, appointments, onOpen, visitIndex, nowMin, divided }: {
   clinic: ClinicConfig; provider: Provider; date: string; start: number; end: number; appointments: Appointment[];
   onOpen: (id: string) => void; visitIndex: (id: string) => number; nowMin: number | null; divided: boolean;
@@ -153,7 +165,10 @@ function Lane({ clinic, provider, date, start, end, appointments, onOpen, visitI
   const laid = placeLane(appointments, (a) => [minutesOf(a.startsAt, tz), minutesOf(a.endsAt, tz)], columnsThatFit((divided ? WEEK_LANE_MIN_REM : LANE_MIN_REM) * REM_PX));
 
   return (
-    <div className={cn('relative', !divided ? 'border-l border-border' : 'border-l border-border/40 first:border-l-0')} data-testid="lane" role="group" aria-label={`${providerName(provider)}, ${dayTitle(date)}`}>
+    // a lane takes the keyboard's focus, in the order drawn, and says whose it is (RPT-batch-11-11-6); Tab goes on to its
+    // visits, the arrows to the lane beside it
+    <div className={cn('relative focus-visible:z-20 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-primary', !divided ? 'border-l border-border' : 'border-l border-border/40 first:border-l-0')}
+      data-testid="lane" role="group" aria-label={`${providerName(provider)}, ${dayTitle(date)}`} tabIndex={0} onKeyDown={laneKeys}>
       {closed.map(([s, e]) => (
         <div key={s} className="absolute inset-x-0 bg-[repeating-linear-gradient(135deg,var(--muted),var(--muted)_6px,transparent_6px,transparent_12px)] opacity-80"
           style={{ top: (s - start) * PX, height: (e - s) * PX }} aria-hidden />
