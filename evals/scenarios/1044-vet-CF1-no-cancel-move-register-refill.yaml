@@ -5,13 +5,15 @@ local_time: "10:00"
 caller_number: "+17205550172"
 tags: [no-demo, has-appointment, CF1, CF3, live-check]
 turns:
-  - caller: "Hi, Linh Nguyen. Cancel Biscuit’s visit on Thursday, please."
+  - caller: "Hi, Linh Nguyen, on the number I'm calling from. Cancel Biscuit’s visit on Thursday, please."
     reply: "So I’d {readback}. Is that right?"
     delegate:
       - verify_caller: { owner_name: Linh Nguyen, pet_name: Biscuit }
       - list_appointments: {}
       - propose_cancellation: { appointment_id: "$appointments[0]" }
   - caller: "No, keep it."
+    wait_for: ["shall i", "is that right", "right?", "okay?", "still want", "go ahead?"]
+    meanwhile: "Yes, it's the number I'm calling from."
     reply: "Okay, I’ll leave it as it is."
     delegate:
       - commit_pending: { caller_answer: "no" }
@@ -20,10 +22,14 @@ turns:
     delegate:
       - find_slots: { visit_type_id: vt_wellness, provider_id: prov_ruiz, from_date: "2026-10-02", part_of_day: any }
   - caller: "The first one."
+    wait_for: ["8:", "9:", "10:", " am", "which time", "what time"]
+    meanwhile: "Yes, it's the number I'm calling from."
     reply: "So I’d {readback}. Shall I go ahead?"
     delegate:
       - propose_booking: { slot_id: "$offered[0]", replaces_appointment_id: "$appointments[0]" }
   - caller: "No, Thursday is better after all."
+    wait_for: ["shall i", "is that right", "right?", "okay?", "still want", "go ahead?"]
+    meanwhile: "The first one, please."
     reply: "Okay, I’ll leave it as it is."
     delegate:
       - commit_pending: { caller_answer: "no" }
@@ -32,6 +38,7 @@ turns:
     delegate:
       - register_patient: { pet_name: Luna, owner_name: null, species: cat, sex: female, birthday_or_age: "2", phone: null, species_said: "cat", sex_said: "girl", age_said: "two years old" }
   - caller: "No, wait."
+    wait_for: ["shall i", "is that right", "right?", "okay?", "still want", "go ahead?"]
     reply: "{say}"
     delegate:
       - register_patient: { pet_name: Luna, owner_name: null, species: cat, sex: female, birthday_or_age: "2", phone: null, species_said: "cat", sex_said: "girl", age_said: "two years old", caller_answer: "no" }
@@ -40,6 +47,7 @@ turns:
     delegate:
       - create_refill_request: { medication: carprofen, pharmacy: pick up at the clinic, callback_number: null, text_updates: false }
   - caller: "No, actually I still have some."
+    wait_for: ["shall i", "is that right", "right?", "okay?", "still want", "go ahead?"]
     reply: "{say}"
     delegate:
       - create_refill_request: { medication: carprofen, pharmacy: pick up at the clinic, callback_number: null, text_updates: false, caller_answer: "no" }

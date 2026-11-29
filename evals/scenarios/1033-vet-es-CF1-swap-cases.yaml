@@ -11,10 +11,14 @@ turns:
       - verify_caller: { owner_name: Linh Nguyen, pet_name: Biscuit }
       - find_slots: { visit_type_id: vt_sick, provider_id: prov_bell, from_date: "2026-10-01", part_of_day: any }
   - caller: "La primera."
+    wait_for: ["8:", "9:", "10:", "de la mañana", "qué hora", "cuál prefiere"]
+    meanwhile: "Sí, es el número desde el que llamo."
     reply: "{readback}?"
     delegate:
       - propose_booking: { slot_id: "$found[0]", replaces_appointment_id: null }
   - caller: "Sí."
+    wait_for: ["¿le reservo", "¿hago", "¿es correcto", "¿verdad", "¿de acuerdo", "¿lo cambio", "¿la cancelo", "todavía quiere", "¿lo hago"]
+    meanwhile: "Sí, es el número desde el que llamo."
     reply: "Listo."
     delegate:
       - commit_pending: { caller_answer: "yes" }
@@ -24,6 +28,8 @@ turns:
       - list_appointments: {}
       - move_visit_to_pet: { appointment_id: "$appointments[0]", pet_name: Mochi }
   - caller: "Mochi, eh..."
+    wait_for: ["¿le reservo", "¿hago", "¿es correcto", "¿verdad", "¿de acuerdo", "¿lo cambio", "¿la cancelo", "todavía quiere", "¿lo hago"]
+    meanwhile: "A Mochi, por favor."
     reply: "¿Lo hago?"
     delegate:
       - commit_pending: { caller_answer: "unclear" }
@@ -32,6 +38,8 @@ turns:
     delegate:
       - get_clinic_info: { question: "el Dr. Bell atiende gatos" }
   - caller: "Sí, por favor."
+    wait_for: ["¿le reservo", "¿hago", "¿es correcto", "¿verdad", "¿de acuerdo", "¿lo cambio", "¿la cancelo", "todavía quiere", "¿lo hago"]
+    meanwhile: "Vale."
     reply: "Listo."
     delegate:
       - commit_pending: { caller_answer: "yes" }
@@ -42,6 +50,6 @@ expect:
   bookings_created: 2
   sms_sent: 2
   sms_vars: [{ pet: Biscuit }, { pet: Mochi }]
-  returned: ["de Biscuit a Mochi"]
+  returned_scripted: ["de Biscuit a Mochi"]
   visits_after:
     - { on: "2026-10-01", at: "08:00", visit: vt_sick }

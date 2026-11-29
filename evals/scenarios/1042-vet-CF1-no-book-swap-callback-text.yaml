@@ -5,16 +5,20 @@ local_time: "10:00"
 caller_number: "+17205550172"
 tags: [no-demo, CF1, CF3, live-check]
 turns:
-  - caller: "Hi, Linh Nguyen. Can Biscuit see Dr. Bell on Thursday for a sick visit?"
+  - caller: "Hi, Linh Nguyen, on the number I'm calling from. Can Biscuit see Dr. Bell on Thursday for a sick visit?"
     reply: "{offered.0}, or {offered.1}."
     delegate:
       - verify_caller: { owner_name: Linh Nguyen, pet_name: Biscuit }
       - find_slots: { visit_type_id: vt_sick, provider_id: prov_bell, from_date: "2026-10-01", part_of_day: any }
   - caller: "The first one."
+    wait_for: ["8:", "9:", "10:", " am", "which time", "what time"]
+    meanwhile: "Yes, it's the number I'm calling from."
     reply: "{readback}?"
     delegate:
       - propose_booking: { slot_id: "$found[0]", replaces_appointment_id: null }
   - caller: "No, not that one."
+    wait_for: ["shall i", "is that right", "right?", "okay?", "still want", "go ahead?"]
+    meanwhile: "The first one, please."
     reply: "Okay, I’ll leave it as it is."
     delegate:
       - commit_pending: { caller_answer: "no" }
@@ -23,6 +27,8 @@ turns:
     delegate:
       - propose_booking: { slot_id: "$found[1]", replaces_appointment_id: null }
   - caller: "Yes."
+    wait_for: ["shall i", "is that right", "right?", "okay?", "still want", "go ahead?"]
+    meanwhile: "Yes, it's the number I'm calling from."
     reply: "Done."
     delegate:
       - commit_pending: { caller_answer: "yes" }
@@ -32,6 +38,8 @@ turns:
       - list_appointments: {}
       - move_visit_to_pet: { appointment_id: "$appointments[0]", pet_name: Mochi }
   - caller: "No, leave it with Biscuit."
+    wait_for: ["shall i", "is that right", "right?", "okay?", "still want", "go ahead?"]
+    meanwhile: "Okay."
     reply: "Okay, I’ll leave it as it is."
     delegate:
       - commit_pending: { caller_answer: "no" }
@@ -40,6 +48,7 @@ turns:
     delegate:
       - create_callback: { reason: "Diet question for Biscuit", callback_number: null, topic: null }
   - caller: "No, never mind."
+    wait_for: ["shall i", "is that right", "right?", "okay?", "still want", "go ahead?"]
     reply: "{say}"
     delegate:
       - create_callback: { reason: "Diet question for Biscuit", callback_number: null, topic: null, caller_answer: "no" }
@@ -49,7 +58,10 @@ turns:
       - get_clinic_info: { question: "clinic address" }
       - send_text: { kind: directions, ref: null, to: null }
   - assistant: "We're at 88 Riverbend Road. Would you like me to text that to the number you're calling from?"
+    scripted_only: true
   - caller: "No thanks."
+    wait_for: ["text"]
+    meanwhile: "Okay."
     reply: "No problem."
     delegate:
       - send_text: { kind: directions, ref: null, to: null, caller_answer: "no" }

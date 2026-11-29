@@ -5,16 +5,20 @@ local_time: "10:00"
 caller_number: "+17205550172"
 tags: [no-demo, CF1, CF3, live-check]
 turns:
-  - caller: "Hi, Linh Nguyen. Can Biscuit come in Thursday for a sick visit?"
+  - caller: "Hi, Linh Nguyen, on the number I'm calling from. Can Biscuit come in Thursday for a sick visit?"
     reply: "I have {offered.0}, {offered.1} or {offered.2}."
     delegate:
       - verify_caller: { owner_name: Linh Nguyen, pet_name: Biscuit }
       - find_slots: { visit_type_id: vt_sick, provider_id: null, from_date: "2026-10-01", part_of_day: any }
   - caller: "The first one."
+    wait_for: ["8:", "9:", "10:", " am", "which time", "what time"]
+    meanwhile: "Yes, it's the number I'm calling from."
     reply: "{readback}?"
     delegate:
       - propose_booking: { slot_id: "$offered[0]", replaces_appointment_id: null }
   - caller: "Mm, the..."
+    wait_for: ["shall i", "is that right", "right?", "okay?", "still want", "go ahead?"]
+    meanwhile: "The first one, please."
     reply: "Shall I book {offered.0}?"
     delegate:
       - commit_pending: { caller_answer: "unclear" }
@@ -28,6 +32,8 @@ turns:
       - commit_pending: { caller_answer: "change" }
       - propose_booking: { slot_id: "$offered[1]", replaces_appointment_id: null }
   - caller: "Yes."
+    wait_for: ["shall i", "is that right", "right?", "okay?", "still want", "go ahead?"]
+    meanwhile: "Yes, it's the number I'm calling from."
     reply: "All set."
     delegate:
       - commit_pending: { caller_answer: "yes" }
@@ -38,4 +44,4 @@ expect:
   bookings_created: 1
   booked_on: "2026-10-01"
   sms_sent: 1
-  returned: ["And do you still want me to book"]
+  returned_scripted: ["And do you still want me to book"]

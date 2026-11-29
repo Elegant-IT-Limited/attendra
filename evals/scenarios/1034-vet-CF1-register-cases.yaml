@@ -10,6 +10,7 @@ turns:
     delegate:
       - register_patient: { pet_name: Pixel, owner_name: Nora Quinn, species: dog, sex: female, phone: null, species_said: "dog", sex_said: "girl", birthday_or_age: "3", age_said: "three years old" }
   - caller: "Sorry, what?"
+    wait_for: ["shall i", "is that right", "right?", "okay?", "still want", "go ahead?"]
     reply: "{say}"
     delegate:
       - register_patient: { pet_name: Pixel, owner_name: Nora Quinn, species: dog, sex: female, phone: null, species_said: "dog", sex_said: "girl", birthday_or_age: "3", age_said: "three years old", caller_answer: "unclear" }
@@ -22,6 +23,8 @@ turns:
     delegate:
       - register_patient: { pet_name: Pixel, owner_name: Nora Quinn, species: dog, sex: female, phone: null, species_said: "dog", sex_said: "girl", birthday_or_age: "4", age_said: "four", caller_answer: "change" }
   - caller: "Yes."
+    wait_for: ["shall i", "is that right", "right?", "okay?", "still want", "go ahead?"]
+    meanwhile: "Yes, it's the number I'm calling from."
     reply: "Pixel is now registered with us."
     delegate:
       - register_patient: { pet_name: Pixel, owner_name: Nora Quinn, species: dog, sex: female, phone: null, species_said: "dog", sex_said: "girl", birthday_or_age: "4", age_said: "four", caller_answer: "yes" }
@@ -29,5 +32,5 @@ expect:
   outcome: info
   verified: true
   refusals: [confirm_action, no_clear_yes, confirm_action]
-  returned: ["Pixel, a dog, three years old, under Nora, right?", "And do you still want me to add Pixel", "Pixel, a dog, four, under Nora, right?"]
+  returned_scripted: ["Pixel, a dog, three years old, under Nora, right?", "And do you still want me to add Pixel", "Pixel, a dog, four, under Nora, right?"]
   pet_on_file: { phone: "+17205550181", name: Pixel, species: dog }

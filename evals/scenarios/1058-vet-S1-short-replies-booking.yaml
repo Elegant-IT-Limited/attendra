@@ -6,16 +6,20 @@ caller_number: "+17205550172"
 tags: [no-demo, S1, live-check]
 facts: "You are Linh Nguyen; the pet is Biscuit, your dog. You want any morning on Thursday and say yes to the first time offered."
 turns:
-  - caller: "Hi, Linh Nguyen. Can Biscuit come in Thursday morning for a sick visit?"
+  - caller: "Hi, Linh Nguyen, on the number I'm calling from. Can Biscuit come in Thursday morning for a sick visit?"
     reply: "I have {offered.0} or {offered.1}."
     delegate:
       - verify_caller: { owner_name: Linh Nguyen, pet_name: Biscuit }
       - find_slots: { visit_type_id: vt_sick, provider_id: null, from_date: "2026-10-01", part_of_day: morning }
   - caller: "The first one."
+    wait_for: ["8:", "9:", "10:", " am", "which time", "what time"]
+    meanwhile: "Yes, it's the number I'm calling from."
     reply: "{readback}?"
     delegate:
       - propose_booking: { slot_id: "$offered[0]", replaces_appointment_id: null }
   - caller: "Yes."
+    wait_for: ["shall i", "is that right", "right?", "okay?", "still want", "go ahead?"]
+    meanwhile: "Yes, it's the number I'm calling from."
     reply: "All set, that’s booked."
     delegate:
       - commit_pending: { caller_answer: "yes" }
