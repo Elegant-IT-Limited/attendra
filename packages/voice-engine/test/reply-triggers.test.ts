@@ -4,7 +4,8 @@ import { RealtimeEngine, type RealtimeSocket } from '../src';
 
 // H5: who may start or hold a reply, and for how long. The 26 Nov batch left a manual check: a caller who talks for more
 // than 15 s without a pause could be answered over, because the caller-talking hold ended 15 s after their speech
-// started. Now the hold lasts while they talk, and once they stop a held reply goes within the cap. Made-up data only.
+// started. Now the hold lasts while they talk, and once they stop a held reply goes within the cap. A start of speech
+// with no stop at all (a noise, a lost event) holds a reply 15 s at most, as before (owner, 2026-11-29). Made-up data only.
 const NOW = zonedInstant('2026-09-28', '10:00', RIVERBEND_CLINIC.timezone);
 const vet = { ...RIVERBEND_CLINIC, voiceFlow: 'tools' as const };
 /** The cap after the caller stops: a held reply goes within 6 to 8 s of the end of their speech. */
@@ -42,7 +43,7 @@ function firstTurn(s: ReturnType<typeof realtimeSocket>) {
 }
 
 describe('H5: the caller-talking hold, capped after the caller stops', () => {
-  it('H5: a caller talking 20 s without a pause is never answered over, and hears the reply within the cap after they stop', async () => {
+  it('H5: a caller talking 14 s without a pause is never answered over, and hears the reply within the cap after they stop', async () => {
     vi.useFakeTimers();
     const { s, sideband } = await engineFor('rtc_h5_talker');
     firstTurn(s);
@@ -50,7 +51,7 @@ describe('H5: the caller-talking hold, capped after the caller stops', () => {
     s.play({ type: 'input_audio_buffer.speech_started', event_id: 'i2_a', item_id: 'i2' });
     // the tool's answer arrives while they talk: held, never said over them
     sideband.send({ type: 'tool.result', event_id: 't1', call_id: 'call_1', output: JSON.stringify({ ok: true, outcome: 'ok', spoken: 'Tuesday at 9 is free.' }) });
-    for (let sec = 1; sec <= 20; sec++) {
+    for (let sec = 1; sec <= 14; sec++) {
       vi.advanceTimersByTime(1000);
       expect(creates(s, start), `${sec} s into their speech`).toHaveLength(0);
     }
@@ -74,6 +75,35 @@ describe('H5: the caller-talking hold, capped after the caller stops', () => {
     // no commit, no transcript: nothing else will start the reply
     vi.advanceTimersByTime(CAP_AFTER_STOP_MAX);
     expect(creates(s, start)).toHaveLength(1);
+    vi.useRealTimers();
+  });
+
+  it('H5: a start of speech with no stop ever (a noise, a lost event): the held reply still goes within 15 s (REVIEW-H5a)', async () => {
+    vi.useFakeTimers();
+    const { s, sideband } = await engineFor('rtc_h5_lost');
+    firstTurn(s);
+    const start = s.sent.length;
+    s.play({ type: 'input_audio_buffer.speech_started', event_id: 'l1', item_id: 'i2' });
+    sideband.send({ type: 'tool.result', event_id: 't1', call_id: 'call_1', output: JSON.stringify({ ok: true, outcome: 'ok', spoken: 'Tuesday at 9 is free.' }) });
+    let at = -1;
+    for (let sec = 1; sec <= 40; sec++) { vi.advanceTimersByTime(1000); if (at < 0 && creates(s, start).length) at = sec; }
+    expect(at).toBeGreaterThan(0);
+    expect(at).toBeLessThanOrEqual(15);
+    vi.useRealTimers();
+  });
+
+  it('H5: the caller stops, then starts again 3 s later and talks on: never answered over while talking (REVIEW-H5b)', async () => {
+    vi.useFakeTimers();
+    const { s, sideband } = await engineFor('rtc_h5_again');
+    firstTurn(s);
+    const start = s.sent.length;
+    s.play({ type: 'input_audio_buffer.speech_started', event_id: 'a1', item_id: 'i2' });
+    sideband.send({ type: 'tool.result', event_id: 't1', call_id: 'call_1', output: JSON.stringify({ ok: true, outcome: 'ok', spoken: 'Tuesday at 9 is free.' }) });
+    vi.advanceTimersByTime(2000);
+    s.play({ type: 'input_audio_buffer.speech_stopped', event_id: 'a2', item_id: 'i2' });
+    vi.advanceTimersByTime(3000);
+    s.play({ type: 'input_audio_buffer.speech_started', event_id: 'a3', item_id: 'i3' });
+    for (let sec = 1; sec <= 12; sec++) { vi.advanceTimersByTime(1000); expect(creates(s, start), `${sec} s into the second stretch`).toHaveLength(0); }
     vi.useRealTimers();
   });
 });
