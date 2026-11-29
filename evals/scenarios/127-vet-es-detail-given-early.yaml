@@ -15,7 +15,7 @@ turns:
   - caller: Unos seis meses.
     reply: "Clover ya está registrada. Para una primera consulta tengo {offered.0}, o {offered.1}."
     delegate:
-      - register_patient: { pet_name: Clover, owner_name: Mia Lopez, species: gato, sex: female, birthday_or_age: unos seis meses, phone: null }
+      - register_patient: { pet_name: Clover, owner_name: Mia Lopez, species: gato, sex: female, birthday_or_age: unos seis meses, phone: null, species_said: "gata", sex_said: "gata" }
       - find_slots: { visit_type_id: vt_new, provider_id: null, from_date: null, part_of_day: any }
   - caller: La primera.
     reply: "Para confirmar: {readback}. ¿Es correcto?"

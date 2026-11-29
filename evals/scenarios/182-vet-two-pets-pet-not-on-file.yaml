@@ -16,7 +16,7 @@ turns:
   - caller: Yes, we just adopted her. She's a one year old female dog.
     reply: "Welcome, Nala. For a new patient exam I can offer {offered.0}, or {offered.1}."
     delegate:
-      - register_patient: { pet_name: Nala, owner_name: Linh, species: dog, sex: female, birthday_or_age: one year old, phone: null }
+      - register_patient: { pet_name: Nala, owner_name: Linh, species: dog, sex: female, birthday_or_age: one year old, phone: null, species_said: "dog", sex_said: "her" }
       - find_slots: { visit_type_id: vt_new, provider_id: null, from_date: null, part_of_day: any }
   - caller: The first one.
     reply: "Just to confirm: {readback}. Is that right?"

@@ -9,7 +9,7 @@ turns:
   - caller: Hola, soy Lin. Tengo un cachorro nuevo, Pip, macho, de unos cuatro meses. ¿Puede venir a su primera consulta?
     reply: "Gracias, Lin. Pip ya está registrado. Para una primera consulta tengo {offered.0}, o {offered.1}."
     delegate:
-      - register_patient: { pet_name: Pip, owner_name: Lin, species: perro, sex: male, birthday_or_age: unos cuatro meses, phone: null }
+      - register_patient: { pet_name: Pip, owner_name: Lin, species: perro, sex: male, birthday_or_age: unos cuatro meses, phone: null, species_said: "cachorro", sex_said: "macho" }
       - find_slots: { visit_type_id: vt_new, provider_id: null, from_date: null, part_of_day: any }
   - caller: La primera.
     reply: "Tengo {readback}. ¿Le reservo la cita?"

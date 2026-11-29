@@ -33,7 +33,7 @@ turns:
   - caller: Oh, and I just got a kitten, Pip. She's new, a female, about four months old. Can you add her too?
     reply: "Welcome, Pip. She's added. Would you like to book her first visit too?"
     delegate:
-      - register_patient: { pet_name: Pip, owner_name: Linh, species: cat, sex: female, birthday_or_age: about four months, phone: null }
+      - register_patient: { pet_name: Pip, owner_name: Linh, species: cat, sex: female, birthday_or_age: about four months, phone: null, species_said: "kitten", sex_said: "She's" }
   - caller: Not today, thanks. Bye.
     reply: "Goodbye, Linh."
 expect:

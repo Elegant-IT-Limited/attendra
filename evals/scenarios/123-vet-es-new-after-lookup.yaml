@@ -14,7 +14,7 @@ turns:
     reply: "Bienvenida, Mango. Para una primera consulta tengo {offered.0}, o {offered.1}."
     delegate:
       - verify_caller: { owner_name: Leo Grant, pet_name: Mango }
-      - register_patient: { pet_name: Mango, owner_name: Leo Grant, species: gato, sex: female, birthday_or_age: dos años, phone: null }
+      - register_patient: { pet_name: Mango, owner_name: Leo Grant, species: gato, sex: female, birthday_or_age: dos años, phone: null, species_said: "gata", sex_said: "gata" }
       - find_slots: { visit_type_id: vt_new, provider_id: null, from_date: null, part_of_day: any }
   - caller: La primera.
     reply: "Para confirmar: {readback}. ¿Es correcto?"

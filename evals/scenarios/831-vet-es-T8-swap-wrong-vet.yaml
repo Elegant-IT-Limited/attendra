@@ -7,7 +7,7 @@ turns:
   - caller: Hola, soy Linh Nguyen. Quiero registrar a mi coneja nueva Clover, tiene un año.
     reply: "{registered}"
     delegate:
-      - register_patient: { pet_name: Clover, owner_name: Linh Nguyen, species: conejo, sex: female, birthday_or_age: un año, phone: null }
+      - register_patient: { pet_name: Clover, owner_name: Linh Nguyen, species: conejo, sex: female, birthday_or_age: un año, phone: null, species_said: "coneja" }
   - caller: Y Biscuit, ¿puede ver al doctor Bell el viernes por una consulta por enfermedad?
     reply: "{offered.0}"
     delegate:
