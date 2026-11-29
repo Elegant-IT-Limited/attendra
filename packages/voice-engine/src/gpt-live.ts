@@ -8,6 +8,9 @@ import type { CallOptions, Sideband, SidebandCommand, SidebandEvent, VoiceEngine
 import { callerIdLine, conversationPrompt, noCallerIdLine, openingInstruction } from './prompt';
 import { toolsBackendInstructions, toolsLivePrompt } from './tools-prompt';
 
+/** The sideband commands whose `content` goes to the model as text: capped like a tool result (G1). */
+const CAPPED_APPENDS: ReadonlySet<string> = new Set(['session.commentary.append', 'session.instructions.append', 'session.thinking.append']);
+
 /**
  * The Responses model GPT-Live hands tasks to on the tools path, with our tools (OpenAI's Responses delegation): which
  * model, how hard it thinks, and its processing tier. Path B of the bake-off; path A is gpt-realtime calling them itself.
@@ -197,6 +200,10 @@ export class GptLiveEngine implements VoiceEngine {
       // GPT-Live replies when it decides: manual turns are gpt-realtime's
       if (event.type === 'turns.manual' || event.type === 'tool.inject' || event.type === 'reply.go' || event.type === 'context.note') return;
       if (event.type === 'context.caller') return ws.send({ type: 'session.instructions.append', event_id: event.event_id, delegation_id: null, content: capped(event.content, 'context.caller') } as never);
+      // the backend's words for the model (an answer, new instructions, a note while it works) are capped like a tool result
+      if (CAPPED_APPENDS.has(event.type) && typeof (event as { content?: unknown }).content === 'string') {
+        return ws.send({ ...event, content: capped((event as { content: string }).content, event.type) } as never);
+      }
       if (event.type !== 'tool.result') return ws.send(event);
       ws.send({ type: 'response.item.create', event_id: event.event_id, item: { type: 'function_call_output', call_id: event.call_id, output: capped(event.output, toolNames.get(event.call_id) ?? 'tool') } });
       toolNames.delete(event.call_id);
