@@ -5,6 +5,8 @@ import { createPhiCipher, schema, seedRiverbend, withClinic } from '@attendra/db
 import { openTestDatabase, TEST_DATA_KEY } from '@attendra/db/testing';
 import { createLogger } from '@attendra/observability';
 import { eq } from 'drizzle-orm';
+import { spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { Writable } from 'node:stream';
 import { describe, expect, it } from 'vitest';
 import { playSmoke, SMOKE_LINES_PER_STEP, smokeCostUsd, smokeReport, smokeScript, type SmokeDriver, type SmokeProbe } from '../src/smoke';
@@ -124,4 +126,23 @@ describe('G4: the deploy\'s smoke call', () => {
       await t.close();
     }
   });
+});
+
+// G4 (review): the script names no clinic of its own; the deploy says which clinic it calls, every time.
+describe('G4: the smoke call script takes its clinic from the deploy', () => {
+  const SCRIPT = new URL('../scripts/smoke-call.ts', import.meta.url).pathname;
+
+  it('G4: holds no clinic id and names no clinic', () => {
+    const src = readFileSync(SCRIPT, 'utf8');
+    expect(src).not.toMatch(/clinic_[0-9a-f]{12,}/);
+    expect(src).not.toMatch(/DEMO_CLINIC_ID/);
+  });
+
+  it('G4: without --clinic it stops with exit 2 and says --clinic is required, calling nothing', () => {
+    // made-up settings: no key, a database nobody listens on; the script must stop before it uses either
+    const env = { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '', OPENAI_API_KEY: 'sk-made-up-for-a-test', DATABASE_URL: 'postgres://nobody@127.0.0.1:9/none', ATTENDRA_DATA_KEY: TEST_DATA_KEY };
+    const r = spawnSync(process.execPath, ['--import', 'tsx', SCRIPT, '--lang=en'], { cwd: new URL('..', import.meta.url).pathname, env, encoding: 'utf8', timeout: 60_000 });
+    expect(r.stdout).toMatch(/SMOKE-FAILED could not start: --clinic <id> is required/);
+    expect(r.status).toBe(2);
+  }, 70_000);
 });
