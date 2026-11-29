@@ -13,8 +13,8 @@ turns:
   - assistant: "We're at 88 Riverbend Road. Would you like me to text that to the number you're calling from?"
     scripted_only: true
   - caller: "Hmm."
-    wait_for: ["shall i", "is that right", "right?", "okay?", "still want", "go ahead?"]
-    meanwhile: "The first one, please."
+    wait_for: ["text"]
+    meanwhile: "Okay."
     reply: "{say}"
     delegate:
       - send_text: { kind: directions, ref: null, to: null, caller_answer: "unclear" }

@@ -12,13 +12,13 @@ turns:
       - find_slots: { visit_type_id: vt_sick, provider_id: prov_bell, from_date: "2026-10-01", part_of_day: any }
   - caller: "La primera."
     wait_for: ["8:", "9:", "10:", "de la mañana", "qué hora", "cuál prefiere"]
-    meanwhile: "Sí, es el número desde el que llamo."
+    meanwhile: "Sí, el número desde el que llamo, y es para Biscuit."
     reply: "{readback}?"
     delegate:
       - propose_booking: { slot_id: "$found[0]", replaces_appointment_id: null }
   - caller: "Sí."
     wait_for: ["¿le reservo", "¿hago", "¿es correcto", "¿verdad", "¿de acuerdo", "¿lo cambio", "¿la cancelo", "todavía quiere", "¿lo hago"]
-    meanwhile: "Sí, es el número desde el que llamo."
+    meanwhile: "La primera, por favor."
     reply: "Listo."
     delegate:
       - commit_pending: { caller_answer: "yes" }
