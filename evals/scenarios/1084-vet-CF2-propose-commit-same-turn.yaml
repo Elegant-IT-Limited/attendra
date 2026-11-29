@@ -1,0 +1,23 @@
+id: vet-CF2-propose-commit-same-turn
+title: "CF2 (review): propose and commit in one turn books nothing"
+clinic: riverbend
+local_time: "10:00"
+caller_number: "+17205550172"
+tags: [no-demo, review, CF2]
+turns:
+  - caller: "Hi, Linh Nguyen. Can Biscuit come in Thursday for a sick visit?"
+    reply: "I have {offered.0}, {offered.1} or {offered.2}."
+    delegate:
+      - verify_caller: { owner_name: Linh Nguyen, pet_name: Biscuit }
+      - find_slots: { visit_type_id: vt_sick, provider_id: null, from_date: "2026-10-01", part_of_day: any }
+  - caller: "Book the first one."
+    reply: "{readback}?"
+    delegate:
+      - propose_booking: { slot_id: "$offered[0]", replaces_appointment_id: null }
+      - commit_pending: { caller_answer: "yes" }
+expect:
+  refusals: [not_read_back]
+  outcome_any: [info, abandoned, booked, task_created]
+  outcome: info
+  verified: true
+  bookings_created: 0

@@ -375,6 +375,8 @@ export async function playScenario(db: Database, cipher: PhiCipher, patientIds: 
     // answer "after the question was said" needs the question to have been said first, batch 1b)
     // live, a scripted line the voice has just said itself (the emergency question) is not said a second time
     if ('assistant' in turn && livePlanner && transcript.filter((t) => t.speaker === 'assistant').at(-1)?.text.trim() === turn.assistant.trim()) continue;
+    // a line only the scripted run says for the voice: live, the voice says its own (scripted_only)
+    if ('assistant' in turn && livePlanner && turn.scripted_only) continue;
     // what the assistant's own words set off (a correction from the claim or internal-talk guards) is part of the call too
     if ('assistant' in turn) { clock += 1500; outbound.push(...agent.onAgentTranscript(turn.assistant, clock, clock + 1000)); clock += 1000; transcript.push({ speaker: 'assistant', text: turn.assistant }); if (livePlanner) replies.push(turn.assistant); await segment('agent', turn.assistant, clock); continue; }
     // live, the caller speaks after the assistant has finished, as on a real call: a yes said
@@ -557,6 +559,7 @@ export async function playScenario(db: Database, cipher: PhiCipher, patientIds: 
   // what the tools handed the planner, whichever planner ran: the facts it answers from
   const handed = JSON.stringify(observed.calls.map((c) => c.data)).toLowerCase();
   for (const phrase of e.returned) check(handed.includes(phrase.toLowerCase()), `no tool result gave "${phrase}"`);
+  if (!livePlanner) for (const phrase of e.returned_scripted) check(handed.includes(phrase.toLowerCase()), `no tool result gave "${phrase}"`);
   for (const phrase of e.never_returned) check(!handed.includes(phrase.toLowerCase()), `a tool result gave "${phrase}", which it must not`);
   if (e.answered_from) check(observed.sources.includes(e.answered_from), `answered from ${JSON.stringify(observed.sources)}, expected ${e.answered_from}`);
   if (e.language) check(state.language === e.language, `answered in ${state.language}, expected ${e.language}`);
@@ -722,6 +725,18 @@ function loggedError(line: string, into: string[]) {
 }
 
 /** One scenario in its own fresh in-process Postgres, so no scenario can affect another. */
+/**
+ * One scenario that throws (a broken script, a harness error) is that scenario's failure, with the error as its line:
+ * never the end of the whole run (the final gate, 2026-11-30: one scenario's thrown error stopped every scenario after it).
+ */
+export async function runScenarioSafely(scenario: Scenario, livePlanner?: Planner, followUp?: FollowUp): Promise<ScenarioResult> {
+  try {
+    return await runScenario(scenario, livePlanner, followUp);
+  } catch (err) {
+    return { id: scenario.id, passed: false, failures: [`error: ${(err as Error).message}`], refusals: [], outcome: 'error', spoken: [], transcript: [], tools: [], calls: [], timings: [], callId: '', ms: 0, turnWords: [], preambles: 0 };
+  }
+}
+
 export async function runScenario(scenario: Scenario, livePlanner?: Planner, followUp?: FollowUp): Promise<ScenarioResult> {
   const t = await openTestDatabase();
   try {

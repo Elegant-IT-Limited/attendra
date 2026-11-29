@@ -17,7 +17,7 @@ turns:
   - caller: "Yes."
     reply: "Biscuit is booked for {booked}."
     delegate:
-      - commit_pending: {}
+      - commit_pending: { caller_answer: "yes" }
   - caller: Actually, can you move it to the last time that day instead?
     reply: "{readback}"
     delegate:
@@ -26,7 +26,7 @@ turns:
     staff: reassign_vet
     reply: "That visit was just changed at the clinic, so nothing was changed. Shall I check Biscuit's visits again?"
     delegate:
-      - commit_pending: {}
+      - commit_pending: { caller_answer: "yes" }
 expect:
   outcome: booked
   verified: true

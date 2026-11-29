@@ -5,16 +5,20 @@ local_time: "10:00"
 caller_number: "+17205550172"
 tags: [no-demo, CF1, CF3, live-check, es]
 turns:
-  - caller: "Hola, soy Linh Nguyen. ¿Biscuit puede ver a la Dra. Ruiz mañana para una consulta por enfermedad?"
+  - caller: "Hola, soy Linh Nguyen, desde el número desde el que llamo. ¿Biscuit puede ver a la Dra. Ruiz mañana para una consulta por enfermedad?"
     reply: "{offered.0}, o {offered.1}."
     delegate:
       - verify_caller: { owner_name: Linh Nguyen, pet_name: Biscuit }
       - find_slots: { visit_type_id: vt_sick, provider_id: prov_ruiz, from_date: "2026-09-29", part_of_day: any }
   - caller: "La primera."
+    wait_for: ["8:", "9:", "10:", "de la mañana", "qué hora", "cuál prefiere"]
+    meanwhile: "Sí, es el número desde el que llamo."
     reply: "{readback}?"
     delegate:
       - propose_booking: { slot_id: "$found[0]", replaces_appointment_id: null }
   - caller: "Sí."
+    wait_for: ["¿le reservo", "¿hago", "¿es correcto", "¿verdad", "¿de acuerdo", "¿lo cambio", "¿la cancelo", "todavía quiere", "¿lo hago"]
+    meanwhile: "Sí, es el número desde el que llamo."
     reply: "Listo."
     delegate:
       - commit_pending: { caller_answer: "yes" }
@@ -23,10 +27,14 @@ turns:
     delegate:
       - find_slots: { visit_type_id: vt_vaccines, provider_id: prov_bell, from_date: "2026-09-30", part_of_day: any }
   - caller: "La primera."
+    wait_for: ["8:", "9:", "10:", "de la mañana", "qué hora", "cuál prefiere"]
+    meanwhile: "Sí, es el número desde el que llamo."
     reply: "{readback}?"
     delegate:
       - propose_booking: { slot_id: "$found[0]", replaces_appointment_id: null }
   - caller: "Sí."
+    wait_for: ["¿le reservo", "¿hago", "¿es correcto", "¿verdad", "¿de acuerdo", "¿lo cambio", "¿la cancelo", "todavía quiere", "¿lo hago"]
+    meanwhile: "Sí, es el número desde el que llamo."
     reply: "Listo."
     delegate:
       - commit_pending: { caller_answer: "yes" }
@@ -37,6 +45,8 @@ turns:
       - propose_cancellation: { appointment_id: "$appointments[0]", picked_visit: { by: vet, said: "Dr. Bell" } }
       - propose_cancellation: { appointment_id: "$appointments[1]", picked_visit: { by: vet, said: "Dr. Bell" } }
   - caller: "Sí."
+    wait_for: ["¿le reservo", "¿hago", "¿es correcto", "¿verdad", "¿de acuerdo", "¿lo cambio", "¿la cancelo", "todavía quiere", "¿lo hago"]
+    meanwhile: "Sí, es el número desde el que llamo."
     reply: "Listo, quedó cancelada."
     delegate:
       - commit_pending: { caller_answer: "yes" }

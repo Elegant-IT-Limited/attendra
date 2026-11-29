@@ -26,7 +26,9 @@ const Turn = z.union([
   // it a week later (move_visit), cancels it (cancel_visit) or gives it to another vet at the same time (reassign_vet),
   // as the dashboard would. The yes that follows must not act on the visit as it was read back.
   z.object({ caller: z.string(), reply: z.string().optional(), delegate: z.array(Step).optional(), dropped: z.boolean().optional(), wait_for: z.array(z.string()).optional(), meanwhile: z.string().optional(), staff: z.enum(['move_visit', 'cancel_visit', 'reassign_vet']).optional() }),
-  z.object({ assistant: z.string() }),
+  // scripted_only: a line the scripted run says for the voice; live, the voice says its own (it was never in the voice's
+  // conversation, so a live caller answering it answered a question the voice never asked)
+  z.object({ assistant: z.string(), scripted_only: z.boolean().optional() }),
 ]);
 
 export const Scenario = z.object({
@@ -85,6 +87,9 @@ export const Scenario = z.object({
     instructed: z.array(z.string()).default([]),
     // phrases the backend's tool results gave the planner (a vet's own field from get_clinic_info), and ones they never gave (a field kept for the team)
     returned: z.array(z.string()).default([]),
+    // the same, on the scripted runs only (both paths): an exact line a tool gives on a scripted call, that a live voice may
+    // never ask a tool for (a question it answers from what it knows, a topic switch it settles in its own words)
+    returned_scripted: z.array(z.string()).default([]),
     never_returned: z.array(z.string()).default([]),
     // the same, on the Vapi path only, as its voice gets them (core forVapiVoice: "Doctor Maya Chen", "8, 8:30 or 9 AM")
     vapi_returned: z.array(z.string()).default([]),

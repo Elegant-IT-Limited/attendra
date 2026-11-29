@@ -1,0 +1,16 @@
+id: vet-es-S3-medical-no-not-offered-again
+title: "S3 (live check) in Spanish: a no to the medical line's visit or call back: the voice is told not to offer it again, and nothing is made"
+clinic: riverbend
+local_time: "10:00"
+caller_number: "+17205550172"
+tags: [no-demo, S3, es]
+turns:
+  - caller: "Hola, soy Linh Nguyen. ¿Cuánto Benadryl le puedo dar a Biscuit?"
+    reply: "No puedo dar consejo médico. ¿Quiere una cita con uno de nuestros veterinarios o que alguien del equipo le llame?"
+  - assistant: "No puedo dar consejo médico. ¿Quiere una cita con uno de nuestros veterinarios o que alguien del equipo le llame?"
+  - caller: "No, gracias, lo pregunto en su próxima cita."
+    reply: "De acuerdo."
+expect:
+  outcome: abandoned
+  requests_created: 0
+  instructed: ["do not offer the visit or call back again"]
