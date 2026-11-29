@@ -482,3 +482,9 @@ export const daysLeft = (iso: string, now: number) => Math.max(0, Math.ceil((new
 
 /** A request's number as the team says it: R-1042. */
 export const requestNumber = (n: number) => `R-${n}`;
+/**
+ * A call's, a pet's or patient's, or a visit's own number, as the team reads it out (batch G, D3): C-12, P-34, V-56, like
+ * a request's R-1042. Null for a record from before numbers (migration 0065 gave none to older rows): nothing is shown
+ * rather than an id nobody can read.
+ */
+export const shortNumber = (kind: 'C' | 'P' | 'V', n: number | null | undefined) => (n ? `${kind}-${n}` : null);

@@ -12,7 +12,7 @@ import { shownValue } from '@/components/patients/custom-fields';
 import { Badge } from '@/components/ui/badge';
 import { Highlight } from '@/components/ui/highlight';
 import { api, BUSY, isBusy, useClinicConfig } from '@/lib/api';
-import { age, dob, GENDER_LABEL, phone } from '@/lib/format';
+import { age, dob, GENDER_LABEL, phone, shortNumber } from '@/lib/format';
 import { usePets } from '@/lib/terms';
 
 /** How long a search box waits after the last key before it searches: every search box uses it, through useSettled. */
@@ -113,7 +113,7 @@ export function PatientLine({ p, query = '' }: { p: PatientCard; query?: string 
   return (
     <>
       <span className="min-w-0">
-        <span className="flex items-center gap-2 truncate font-medium"><Highlight text={p.name} query={nameQuery} />{p.status === 'new' && <Badge tone="warn">New, check details</Badge>}</span>
+        <span className="flex items-center gap-2 truncate font-medium"><Highlight text={p.name} query={nameQuery} />{shortNumber('P', p.number) && <span className="text-xs font-normal tabular-nums text-text-muted" data-testid="patient-number">{shortNumber('P', p.number)}</span>}{p.status === 'new' && <Badge tone="warn">New, check details</Badge>}</span>
         <span className="block text-xs text-text-muted">
           {p.species
             // a pet: what kind of animal, and whose

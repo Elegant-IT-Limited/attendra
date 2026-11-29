@@ -39,6 +39,8 @@ export interface PatientCard {
   /** They agreed to reminder texts: on a call, at the desk, or in an import. */
   textsOk: boolean;
   textsOkSource: 'call' | 'staff' | 'import' | null;
+  /** Its number in the clinic (P-34, migration 0065); null for a record from before. */
+  number: number | null;
 }
 export interface PatientFields {
   firstName: string; lastName: string; dob: string; phone: string; guardianName?: string | null; gender?: Gender | null; species?: string | null;
@@ -474,6 +476,7 @@ export class PatientRecords {
       custom: r.customEnc ? JSON.parse(this.cipher.decrypt(r.customEnc, ctx('custom'))) as Record<string, string> : {},
       textsOk: !!r.smsConsentAt,
       textsOkSource: r.smsConsentAt ? r.smsConsentSource : null,
+      number: r.number ?? null,
     };
   }
 }

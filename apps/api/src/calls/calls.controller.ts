@@ -73,7 +73,7 @@ export class CallsController {
     return {
       calls: calls.map((c) => ({
         id: c.id, channel: c.channel, outcome: c.outcome, emergency: c.emergency, emergencyResult: c.emergencyResult, closeReason: c.closeReason, voiceSeconds: c.voiceSeconds, tools: c.tools, verified: c.verified,
-        firstCall: c.firstCall, intent: c.intent, sentiment: c.sentiment, needsReview: c.needsReview,
+        firstCall: c.firstCall, intent: c.intent, sentiment: c.sentiment, needsReview: c.needsReview, number: c.number,
         patientName: c.patientName, callerNumber: c.callerNumber, calledAsLast4: c.calledAsLast4, startedAt: c.startedAt.toISOString(), endedAt: c.endedAt?.toISOString() ?? null,
       })),
       next: calls.length === limit && last ? callCursor.encode(last) : null,

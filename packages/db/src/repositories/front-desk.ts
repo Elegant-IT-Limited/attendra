@@ -243,7 +243,7 @@ export class FrontDeskRepository {
         return [];
       }
       const rows = await tx.select({
-        id: calls.id, startedAt: calls.startedAt, cursor: sql<string>`${calls.startedAt}::text`, endedAt: calls.endedAt, outcome: calls.outcome,
+        id: calls.id, number: calls.number, startedAt: calls.startedAt, cursor: sql<string>`${calls.startedAt}::text`, endedAt: calls.endedAt, outcome: calls.outcome,
         emergency: calls.emergencyFlag, emergencyResult: calls.emergencyResult, closeReason: calls.closeReason, voiceSeconds: calls.voiceSeconds, channel: calls.channel, patientId: calls.patientId,
         firstNameEnc: patients.firstNameEnc, lastNameEnc: patients.lastNameEnc, fromEnc: calls.fromEnc, calledAsLast4: calls.calledAsLast4,
         // each step once, in the order the call took them; a confirmation says how it ended.
@@ -398,7 +398,7 @@ export class FrontDeskRepository {
         : [];
       const ctx = phiContext(clinicId, 'call_segments.text');
       return {
-        id: call.id, startedAt: call.startedAt, endedAt: call.endedAt, outcome: call.outcome, emergency: call.emergencyFlag, emergencyResult: call.emergencyResult,
+        id: call.id, number: call.number, startedAt: call.startedAt, endedAt: call.endedAt, outcome: call.outcome, emergency: call.emergencyFlag, emergencyResult: call.emergencyResult,
         closeReason: call.closeReason, voiceSeconds: call.voiceSeconds === null ? null : Number(call.voiceSeconds), channel: call.channel,
         maxGapMs: call.maxGapMs, repeatedQuestions: call.repeatedQuestions,
         callerNumber: call.fromEnc ? this.cipher.decrypt(call.fromEnc, phiContext(clinicId, 'calls.from')) : null,

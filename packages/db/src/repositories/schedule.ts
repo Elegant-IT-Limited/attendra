@@ -30,6 +30,8 @@ export interface ScheduleEntry {
   confirmedAt: Date | null;
   confirmedVia: 'text' | 'staff' | null;
   reminderSentAt: Date | null;
+  /** Its number in the clinic (V-56, migration 0065); null for a visit booked before. */
+  number: number | null;
 }
 
 const actorOf = (userId: string) => `user:${userId}`;
@@ -179,7 +181,7 @@ export class ScheduleRepository {
       providerId: a.providerId, visitTypeId: a.visitTypeId, startsAt: a.startsAt, endsAt: a.endsAt, status: a.status,
       statusChangedAt: a.statusChangedAt, statusChangedBy: a.statusChangedBy ? names.get(a.statusChangedBy) ?? null : null,
       cancelReason: a.cancelReason, createdAt: a.createdAt,
-      overrideReason: a.overrideReason, confirmedAt: a.confirmedAt, confirmedVia: a.confirmedVia, reminderSentAt: a.reminderSentAt,
+      overrideReason: a.overrideReason, confirmedAt: a.confirmedAt, confirmedVia: a.confirmedVia, reminderSentAt: a.reminderSentAt, number: a.number,
       bookedBy: by(a.createdByCallId, a.createdByUserId)!,
       cancelledBy: a.status === 'cancelled' ? by(a.cancelledByCallId, a.cancelledByUserId) : null,
     }));

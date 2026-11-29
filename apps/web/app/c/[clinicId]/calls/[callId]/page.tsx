@@ -15,7 +15,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Alert, Empty, Skeleton } from '@/components/ui/feedback';
 import { api, ApiFailure, useClinic, useClinicConfig } from '@/lib/api';
 import { testCallBadge } from '@/lib/call-as';
-import { requestKind, requestNumber, clinicTime, clock, closeReasonLabel, duration, EMERGENCY_RESULTS, phone, REFUSALS, shortWhen, telHref, TOOLS, waitWords } from '@/lib/format';
+import { requestKind, requestNumber, clinicTime, clock, closeReasonLabel, duration, EMERGENCY_RESULTS, phone, REFUSALS, shortNumber, shortWhen, telHref, TOOLS, waitWords } from '@/lib/format';
 import { useTerms } from '@/lib/terms';
 import { cn } from '@/lib/utils';
 import { SAFETY_POLL_MS } from '@/lib/changes';
@@ -80,7 +80,10 @@ export default function CallPage() {
     <>
       {back}
       <div className="mb-6 space-y-2">
-        <h1 className="text-xl font-semibold tracking-tight">{clinicTime(c.startedAt, tz, 'long')}</h1>
+        <h1 className="flex flex-wrap items-baseline gap-x-3 text-xl font-semibold tracking-tight">
+          {clinicTime(c.startedAt, tz, 'long')}
+          {shortNumber('C', c.number) && <span className="text-base font-normal tabular-nums text-text-muted" data-testid="call-number">Call {shortNumber('C', c.number)}</span>}
+        </h1>
         <div className="flex flex-wrap items-center gap-2 text-sm text-text-muted">
           <Outcome outcome={c.outcome} emergency={c.emergency} emergencyResult={c.emergencyResult} />
           {allCancelled && <Badge tone="warn">Booking since cancelled</Badge>}

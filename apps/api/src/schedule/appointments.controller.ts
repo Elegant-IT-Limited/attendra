@@ -45,7 +45,7 @@ const toAppointment = (a: ScheduleEntry): Appointment => ({
   startsAt: a.startsAt.toISOString(), endsAt: a.endsAt.toISOString(), status: a.status,
   statusChangedAt: a.statusChangedAt?.toISOString() ?? null, statusChangedBy: a.statusChangedBy,
   cancelReason: a.cancelReason as Appointment['cancelReason'], bookedBy: by(a.bookedBy)!, cancelledBy: by(a.cancelledBy), createdAt: a.createdAt.toISOString(),
-  overrideReason: a.overrideReason, confirmedAt: a.confirmedAt?.toISOString() ?? null, confirmedVia: a.confirmedVia, reminderSentAt: a.reminderSentAt?.toISOString() ?? null,
+  overrideReason: a.overrideReason, confirmedAt: a.confirmedAt?.toISOString() ?? null, confirmedVia: a.confirmedVia, reminderSentAt: a.reminderSentAt?.toISOString() ?? null, number: a.number,
 });
 
 @ApiTags('schedule')
