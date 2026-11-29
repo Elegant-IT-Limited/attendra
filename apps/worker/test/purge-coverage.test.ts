@@ -92,8 +92,7 @@ async function seed(clinicId: string, orgId: string, owner: string, phone: strin
   const [task] = await q<{ id: string }>(`insert into tasks (clinic_id, number, type, call_id, patient_id, details_enc, idempotency_key, assignee_user_id, done_by_user_id, assigned_by_user_id, created_by_user_id)
     values ($1, 1, 'callback', $2, $3, 'x', 'k', $4, $4, $4, $4) returning id`, [clinicId, call!.id, patient!.id, owner]);
   // the clinic's request counter goes with it
-  // a call, pet or visit seeded above already made the clinic's counter row (migration 0065's numbers): kept, with a request number set
-  await q(`insert into clinic_counters (clinic_id, next_request) values ($1, 2) on conflict (clinic_id) do update set next_request = 2`, [clinicId]);
+  await q(`insert into clinic_counters (clinic_id, next_request) values ($1, 2)`, [clinicId]);
   await q(`insert into task_notes (clinic_id, task_id, author_user_id, body_enc) values ($1, $2, $3, 'x')`, [clinicId, task!.id, owner]);
   await q(`insert into sms_messages (clinic_id, template, to_hash, idempotency_key, call_id, patient_id, task_id, appointment_id) values ($1, 'address', 'h', 'k', $2, $3, $4, $5)`, [clinicId, call!.id, patient!.id, task!.id, appt!.id]);
   await q(`insert into sms_opt_outs (clinic_id, to_hash, status, source) values ($1, 'h', 'opted_out', 'keyword')`, [clinicId]);
