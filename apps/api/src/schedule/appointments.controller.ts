@@ -8,8 +8,12 @@ import { ApiBody, ApiConflictResponse, ApiCookieAuth, ApiCreatedResponse, ApiNot
 import { z } from 'zod';
 import {
   type Appointment, AppointmentChange, AppointmentDetail, BookAppointment, type BookedBy, CancelAppointment, CancelledList, CancelledQuery, RescheduleAppointment, Schedule,
-  ScheduleConflicts, ScheduleQuery, SetVisitStatus, SlotList, SlotQuery,
+  ScheduleConflicts, ScheduleQuery, ScheduleSearch, ScheduleSearchResult, SetVisitStatus, SlotList, SlotQuery,
 } from '../contracts';
+
+/** How far the Schedule's search looks, in the clinic's days: back for a visit just had, ahead for one coming. */
+const SEARCH_DAYS_BACK = 30;
+const SEARCH_DAYS_AHEAD = 120;
 import { schemaOf } from '../http/openapi';
 import { CurrentStaff, Requires, type Staff } from '../http/staff.guard';
 import { CLOCK, DB, EVENTS, FRONT_DESK, JOBS, SCHEDULE, STAFF_SCHEDULER } from '../http/tokens';
@@ -75,6 +79,28 @@ export class AppointmentsController {
       ? await this.schedule.range(clinicId, { from, to, providerId: q.providerId, status: q.status, label: `${q.from}+${q.days}` }, staff.userId)
       : await this.schedule.rangeWithoutNames(clinicId, { from, to, providerId: q.providerId, status: q.status });
     return { from: q.from, days: q.days, appointments: rows.map(toAppointment) };
+  }
+
+  /** The Schedule's search box (D4). A POST, not a GET: a patient's name typed in it must never sit in a URL. */
+  @Post('search')
+  @HttpCode(200)
+  @Requires('schedule:read')
+  @ApiOperation({ summary: 'Visits found by the patient\'s or pet\'s name, or by a visit number (V-56), from 30 days back to 120 days ahead, nearest to today first, at most 20. Audited as one search.' })
+  @ApiBody({ schema: schemaOf(ScheduleSearch) })
+  @ApiOkResponse({ schema: schemaOf(ScheduleSearchResult) })
+  async search(@Param('clinicId') clinicId: string, @Body(new ZodPipe(ScheduleSearch)) q: z.infer<typeof ScheduleSearch>, @CurrentStaff() staff: Staff): Promise<ScheduleSearchResult> {
+    const clinic = await this.clinic(clinicId);
+    const today = localDateOf(this.now(), clinic.timezone);
+    const from = addDays(today, -SEARCH_DAYS_BACK);
+    const to = addDays(today, SEARCH_DAYS_AHEAD);
+    const visit = /^v-?(\d{1,9})$/i.exec(q.q.replace(/\s+/g, ''));
+    const words = visit ? [] : normalizeName(q.q).split(' ').filter(Boolean);
+    const { entries, truncated } = await this.schedule.search(clinicId, {
+      from: zonedInstant(from, '00:00', clinic.timezone), to: zonedInstant(addDays(to, 1), '00:00', clinic.timezone), around: this.now(),
+      number: visit ? Number(visit[1]) : undefined,
+      match: words.length ? (name) => { const [first = '', ...rest] = name.split(' '); return nameMatches(words, { firstName: first, lastName: rest.join(' ') }); } : undefined,
+    }, staff.userId);
+    return { appointments: entries.map(toAppointment), truncated, from, to };
   }
 
   /** A POST, not a GET: the name typed to narrow it is a patient's, and URLs end up in logs. */

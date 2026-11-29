@@ -637,6 +637,15 @@ export const CancelledList = z.object({
   /** More matched than the 200 shown. */
   truncated: z.boolean(),
 });
+/** The Schedule's search box (batch G, D4): a patient's or pet's name, or a visit's number (V-56). A POST body, never a URL. */
+export const ScheduleSearch = z.object({ q: z.string().trim().min(1, 'type a name or a visit number').max(SEARCH_MAX) });
+export const ScheduleSearchResult = z.object({
+  appointments: z.array(Appointment),
+  /** More matched than the 20 shown, or the search stopped at the visits it reads. */
+  truncated: z.boolean(),
+  /** The days it looked through, the clinic's dates. */
+  from: z.string(), to: z.string(),
+});
 /**
  * Where the visit's reminder text is (core reminderState): going out (when), held or not sent and why, reminders off,
  * or the text refused. Null when the reminder went (reminderSentAt says when) or there is nothing to say.
@@ -1089,6 +1098,17 @@ export const AuditPage = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(50),
 });
 export const AuditList = z.object({ entries: z.array(AuditEntry), next: z.number().nullable() });
+/**
+ * The Audit log's search (batch G, D4), a POST body: what was typed, and what it means in the log's own codes, which the
+ * page works out from its words (the actions whose label says it, the people whose name it is, the kinds of record).
+ * A row matches any of them, or has the typed text in its action, kind of record or request number.
+ */
+export const AuditSearch = AuditPage.extend({
+  q: z.string().trim().min(1, 'type something to search for').max(SEARCH_MAX),
+  actions: z.array(z.string().max(80)).max(500).default([]),
+  actors: z.array(z.string().max(120)).max(200).default([]),
+  entities: z.array(z.string().max(40)).max(40).default([]),
+});
 
 export const ApiError = z.object({ error: z.string(), message: z.string().optional(), issues: z.array(z.object({ path: z.string(), message: z.string() })).optional() });
 
@@ -1144,6 +1164,7 @@ export type CancelReason = z.infer<typeof CancelReason>;
 export type BookedBy = z.infer<typeof BookedBy>;
 export type PatientCard = z.infer<typeof PatientCard>;
 export type CancelledList = z.infer<typeof CancelledList>;
+export type ScheduleSearchResult = z.infer<typeof ScheduleSearchResult>;
 export type PatientList = z.infer<typeof PatientList>;
 export type PatientInput = z.infer<typeof PatientInput>;
 export type PatientSaved = z.infer<typeof PatientSaved>;

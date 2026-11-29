@@ -15,6 +15,7 @@ import { PatientPicker } from '@/components/patients/patient-picker';
 import { ConflictsAlert } from '@/components/schedule/conflicts-alert';
 import { VetsPicker } from '@/components/schedule/vets-picker';
 import { PageHeader } from '@/components/shell';
+import { ScheduleSearch } from '@/components/schedule/schedule-search';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Alert, Empty, Skeleton } from '@/components/ui/feedback';
@@ -222,6 +223,8 @@ function ScheduleScreen() {
               <option value="cancelled">Cancelled (history)</option>
             </Select>
           </div>
+          {/* find a visit by name or number, wherever the grid is (D4); a role without names has nothing to search by */}
+          {named && <ScheduleSearch clinicId={clinicId} clinic={clinic} onOpen={(id, d) => set({ date: d, appointment: id, show: show === 'cancelled' ? 'all' : show })} />}
           {/* the vets picker (big clinics, Day and Week) comes last, so it never moves the filters before it */}
           {manyProviders && (view === 'day' || view === 'week') && (
             <VetsPicker clinic={clinic} providers={listed} date={date} chosen={chosen} onChange={choose} word={pets ? 'veterinarians' : 'providers'} onGrid={providers.length} />
