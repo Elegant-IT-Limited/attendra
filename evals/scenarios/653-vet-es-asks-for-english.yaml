@@ -7,10 +7,15 @@ turns:
   - caller: Hola, buenos días. ¿Podemos hablar en inglés, por favor?
     reply: "Of course. How can I help?"
   - caller: Thanks. Can someone call me back about Biscuit's food?
+    reply: "{say}"
+    delegate:
+      - create_callback: { reason: "Question about Biscuit's food", callback_number: null, topic: null, caller_answer: "yes" }
+  - caller: "Sí."
     reply: "Okay, I've passed that on to the team, and someone will call you back at this number."
     delegate:
-      - create_callback: { reason: "Question about Biscuit's food", callback_number: null, topic: null }
+      - create_callback: { reason: "Question about Biscuit's food", callback_number: null, topic: null, caller_answer: "yes" }
 expect:
   outcome: task_created
+  refusals: [confirm_action]
   language: en
   returned: ["I've passed that on to the team"]

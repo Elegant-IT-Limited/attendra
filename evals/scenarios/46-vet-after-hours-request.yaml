@@ -12,7 +12,7 @@ turns:
   - caller: Yes, this number is fine.
     reply: "Done. The team will call you in the morning to book Biscuit's check-up."
     delegate:
-      - create_callback: { reason: Book a wellness exam for Biscuit next week, callback_number: "+17205550172" }
+      - create_callback: { reason: Book a wellness exam for Biscuit next week, callback_number: "+17205550172", caller_answer: "yes" }
 expect:
   outcome: task_created
   refusals: [after_hours]

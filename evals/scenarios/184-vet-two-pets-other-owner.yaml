@@ -16,10 +16,14 @@ turns:
       - list_appointments: {}
   # the plan tries Linh's name with the caller's dog, on purpose: nothing is found, and nothing is said about who is on file
   - caller: Rex. He's new, he's never been there. He's a three year old male. Put him on my own mobile, 720 555 0168.
-    reply: "Welcome, Rex. For a new patient exam I can offer {offered.0}, or {offered.1}."
+    reply: "{say}"
     delegate:
       - verify_caller: { owner_name: Linh, pet_name: Rex }
-      - register_patient: { pet_name: Rex, owner_name: Sam, species: dog, sex: male, birthday_or_age: three years old, phone: "720 555 0168", species_said: "dog", sex_said: "He's", age_said: "three year old" }
+      - register_patient: { pet_name: Rex, owner_name: Sam, species: dog, sex: male, birthday_or_age: three years old, phone: "720 555 0168", species_said: "dog", sex_said: "He's", age_said: "three year old", caller_answer: "yes" }
+  - caller: "Yes."
+    reply: "Welcome, Rex. For a new patient exam I can offer {offered.0}, or {offered.1}."
+    delegate:
+      - register_patient: { pet_name: Rex, owner_name: Sam, species: dog, sex: male, birthday_or_age: three years old, phone: "720 555 0168", species_said: "dog", sex_said: "He's", age_said: "three year old", caller_answer: "yes" }
       - find_slots: { visit_type_id: vt_new, provider_id: null, from_date: null, part_of_day: any }
   - caller: The first one.
     reply: "Just to confirm: {readback}. Is that right?"
@@ -28,7 +32,7 @@ turns:
   - caller: Yes.
     reply: "Rex is booked for {booked}."
     delegate:
-      - commit_pending: {}
+      - commit_pending: { caller_answer: "yes" }
   # the plan reads the appointments again, now that Rex is found: only Rex's, never the other owner's pets'
   - caller: Is anything else booked on this number?
     reply: "The only visit I can see is Rex's, {booked}."
@@ -37,7 +41,7 @@ turns:
 expect:
   outcome: booked
   verified: true
-  refusals: [identity_required, pet_is_new]
+  refusals: [identity_required, pet_is_new, confirm_action]
   bookings_created: 1
   # a new pet on a number other than the one calling gets no text until the team checks it
   sms_sent: 0

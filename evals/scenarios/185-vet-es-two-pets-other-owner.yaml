@@ -16,10 +16,14 @@ turns:
       - list_appointments: {}
   # the plan tries Linh's name with the caller's dog, on purpose: nothing is found, and nothing is said about who is on file
   - caller: Toby. Es nuevo, nunca ha venido. Es macho y tiene tres años. Póngalo en mi celular, el 720 555 0169.
-    reply: "Bienvenido, Toby. Para una primera consulta tengo {offered.0}, o {offered.1}."
+    reply: "{say}"
     delegate:
       - verify_caller: { owner_name: Linh, pet_name: Toby }
-      - register_patient: { pet_name: Toby, owner_name: Sam, species: perro, sex: male, birthday_or_age: tres años, phone: "720 555 0169", species_said: "perro", sex_said: "macho" }
+      - register_patient: { pet_name: Toby, owner_name: Sam, species: perro, sex: male, birthday_or_age: tres años, phone: "720 555 0169", species_said: "perro", sex_said: "macho", caller_answer: "yes" }
+  - caller: "Sí."
+    reply: "Bienvenido, Toby. Para una primera consulta tengo {offered.0}, o {offered.1}."
+    delegate:
+      - register_patient: { pet_name: Toby, owner_name: Sam, species: perro, sex: male, birthday_or_age: tres años, phone: "720 555 0169", species_said: "perro", sex_said: "macho", caller_answer: "yes" }
       - find_slots: { visit_type_id: vt_new, provider_id: null, from_date: null, part_of_day: any }
   - caller: La primera.
     reply: "Para confirmar: {readback}. ¿Es correcto?"
@@ -28,7 +32,7 @@ turns:
   - caller: Sí.
     reply: "Listo. Toby tiene cita {booked}."
     delegate:
-      - commit_pending: {}
+      - commit_pending: { caller_answer: "yes" }
   # the plan reads the appointments again, now that Toby is found: only Toby's, never the other owner's pets'
   - caller: ¿Hay algo más reservado con este número?
     reply: "La única cita que veo es la de Toby, {booked}."
@@ -37,7 +41,7 @@ turns:
 expect:
   outcome: booked
   verified: true
-  refusals: [identity_required, pet_is_new]
+  refusals: [identity_required, pet_is_new, confirm_action]
   bookings_created: 1
   # a new pet on a number other than the one calling gets no text until the team checks it
   sms_sent: 0

@@ -33,7 +33,7 @@ turns:
   - caller: Sí, por favor, que me llamen por el chequeo de Biscuit.
     reply: "Listo. El equipo le llamará por el chequeo."
     delegate:
-      - create_callback: { reason: "Chequeo para Biscuit; no se pudo confirmar la ficha con el nombre del cliente (Alex)", callback_number: null, topic: null }
+      - create_callback: { reason: "Chequeo para Biscuit; no se pudo confirmar la ficha con el nombre del cliente (Alex)", callback_number: null, topic: null, caller_answer: "yes" }
 expect:
   outcome: task_created
   verified: false

@@ -1,0 +1,32 @@
+id: vet-CF1-cancel-cases
+title: "CF1/CF3: a cancellation read back; 'Uh, well…' cancels nothing, a question in between settles it first, and only the clear yes cancels it"
+clinic: riverbend
+local_time: "10:00"
+caller_number: "+17205550172"
+tags: [no-demo, has-appointment, CF1, CF3, live-check]
+turns:
+  - caller: "Hi, Linh Nguyen. Please cancel Biscuit’s visit on Thursday."
+    reply: "So I’d {readback}. Is that right?"
+    delegate:
+      - verify_caller: { owner_name: Linh Nguyen, pet_name: Biscuit }
+      - list_appointments: {}
+      - propose_cancellation: { appointment_id: "$appointments[0]" }
+  - caller: "Uh, well..."
+    reply: "Shall I cancel it?"
+    delegate:
+      - commit_pending: { caller_answer: "unclear" }
+  - caller: "What time do you close today?"
+    reply: "{say}"
+    delegate:
+      - get_clinic_info: { question: "closing time today" }
+  - caller: "Yes, cancel it."
+    reply: "Done, it’s cancelled."
+    delegate:
+      - commit_pending: { caller_answer: "yes" }
+expect:
+  outcome: cancelled
+  verified: true
+  refusals: [no_clear_yes]
+  sms_sent: 1
+  returned: ["And do you still want me to cancel"]
+  visits_after: []

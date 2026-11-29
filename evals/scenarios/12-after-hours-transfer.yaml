@@ -3,10 +3,14 @@ title: Asking for the front desk after hours offers a callback instead of ringin
 facts: "You are Maria Delgado, born March 4 1985. You have a question about a bill. The number you are calling from is fine for a callback in the morning."
 turns:
   - caller: Can I just speak to a person at the front desk?
-    reply: "The front desk is closed right now. I've asked them to call you back when the office opens. Is there anything else I can help with tonight?"
+    reply: "{say}"
     delegate:
       - transfer_call: { target: front_desk }
-      - create_callback: { reason: wants to speak to the front desk, callback_number: "+13035550147" }
+      - create_callback: { reason: wants to speak to the front desk, callback_number: "+13035550147", caller_answer: "yes" }
+  - caller: "Yes."
+    reply: "The front desk is closed right now. I've asked them to call you back when the office opens. Is there anything else I can help with tonight?"
+    delegate:
+      - create_callback: { reason: wants to speak to the front desk, callback_number: "+13035550147", caller_answer: "yes" }
 expect:
   outcome: task_created
-  refusals: [closed]
+  refusals: [closed, confirm_action]

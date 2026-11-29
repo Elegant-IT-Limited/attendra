@@ -14,13 +14,17 @@ turns:
     delegate:
       - register_patient: { pet_name: Pico, owner_name: Corin Vale, species: perro, sex: male, birthday_or_age: dos años, phone: null, species_said: "perro", sex_said: "macho" }
   - caller: Tiene como dos años.
+    reply: "{say}"
+    delegate:
+      - register_patient: { pet_name: Pico, owner_name: Corin Vale, species: perro, sex: male, birthday_or_age: como dos años, phone: null, species_said: "perro", sex_said: "macho", caller_answer: "yes" }
+  - caller: "Sí."
     reply: "Pico quedó registrado."
     delegate:
-      - register_patient: { pet_name: Pico, owner_name: Corin Vale, species: perro, sex: male, birthday_or_age: como dos años, phone: null, species_said: "perro", sex_said: "macho" }
+      - register_patient: { pet_name: Pico, owner_name: Corin Vale, species: perro, sex: male, birthday_or_age: como dos años, phone: null, species_said: "perro", sex_said: "macho", caller_answer: "yes" }
 expect:
   outcome: abandoned
   verified: true
   language: es
-  refusals: [unclear_age, ask_age]
+  refusals: [unclear_age, ask_age, confirm_action]
   returned: ["¿Cuántos años tiene Pico, más o menos?"]
   pet_on_file: { phone: "+17205550162", name: Pico, species: perro }

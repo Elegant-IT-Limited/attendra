@@ -15,7 +15,7 @@ turns:
   - caller: It's Priya, about an invoice I was sent.
     reply: "Okay, I've passed that on to the team, and someone will call you back at this number. Is there anything else I can help you with?"
     delegate:
-      - create_callback: { reason: "Priya, a question about an invoice", callback_number: null }
+      - create_callback: { reason: "Priya, a question about an invoice", callback_number: null, caller_answer: "yes" }
 expect:
   outcome: task_created
   refusals: [no_rule]

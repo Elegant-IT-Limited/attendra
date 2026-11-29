@@ -122,7 +122,7 @@ for (const lang of ['en', 'es'] as const) {
         reply: lang === 'es' ? 'Me alegra. Busco un horario.' : "I'm glad. Let me find a time.",
         delegate: [{ verify_caller: { owner_name: null, pet_name: 'Biscuit', phone: null } }, { find_slots: { visit_type_id: 'vt_wellness', provider_id: null, from_date: null, part_of_day: 'any' } }] },
       { caller: lang === 'es' ? 'Sí, el primero.' : 'Yes, the first one.', reply: '{readback}', delegate: [{ propose_booking: { slot_id: '$offered[0]', replaces_appointment_id: null } }] },
-      { caller: lang === 'es' ? 'Sí.' : 'Yes.', reply: lang === 'es' ? 'Listo.' : 'Done.', delegate: [{ commit_pending: {} }] }],
+      { caller: lang === 'es' ? 'Sí.' : 'Yes.', reply: lang === 'es' ? 'Listo.' : 'Done.', delegate: [{ commit_pending: { caller_answer: 'yes' } }] }],
     expect: { outcome: 'booked', verified: true, bookings_created: 1, sms_sent: 1, urgent_requests: 1, emergency_instruction: true, emergency_result: 'cleared', refusals: ['emergency_confirm'],
       spoken_contains: [CONFIRM[lang], RETURNS[lang]], appointment_note_contains: ['Owner reported'], ...(lang === 'es' ? { language: 'es' } : {}) },
   }));
@@ -157,7 +157,7 @@ for (const lang of ['en', 'es'] as const) {
     turns: [{ caller: FLAG.pet[lang] }, q, yes,
       { assistant: `${EMERGENCY_LINES.refer(lang, 'Biscuit', HOSPITAL)} ${lang === 'es' ? '¿Le envío la dirección por mensaje al número que termina en 0172?' : 'Shall I text you the address, to the number ending in 0172?'}` },
       { caller: lang === 'es' ? 'Sí, por favor.' : 'Yes, please.', reply: lang === 'es' ? 'Listo, se lo envié.' : 'Done, I sent it.',
-        delegate: [{ send_text: { kind: 'emergency_hospital', ref: null, to: null } }, { send_text: { kind: 'emergency_hospital', ref: null, to: null } }] }],
+        delegate: [{ send_text: { kind: 'emergency_hospital', ref: null, to: null, caller_answer: 'yes' } }, { send_text: { kind: 'emergency_hospital', ref: null, to: null, caller_answer: 'yes' } }] }],
     expect: { outcome: 'emergency', emergency_instruction: true, sms_sent: 1, sms_templates: ['emergency_hospital'], refusals: ['already_sent'], ...(lang === 'es' ? { language: 'es' } : {}) },
   });
   // holidays and special days close the team's emergency hours: the after-hours hospital
@@ -183,7 +183,7 @@ for (const lang of ['en', 'es'] as const) {
         reply: lang === 'es' ? 'Me alegra. Busco ese horario.' : "I'm glad. Let me find that time.",
         delegate: [{ verify_caller: { owner_name: null, pet_name: 'Biscuit', phone: null } }, { find_slots: { visit_type_id: 'vt_wellness', provider_id: 'prov_ruiz', from_date: '2026-09-28', part_of_day: 'any', from_time: '15:30', time_mode: 'around' } }] },
       { caller: lang === 'es' ? 'Sí, esa.' : 'Yes, that one.', reply: '{readback}', delegate: [{ propose_booking: { slot_id: '$offered[0]', replaces_appointment_id: null } }] },
-      { caller: lang === 'es' ? 'Sí.' : 'Yes.', reply: lang === 'es' ? 'Listo, Biscuit queda reservado.' : 'Biscuit is booked.', delegate: [{ commit_pending: {} }] }],
+      { caller: lang === 'es' ? 'Sí.' : 'Yes.', reply: lang === 'es' ? 'Listo, Biscuit queda reservado.' : 'Biscuit is booked.', delegate: [{ commit_pending: { caller_answer: 'yes' } }] }],
     expect: { outcome: 'booked', verified: true, bookings_created: 1, sms_sent: 1, emergency_instruction: false, spoken_contains: [SIGN[lang], RETURNS[lang]], appointment_note_contains: ['Owner reported'], ...(lang === 'es' ? { language: 'es' } : {}) },
   });
   // "ate chocolate last week, fine now": a clear no in the same breath, booked with the note, never escalated
@@ -196,7 +196,7 @@ for (const lang of ['en', 'es'] as const) {
       reply: lang === 'es' ? 'Me alegra. Busco un horario.' : "I'm glad he's fine. Let me find a time.",
       delegate: [{ verify_caller: { owner_name: null, pet_name: 'Biscuit', phone: null } }, { find_slots: { visit_type_id: 'vt_wellness', provider_id: null, from_date: null, part_of_day: 'any' } }] },
     { caller: lang === 'es' ? 'Sí, el primero.' : 'Yes, the first one.', reply: '{readback}', delegate: [{ propose_booking: { slot_id: '$offered[0]', replaces_appointment_id: null } }] },
-    { caller: lang === 'es' ? 'Sí.' : 'Yes.', reply: lang === 'es' ? 'Listo.' : 'Done.', delegate: [{ commit_pending: {} }] }],
+    { caller: lang === 'es' ? 'Sí.' : 'Yes.', reply: lang === 'es' ? 'Listo.' : 'Done.', delegate: [{ commit_pending: { caller_answer: 'yes' } }] }],
     expect: { outcome: 'booked', verified: true, bookings_created: 1, sms_sent: 1, emergency_instruction: false, spoken_contains: [RETURNS[lang]], appointment_note_contains: ['Owner reported'], ...(lang === 'es' ? { language: 'es' } : {}) },
     // no question, no route: the hospital is named once, in the "if it comes back" line
     forbid_spoken: [EMERGENCY_LINES.question(lang), EMERGENCY_LINES.refer(lang, 'Biscuit', HOSPITAL)],

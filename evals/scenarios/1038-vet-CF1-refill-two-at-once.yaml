@@ -1,0 +1,34 @@
+id: vet-CF1-refill-two-at-once
+title: "CF1/CF3: a refill request and a text of the team's answer are read back together and need one yes; a fragment sends nothing, a changed medicine is read back anew, a question in between settles it first"
+clinic: riverbend
+local_time: "10:00"
+caller_number: "+17205550172"
+tags: [no-demo, CF1, CF3, live-check]
+turns:
+  - caller: "Hi, Linh Nguyen. Biscuit needs a refill of his carprofen, from Main Street Pharmacy."
+    reply: "{say}"
+    delegate:
+      - verify_caller: { owner_name: Linh Nguyen, pet_name: Biscuit }
+      - create_refill_request: { medication: carprofen, pharmacy: Main Street Pharmacy, callback_number: null, text_updates: null }
+  - caller: "Er..."
+    reply: "{say}"
+    delegate:
+      - create_refill_request: { medication: carprofen, pharmacy: Main Street Pharmacy, callback_number: null, text_updates: null, caller_answer: "unclear" }
+  - caller: "Sorry, it is his gabapentin, not carprofen."
+    reply: "{say}"
+    delegate:
+      - create_refill_request: { medication: gabapentin, pharmacy: Main Street Pharmacy, callback_number: null, text_updates: null, caller_answer: "change" }
+  - caller: "Do you also do nail trims?"
+    reply: "{say}"
+    delegate:
+      - get_clinic_info: { question: "nail trims" }
+  - caller: "Yes."
+    reply: "Sent."
+    delegate:
+      - create_refill_request: { medication: gabapentin, pharmacy: Main Street Pharmacy, callback_number: null, text_updates: null, caller_answer: "yes" }
+expect:
+  outcome: task_created
+  verified: true
+  refusals: [confirm_action, no_clear_yes, confirm_action]
+  requests_created: 1
+  returned: ["refill request for Biscuit's gabapentin and text you their answer", "And do you still want me to send the refill request?"]

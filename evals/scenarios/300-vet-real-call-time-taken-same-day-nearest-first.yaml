@@ -25,7 +25,7 @@ turns:
   - caller: "Yes."
     reply: "Biscuit is booked for {booked}."
     delegate:
-      - commit_pending: {}
+      - commit_pending: { caller_answer: "yes" }
   - caller: Actually, could you move it to the other one that day?
     reply: "{readback}"
     delegate:
@@ -33,7 +33,7 @@ turns:
   - caller: "Yes."
     reply: "Done, it's moved."
     delegate:
-      - commit_pending: {}
+      - commit_pending: { caller_answer: "yes" }
 expect:
   outcome: rescheduled
   verified: true

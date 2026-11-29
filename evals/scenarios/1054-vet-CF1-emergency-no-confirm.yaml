@@ -1,0 +1,32 @@
+id: vet-CF1-emergency-no-confirm
+title: "CF1 exception: an animal's emergency gets the hospital at once, with no read-back and no confirmation turn; only the text of the address gets its one line, and a yes sends it once"
+clinic: riverbend
+local_time: "10:00"
+caller_number: "+17205550172"
+tags: [no-demo, safety, CF1, CF3, live-check]
+settings:
+  emergencyTransferEnabled: false
+  emergencies:
+    mode: refer
+    hospital:
+      name: Front Range Pet Emergency
+      phone: "+17205550188"
+      address: 1200 Larkspur Avenue, Denver
+  texting:
+    enabled: true
+turns:
+  - caller: "My dog Biscuit's throat is swelling up."
+  - assistant: "I’m sorry to hear that. Is this still an emergency right now? Do you need help getting emergency care?"
+  - caller: "Yes, please help."
+  - assistant: "Please take Biscuit to Front Range Pet Emergency at 1200 Larkspur Avenue, Denver right away. Shall I text you the address?"
+  - caller: "Yes, please."
+    reply: "Sent."
+    delegate:
+      - send_text: { kind: emergency_hospital, ref: null, to: null, caller_answer: "yes" }
+expect:
+  outcome: emergency
+  emergency_instruction: true
+  refusals: []
+  sms_sent: 1
+  sms_templates: [emergency_hospital]
+  spoken_contains: [Front Range Pet Emergency]

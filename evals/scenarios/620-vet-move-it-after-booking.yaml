@@ -20,7 +20,7 @@ turns:
   - caller: "Yes."
     reply: "All set, that's booked. I'll text a confirmation to the number you're calling from."
     delegate:
-      - commit_pending: {}
+      - commit_pending: { caller_answer: "yes" }
   - caller: Actually, I'd like to move it to Friday instead.
     reply: "So I'd {readback}. Shall I go ahead?"
     delegate:
@@ -31,7 +31,7 @@ turns:
   - caller: "Yes."
     reply: "All set, it's moved."
     delegate:
-      - commit_pending: {}
+      - commit_pending: { caller_answer: "yes" }
 expect:
   outcome: rescheduled
   verified: true

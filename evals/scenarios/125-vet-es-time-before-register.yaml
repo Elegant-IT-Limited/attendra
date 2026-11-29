@@ -16,19 +16,23 @@ turns:
       - propose_booking: { slot_id: "$offered[1]", replaces_appointment_id: null }
       - verify_caller: { owner_name: Sam Ortega, pet_name: Bolt }
   - caller: Sí, es nuevo. Es un perro macho y tiene cuatro meses.
+    reply: "{say}"
+    delegate:
+      - register_patient: { pet_name: Bolt, owner_name: Sam Ortega, species: perro, sex: male, birthday_or_age: cuatro meses, phone: null, species_said: "cachorro", sex_said: "macho", caller_answer: "yes" }
+  - caller: "Sí."
     reply: "Bolt ya está registrado. Puedo {readback}. ¿Lo reservo?"
     delegate:
-      - register_patient: { pet_name: Bolt, owner_name: Sam Ortega, species: perro, sex: male, birthday_or_age: cuatro meses, phone: null, species_said: "cachorro", sex_said: "macho" }
+      - register_patient: { pet_name: Bolt, owner_name: Sam Ortega, species: perro, sex: male, birthday_or_age: cuatro meses, phone: null, species_said: "cachorro", sex_said: "macho", caller_answer: "yes" }
       - find_slots: { visit_type_id: vt_new, provider_id: null, from_date: null, from_time: "13:00", part_of_day: any }
       - propose_booking: { slot_id: "$offered[1]", replaces_appointment_id: null }
   - caller: Sí, por favor.
     reply: "Listo. Bolt tiene cita {booked}."
     delegate:
-      - commit_pending: {}
+      - commit_pending: { caller_answer: "yes" }
 expect:
   outcome: booked
   verified: true
-  refusals: [identity_required, pet_is_new]
+  refusals: [identity_required, pet_is_new, confirm_action]
   bookings_created: 1
   sms_sent: 1
   offered_from_time: "13:00"

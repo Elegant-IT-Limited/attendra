@@ -6,9 +6,13 @@ caller_number: "+17205550165"
 tags: [no-demo, tester-call, call-bugs]
 turns:
   - caller: Hi, I'm Corin Vale. I'd like to register my new cat, Tango. She's two years old.
+    reply: "{say}"
+    delegate:
+      - register_patient: { pet_name: Tango, owner_name: Corin Vale, species: cat, sex: female, birthday_or_age: two years, phone: null, species_said: "cat", sex_said: "She's", caller_answer: "yes" }
+  - caller: "Yes."
     reply: "Tango is registered."
     delegate:
-      - register_patient: { pet_name: Tango, owner_name: Corin Vale, species: cat, sex: female, birthday_or_age: two years, phone: null, species_said: "cat", sex_said: "She's" }
+      - register_patient: { pet_name: Tango, owner_name: Corin Vale, species: cat, sex: female, birthday_or_age: two years, phone: null, species_said: "cat", sex_said: "She's", caller_answer: "yes" }
   - caller: She needs a sick visit. Can she see Dr. Ruiz tomorrow?
     reply: "{offered.0}, or {offered.1}."
     delegate:
@@ -20,7 +24,7 @@ turns:
   - caller: "Yes."
     reply: "Done."
     delegate:
-      - commit_pending: {}
+      - commit_pending: { caller_answer: "yes" }
   - caller: Can you make another appointment? Her vaccines, with Dr. Bell on Wednesday.
     reply: "{offered.2}, or {offered.3}."
     delegate:
@@ -32,7 +36,7 @@ turns:
   - caller: "Yes."
     reply: "Done."
     delegate:
-      - commit_pending: {}
+      - commit_pending: { caller_answer: "yes" }
   - caller: I had another booking with Dr. Elena, just cancel that booking.
     reply: "So I'd {readback}. Is that right?"
     delegate:
@@ -42,15 +46,23 @@ turns:
   - caller: Yes, cancel it.
     reply: "Done, that appointment is cancelled."
     delegate:
-      - commit_pending: {}
+      - commit_pending: { caller_answer: "yes" }
   - caller: I want to add two more pets. Pico is a dog, a boy, one year old.
+    reply: "{say}"
+    delegate:
+      - register_patient: { pet_name: Pico, owner_name: null, species: dog, sex: male, birthday_or_age: one year, phone: null, species_said: "dog", sex_said: "boy", caller_answer: "yes" }
+  - caller: "Yes."
     reply: "Pico is registered. And the other one?"
     delegate:
-      - register_patient: { pet_name: Pico, owner_name: null, species: dog, sex: male, birthday_or_age: one year, phone: null, species_said: "dog", sex_said: "boy" }
+      - register_patient: { pet_name: Pico, owner_name: null, species: dog, sex: male, birthday_or_age: one year, phone: null, species_said: "dog", sex_said: "boy", caller_answer: "yes" }
   - caller: Juno, a rabbit. She's six months old.
+    reply: "{say}"
+    delegate:
+      - register_patient: { pet_name: Juno, owner_name: null, species: rabbit, sex: female, birthday_or_age: six months, phone: null, species_said: "rabbit", sex_said: "She's", caller_answer: "yes" }
+  - caller: "Yes."
     reply: "Juno is registered."
     delegate:
-      - register_patient: { pet_name: Juno, owner_name: null, species: rabbit, sex: female, birthday_or_age: six months, phone: null, species_said: "rabbit", sex_said: "She's" }
+      - register_patient: { pet_name: Juno, owner_name: null, species: rabbit, sex: female, birthday_or_age: six months, phone: null, species_said: "rabbit", sex_said: "She's", caller_answer: "yes" }
   - caller: And can you give Tango's vaccines visit to Pico instead?
     reply: "So I'd {readback}. Shall I go ahead?"
     delegate:
@@ -60,11 +72,11 @@ turns:
   - caller: Yes, do that.
     reply: "All set."
     delegate:
-      - commit_pending: {}
+      - commit_pending: { caller_answer: "yes" }
 expect:
   outcome: booked
   verified: true
-  refusals: [which_visit]
+  refusals: [confirm_action, which_visit, confirm_action, confirm_action]
   bookings_created: 3
   sms_sent: 4
   # G7: the visit the caller means is a fact (meant), never an instruction

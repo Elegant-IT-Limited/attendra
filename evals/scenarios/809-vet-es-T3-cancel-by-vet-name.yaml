@@ -16,7 +16,7 @@ turns:
   - caller: Sí.
     reply: "Listo."
     delegate:
-      - commit_pending: {}
+      - commit_pending: { caller_answer: "yes" }
   - caller: ¿Y puede ver al doctor Bell el miércoles para sus vacunas?
     reply: "{offered.0}, o {offered.1}."
     delegate:
@@ -28,7 +28,7 @@ turns:
   - caller: Sí.
     reply: "Listo."
     delegate:
-      - commit_pending: {}
+      - commit_pending: { caller_answer: "yes" }
   - caller: Tenía otra cita con la doctora Elena, cancele esa cita.
     reply: "Entonces, quiere {readback}. ¿Es correcto?"
     delegate:
@@ -38,7 +38,7 @@ turns:
   - caller: Sí, cancélela.
     reply: "Listo, la cita quedó cancelada."
     delegate:
-      - commit_pending: {}
+      - commit_pending: { caller_answer: "yes" }
 expect:
   outcome: cancelled
   verified: true

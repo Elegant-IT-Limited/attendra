@@ -16,9 +16,13 @@ turns:
     delegate:
       - verify_caller: { owner_name: Jamie Park, pet_name: Kiwi }
   - caller: She's two.
+    reply: "{say}"
+    delegate:
+      - register_patient: { pet_name: Kiwi, owner_name: Jamie Park, species: bird, sex: female, birthday_or_age: two years old, phone: null, species_said: "bird", sex_said: "she's", age_said: "She's two", caller_answer: "yes" }
+  - caller: "Yes."
     reply: "Thanks. Kiwi is added. For a new patient exam I can offer {offered.0}, or {offered.1}."
     delegate:
-      - register_patient: { pet_name: Kiwi, owner_name: Jamie Park, species: bird, sex: female, birthday_or_age: two years old, phone: null, species_said: "bird", sex_said: "she's", age_said: "She's two" }
+      - register_patient: { pet_name: Kiwi, owner_name: Jamie Park, species: bird, sex: female, birthday_or_age: two years old, phone: null, species_said: "bird", sex_said: "she's", age_said: "She's two", caller_answer: "yes" }
       - find_slots: { visit_type_id: vt_new, provider_id: null, from_date: null, part_of_day: any }
   - caller: The first one.
     reply: "Just to confirm: {readback}. Is that right?"
@@ -27,11 +31,11 @@ turns:
   - caller: Yes.
     reply: "Kiwi is booked for {booked}."
     delegate:
-      - commit_pending: {}
+      - commit_pending: { caller_answer: "yes" }
 expect:
   outcome: booked
   verified: true
-  refusals: [pet_is_new]
+  refusals: [pet_is_new, confirm_action]
   bookings_created: 1
   sms_sent: 1
   offered_with: [prov_bell]

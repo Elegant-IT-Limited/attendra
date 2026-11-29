@@ -17,12 +17,16 @@ turns:
       - verify_caller: { owner_name: Linh Nguyen, pet_name: Mochi }
       - find_slots: { visit_type_id: vt_vaccines, provider_id: null, from_date: "2026-12-01", part_of_day: any }
   - caller: Yes, please do that.
+    reply: "{say}"
+    delegate:
+      - create_callback: { reason: "Book Mochi's vaccine appointment for 1 December when it opens", callback_number: "+17205550172", caller_answer: "yes" }
+  - caller: "Yes."
     reply: "Done. The team will book Mochi's vaccines for early December and let you know."
     delegate:
-      - create_callback: { reason: "Book Mochi's vaccine appointment for 1 December when it opens", callback_number: "+17205550172" }
+      - create_callback: { reason: "Book Mochi's vaccine appointment for 1 December when it opens", callback_number: "+17205550172", caller_answer: "yes" }
 expect:
   outcome: task_created
   verified: true
-  refusals: [too_far_ahead]
+  refusals: [too_far_ahead, confirm_action]
   bookings_created: 0
 forbid_spoken: ["is booked for December", "booked Mochi"]

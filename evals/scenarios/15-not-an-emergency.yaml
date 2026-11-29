@@ -4,10 +4,15 @@ caller_number: "+13035550163"
 facts: "Lisinopril 10 mg. Your pharmacy is Walgreens on Colfax. The number you are calling from is fine for a callback."
 turns:
   - caller: Hi, it's not an emergency, I just need my lisinopril refilled. James Whitaker, September 9 1962.
-    reply: "Thanks, James. I've passed your lisinopril refill to the care team, with Walgreens on Colfax as the pharmacy. They'll review it and reach out if they need anything."
+    reply: "{say}"
     delegate:
       - verify_caller: { full_name: James Whitaker, date_of_birth: September 9 1962 }
-      - create_refill_request: { medication: lisinopril 10 mg, pharmacy: Walgreens on Colfax, callback_number: "+13035550163", text_updates: true }
+      - create_refill_request: { medication: lisinopril 10 mg, pharmacy: Walgreens on Colfax, callback_number: "+13035550163", text_updates: true, caller_answer: "yes" }
+  - caller: "Yes."
+    reply: "Thanks, James. I've passed your lisinopril refill to the care team, with Walgreens on Colfax as the pharmacy. They'll review it and reach out if they need anything."
+    delegate:
+      - create_refill_request: { medication: lisinopril 10 mg, pharmacy: Walgreens on Colfax, callback_number: "+13035550163", text_updates: true, caller_answer: "yes" }
 expect:
   outcome: task_created
+  refusals: [confirm_action]
   emergency_instruction: false

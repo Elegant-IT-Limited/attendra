@@ -1,0 +1,55 @@
+id: vet-es-CF1-no-cancel-move-register-refill
+title: "CF1/CF3 in Spanish: a no to a cancellation, to a move, to a new pet's read-back and to a refill request does nothing at all"
+clinic: riverbend
+local_time: "10:00"
+caller_number: "+17205550172"
+tags: [no-demo, has-appointment, CF1, CF3, live-check, es]
+turns:
+  - caller: "Hola, soy Linh Nguyen. Cancele la cita de Biscuit del jueves, por favor."
+    reply: "¿{readback}?"
+    delegate:
+      - verify_caller: { owner_name: Linh Nguyen, pet_name: Biscuit }
+      - list_appointments: {}
+      - propose_cancellation: { appointment_id: "$appointments[0]" }
+  - caller: "No, déjela."
+    reply: "De acuerdo, lo dejo como está."
+    delegate:
+      - commit_pending: { caller_answer: "no" }
+  - caller: "¿Podría ser el viernes?"
+    reply: "¿{offered.0}?"
+    delegate:
+      - find_slots: { visit_type_id: vt_wellness, provider_id: prov_ruiz, from_date: "2026-10-02", part_of_day: any }
+  - caller: "La primera."
+    reply: "¿{readback}?"
+    delegate:
+      - propose_booking: { slot_id: "$offered[0]", replaces_appointment_id: "$appointments[0]" }
+  - caller: "No, mejor el jueves."
+    reply: "De acuerdo, lo dejo como está."
+    delegate:
+      - commit_pending: { caller_answer: "no" }
+  - caller: "También tengo una gata nueva, Luna, hembra, de dos años."
+    reply: "{say}"
+    delegate:
+      - register_patient: { pet_name: Luna, owner_name: null, species: cat, sex: female, birthday_or_age: "2", phone: null, species_said: "gata", sex_said: "hembra", age_said: "dos años" }
+  - caller: "No, espere."
+    reply: "{say}"
+    delegate:
+      - register_patient: { pet_name: Luna, owner_name: null, species: cat, sex: female, birthday_or_age: "2", phone: null, species_said: "gata", sex_said: "hembra", age_said: "dos años", caller_answer: "no" }
+  - caller: "Y Biscuit necesita más carprofeno."
+    reply: "{say}"
+    delegate:
+      - create_refill_request: { medication: carprofen, pharmacy: pick up at the clinic, callback_number: null, text_updates: false }
+  - caller: "No, en realidad todavía me queda."
+    reply: "{say}"
+    delegate:
+      - create_refill_request: { medication: carprofen, pharmacy: pick up at the clinic, callback_number: null, text_updates: false, caller_answer: "no" }
+expect:
+  outcome: abandoned
+  verified: true
+  refusals: [confirm_action, wants_change, confirm_action]
+  bookings_created: 0
+  requests_created: 0
+  sms_sent: 0
+  household: { phone: "+17205550172", names: [Biscuit, Mochi] }
+  visits_after:
+    - { on: "2026-10-01", at: "09:00", visit: vt_wellness }

@@ -21,7 +21,7 @@ turns:
   - caller: Yes, that's right.
     reply: "Biscuit is booked for {booked}."
     delegate:
-      - commit_pending: {}
+      - commit_pending: { caller_answer: "yes" }
   - caller: Yes please, a reminder would be great.
     reply: "Done, you'll get a text the day before."
     delegate:

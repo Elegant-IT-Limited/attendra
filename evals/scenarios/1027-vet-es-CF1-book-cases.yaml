@@ -1,0 +1,41 @@
+id: vet-es-CF1-book-cases
+title: "CF1/CF3 in Spanish: a booking read back; a fragment is asked again and books nothing, a question in between settles it first ('do you still want…?'), a change gets a new read-back, and only the clear yes books it"
+clinic: riverbend
+local_time: "10:00"
+caller_number: "+17205550172"
+tags: [no-demo, CF1, CF3, live-check, es]
+turns:
+  - caller: "Hola, soy Linh Nguyen. ¿Biscuit puede venir el jueves a una consulta por enfermedad?"
+    reply: "Tengo {offered.0}, {offered.1} o {offered.2}."
+    delegate:
+      - verify_caller: { owner_name: Linh Nguyen, pet_name: Biscuit }
+      - find_slots: { visit_type_id: vt_sick, provider_id: null, from_date: "2026-10-01", part_of_day: any }
+  - caller: "La primera."
+    reply: "{readback}?"
+    delegate:
+      - propose_booking: { slot_id: "$offered[0]", replaces_appointment_id: null }
+  - caller: "Mm, la..."
+    reply: "¿Le reservo {offered.0}?"
+    delegate:
+      - commit_pending: { caller_answer: "unclear" }
+  - caller: "Espere, ¿abren el sábado?"
+    reply: "{say}"
+    delegate:
+      - get_clinic_info: { question: "horario del sábado" }
+  - caller: "Mejor la segunda."
+    reply: "{readback}?"
+    delegate:
+      - commit_pending: { caller_answer: "change" }
+      - propose_booking: { slot_id: "$offered[1]", replaces_appointment_id: null }
+  - caller: "Sí."
+    reply: "Listo."
+    delegate:
+      - commit_pending: { caller_answer: "yes" }
+expect:
+  outcome: booked
+  verified: true
+  refusals: [no_clear_yes, wants_change]
+  bookings_created: 1
+  booked_on: "2026-10-01"
+  sms_sent: 1
+  returned: ["Y todavía quiere que le reserve"]
