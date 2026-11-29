@@ -154,4 +154,23 @@ describe('G1: what goes to GPT-Live is capped too', () => {
     expect(Buffer.byteLength(append!.content, 'utf8')).toBeLessThanOrEqual(BUDGET);
     expect(traced.filter((t) => t.type === 'item_too_large').map((t) => (t as { data?: { tool?: string } }).data?.tool)).toEqual(['get_clinic_info', 'context.caller']);
   });
+
+  it('G1: on the planner path a long backend answer (commentary), a long instructions append and a long thinking note reach the model capped (REVIEW-G1g)', async () => {
+    const s = strictLiveSocket();
+    const e = new GptLiveEngine({ live: { sessions: { accept: vi.fn(async () => {}) } } } as never, 'gpt-live-1', () => s.ws);
+    await e.accept('live_g1r', { ...RIVERBEND_CLINIC, voiceFlow: 'planner' as const }, NOW, undefined, { flow: 'planner' });
+    const sideband = e.attach('live_g1r');
+    const traced: CallEventInput[] = [];
+    sideband.onTrace?.((t) => traced.push(t));
+    sideband.send({ type: 'session.commentary.append', event_id: 'c1', delegation_id: 'd1', content: `From the clinic's documents: ${'a long passage of text. '.repeat(1500)}` } as never);
+    sideband.send({ type: 'session.instructions.append', event_id: 'i1', delegation_id: 'd1', content: `New instructions: ${'say this. '.repeat(2000)}` } as never);
+    sideband.send({ type: 'session.thinking.append', event_id: 'th1', delegation_id: 'd1', content: `Still looking: ${'checking the schedule. '.repeat(1000)}` } as never);
+    expect(s.errors).toEqual([]);
+    const contents = s.sent.filter((x) => typeof x.content === 'string');
+    expect(contents.map((x) => x.type)).toEqual(['session.commentary.append', 'session.instructions.append', 'session.thinking.append']);
+    for (const x of contents) expect(Buffer.byteLength(x.content as string, 'utf8')).toBeLessThanOrEqual(BUDGET);
+    expect((contents[0]!.content as string).startsWith("From the clinic's documents: a long passage")).toBe(true);
+    expect(contents[0]).toMatchObject({ event_id: 'c1', delegation_id: 'd1' });
+    expect(traced.filter((t) => t.type === 'item_too_large').map((t) => (t as { data?: { tool?: string } }).data?.tool)).toEqual(['session.commentary.append', 'session.instructions.append', 'session.thinking.append']);
+  });
 });

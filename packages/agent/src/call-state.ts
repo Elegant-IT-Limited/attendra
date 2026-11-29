@@ -68,6 +68,8 @@ export interface ConfirmWrite {
 
 export type PendingChange =
   | (PendingBase & { kind: 'book'; slot: Slot; replacesAppointmentId: string | null; replacesStart?: Date | null;
+    /** The vet of the visit a move replaces, as read back (G8: the team may give it to another vet meanwhile). */
+    replacesProviderId?: string | null;
     /** A visit given to another pet of the household: cancelled for one, booked for the other, at once (T8). */
     swap?: { fromAppointmentId: string; fromPatient: CallPatient; toPatient: CallPatient } })
   | (PendingBase & { kind: 'cancel'; appointmentId: string; start: Date });
