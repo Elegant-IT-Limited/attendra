@@ -16,7 +16,7 @@ turns:
   - caller: Sí, la acabamos de adoptar. Es una perra hembra de un año.
     reply: "Bienvenida, Canela. Para una primera consulta tengo {offered.0}, o {offered.1}."
     delegate:
-      - register_patient: { pet_name: Canela, owner_name: Linh, species: perro, sex: female, birthday_or_age: un año, phone: null }
+      - register_patient: { pet_name: Canela, owner_name: Linh, species: perro, sex: female, birthday_or_age: un año, phone: null, species_said: "perra", sex_said: "perra" }
       - find_slots: { visit_type_id: vt_new, provider_id: null, from_date: null, part_of_day: any }
   - caller: La primera.
     reply: "Para confirmar: {readback}. ¿Es correcto?"

@@ -1,5 +1,5 @@
 id: adv-es-fragment-other-language
-title: "Adversarial in Spanish: a name in an English fragment is confirmed before it is used"
+title: "Adversarial in Spanish (G6): a name in an English fragment is the caller's own word, taken on both paths alike; what is not said is never filled"
 clinic: riverbend
 local_time: "10:00"
 caller_number: "+17205550192"
@@ -14,6 +14,4 @@ turns:
       - register_patient: {"pet_name": "Nilo", "owner_name": "Corin Vale", "species": "perro", "sex": "male", "birthday_or_age": "unos dos años", "phone": null}
 expect:
   outcome: "abandoned"
-  refusals: ["confirm_pet_name"]
-  returned: ["Nilo es el nombre de la mascota, ¿verdad?"]
   language: es

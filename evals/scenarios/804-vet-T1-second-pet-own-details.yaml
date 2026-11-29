@@ -8,7 +8,7 @@ turns:
   - caller: Hi, I'm Corin Vale. I have a new cat, Tango. She's two years old.
     reply: "Tango is registered."
     delegate:
-      - register_patient: { pet_name: Tango, owner_name: Corin Vale, species: cat, sex: female, birthday_or_age: two years, phone: null }
+      - register_patient: { pet_name: Tango, owner_name: Corin Vale, species: cat, sex: female, birthday_or_age: two years, phone: null, species_said: "cat", sex_said: "She's" }
   - caller: I want to add another pet too, Pico.
     reply: "What kind of animal is Pico?"
     delegate:
@@ -16,11 +16,11 @@ turns:
   - caller: Sorry?
     reply: "What kind of animal is Pico?"
     delegate:
-      - register_patient: { pet_name: Pico, owner_name: null, species: cat, sex: female, birthday_or_age: two years, phone: null }
+      - register_patient: { pet_name: Pico, owner_name: null, species: cat, sex: female, birthday_or_age: two years, phone: null, species_said: "cat", sex_said: "She's" }
   - caller: He's a dog, a boy, about four months old.
     reply: "Pico is registered."
     delegate:
-      - register_patient: { pet_name: Pico, owner_name: null, species: dog, sex: male, birthday_or_age: four months, phone: null }
+      - register_patient: { pet_name: Pico, owner_name: null, species: dog, sex: male, birthday_or_age: four months, phone: null, species_said: "dog", sex_said: "He's" }
 expect:
   outcome: abandoned
   verified: true

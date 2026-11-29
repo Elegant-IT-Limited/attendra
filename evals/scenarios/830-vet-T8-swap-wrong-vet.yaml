@@ -7,7 +7,7 @@ turns:
   - caller: Hi, Linh Nguyen. I want to add my new rabbit Clover, she's one year old.
     reply: "{registered}"
     delegate:
-      - register_patient: { pet_name: Clover, owner_name: Linh Nguyen, species: rabbit, sex: female, birthday_or_age: one year, phone: null }
+      - register_patient: { pet_name: Clover, owner_name: Linh Nguyen, species: rabbit, sex: female, birthday_or_age: one year, phone: null, species_said: "rabbit", sex_said: "she's" }
   - caller: And Biscuit, can he see Dr. Bell on Friday for a sick visit?
     reply: "{offered.0}"
     delegate:

@@ -8,7 +8,7 @@ turns:
   - caller: Hola, soy Corin Vale. Quiero registrar a mi gata nueva Tango, tiene dos años.
     reply: "Tango quedó registrada."
     delegate:
-      - register_patient: { pet_name: Tango, owner_name: Corin Vale, species: gato, sex: female, birthday_or_age: dos años, phone: null }
+      - register_patient: { pet_name: Tango, owner_name: Corin Vale, species: gato, sex: female, birthday_or_age: dos años, phone: null, species_said: "gata", sex_said: "gata" }
   - caller: ¿Puede hacer otra cita?
     reply: "¿Para Tango o para otra mascota?"
     delegate:

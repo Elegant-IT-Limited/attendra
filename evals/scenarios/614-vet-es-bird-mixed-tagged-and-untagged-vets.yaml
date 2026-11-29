@@ -18,7 +18,7 @@ turns:
   - caller: Tiene dos años.
     reply: "Gracias. Kiwi ya está registrada. Para una primera consulta tengo {offered.0}, o {offered.1}."
     delegate:
-      - register_patient: { pet_name: Kiwi, owner_name: Jamie Park, species: pájaro, sex: female, birthday_or_age: dos años, phone: null }
+      - register_patient: { pet_name: Kiwi, owner_name: Jamie Park, species: pájaro, sex: female, birthday_or_age: dos años, phone: null, species_said: "pájaro", sex_said: "es nueva", age_said: "dos años" }
       - find_slots: { visit_type_id: vt_new, provider_id: null, from_date: null, part_of_day: any }
   - caller: La primera.
     reply: "Para confirmar: {readback}. ¿Es correcto?"
