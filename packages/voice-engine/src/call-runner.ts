@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { type CallAgent, callStateNote, type Outbound } from '@attendra/agent';
-import { addTokens, askedToHangUp, type CallEventInput, type CallQuality, EMPTY_CALL_MIN_MS, lateTurnEnds, longestWaitMs, type ModelTokens, recordedOutcome, repeatedQuestions, saidGoodbye, STALL_MS } from '@attendra/core';
+import { addTokens, askedToHangUp, type CallEventInput, type CallQuality, EMPTY_CALL_MIN_MS, lateTurnEnds, longestWaitMs, type ModelTokens, recordedOutcome, repeatedQuestions, saidGoodbye, STALL_MS, toolRefused } from '@attendra/core';
 import { isOpenAiQuotaError, type Logger } from '@attendra/observability';
 import { randomUUID } from 'node:crypto';
 import type { Sideband, SidebandConnection, SidebandEvent, VoiceEngine } from './engine';
@@ -163,8 +163,8 @@ export class CallRunner {
 
   /** The call's event log (foundation A): the runner's own nudges go there next to the provider's events. Set by the voice service. */
   trace: ((e: CallEventInput) => void) | null = null;
-  private traced(type: string) {
-    try { this.trace?.({ type }); } catch { /* the log never fails the call */ }
+  private traced(type: string | CallEventInput) {
+    try { this.trace?.(typeof type === 'string' ? { type } : type); } catch { /* the log never fails the call */ }
   }
 
   /** The caller ended the call from their side (the dashboard's End, a closed page): a close after this is a hang-up, not a drop. */
@@ -480,6 +480,8 @@ export class CallRunner {
       const { output, controls } = args === null
         ? { output: { ok: false, outcome: 'invalid_arguments', say: 'Those arguments were not valid JSON. Call the tool again.', data: {} }, controls: [] }
         : await this.agent.onToolCall(name, args);
+      // a refusal is on the call's event log, with its tool and code, so its turn and time can be read (G2)
+      if (!output.ok) this.traced(toolRefused(name, typeof output.outcome === 'string' ? output.outcome : 'refused'));
       this.answerDue = true;
       this.syncManual();
       if (!this.closed) await this.dispatch(controls);

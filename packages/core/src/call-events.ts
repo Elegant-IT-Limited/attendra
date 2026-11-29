@@ -159,6 +159,48 @@ export function turnTimings(events: readonly Pick<CallEvent, 'type' | 'atMs'>[])
   return out;
 }
 
+/**
+ * G2: where in the call something went wrong. A row's `at_ms` is already its offset from the call's start; its turn is
+ * how many caller turns had ended by then (0: before the caller's first turn ended, the greeting), read from the same
+ * log, on every path (gpt-realtime's speech_stopped, Vapi's caller.stopped). Derived when read, so no column is needed.
+ */
+export function turnAt(events: readonly Pick<CallEvent, 'type' | 'atMs'>[], atMs: number): number {
+  return events.reduce((n, e) => n + (CALLER_STOPPED.has(e.type) && e.atMs <= atMs ? 1 : 0), 0);
+}
+
+/** A tool refused what the model asked (the outcome code is the reason): `item_id` is `<tool>:<outcome>` (G2). */
+export const TOOL_REFUSED = 'tool.refused';
+/** The `tool.refused` event for one refusal: the tool's name and its outcome code, both id-shaped. */
+export const toolRefused = (tool: string, outcome: string): CallEventInput => ({ type: TOOL_REFUSED, itemId: `${tool}:${outcome}`.slice(0, 80) });
+
+/** One thing to look at on a call: when (ms from the start), in which turn, what, and its code. */
+export interface TimelineEntry { offsetMs: number; turn: number; type: string; code: string | null }
+/** The gate's routine steps (a reply sent, queued or merged): every turn has them, so they are not in the timeline. */
+const ROUTINE_GATE = /^gate\.(?:sent|queued|merged)\./;
+
+/**
+ * The provider errors, tool refusals, cut items and the gate's and runner's decisions of one call, each with its offset
+ * and turn (G2; the QA export's `events.timeline`). At most `max` entries, the first ones.
+ */
+export function eventTimeline(events: readonly CallEvent[], max = 300): TimelineEntry[] {
+  const sorted = [...events].sort((a, b) => a.atMs - b.atMs || a.seq - b.seq);
+  const out: TimelineEntry[] = [];
+  let turn = 0;
+  for (const e of sorted) {
+    if (CALLER_STOPPED.has(e.type)) { turn++; continue; }
+    const tooLarge = itemTooLargeOf(e);
+    const code = e.type === 'error' ? `${e.errorType ?? 'unknown'}/${e.errorCode ?? 'unknown'}`
+      : e.type === TOOL_REFUSED ? e.itemId
+      : tooLarge ? `${tooLarge.tool}:${tooLarge.bytes}/${tooLarge.budget}`
+      : null;
+    const decision = (e.type.startsWith('gate.') && !ROUTINE_GATE.test(e.type)) || e.type.startsWith('runner.');
+    if (code === null && !decision) continue;
+    out.push({ offsetMs: e.atMs, turn, type: e.type, code });
+    if (out.length >= max) break;
+  }
+  return out;
+}
+
 /** The log of one call as text: offset, type, response id (and item id, count, error code), with gaps over 2 s marked. */
 export function formatCallEvents(head: string, events: readonly CallEvent[]): string[] {
   const lines = [head, 'offset_ms  gap_ms  type  response  item  n  error'];

@@ -77,6 +77,33 @@ describe('the QA export', () => {
     expect(path.yesDisagreements).toEqual({ status: 'not_measured', reason: expect.stringContaining('batch B') });
   });
 
+  it('G2: shows each provider error, refusal and gate decision with its offset in the call and its turn', async () => {
+    const calls = new CallRepository(api.t.db, createPhiCipher(TEST_DATA_KEY));
+    const id = await calls.open(DEMO_CLINIC.id, 'qa_export_g2', '+13035550199', 'phone', undefined, undefined, { engine: 'gpt-realtime', voiceFlow: 'tools' });
+    await calls.close(DEMO_CLINIC.id, id, { reason: 'caller_hangup', voiceSeconds: 9, outcome: 'info', emergency: false, quality: { firstAudioMs: 700, stalls: 0, answerTimeouts: 0 } });
+    let clock = 0;
+    const log = new CallEventLog(api.t.db, DEMO_CLINIC.id, id, 'gpt-realtime/tools', { flushMs: 60_000, now: () => clock });
+    const events: [number, Parameters<CallEventLog['add']>[0]][] = [
+      [300, { type: 'gate.sent.greeting' }],
+      [1500, { type: 'input_audio_buffer.speech_stopped' }],
+      [1600, { type: 'error', errorCode: 'string_above_max_length', errorType: 'invalid_request_error' }],
+      [1650, { type: 'gate.kept_on_error' }],
+      [3500, { type: 'input_audio_buffer.speech_stopped' }],
+      [4000, { type: 'tool.refused', itemId: 'find_slots:fully_booked' }],
+      [4100, { type: 'item_too_large', data: { tool: 'get_clinic_info', bytes: 40211, budget: 6144 } }],
+    ];
+    for (const [at, e] of events) { clock = at; log.add(e); }
+    await log.close();
+    const body = QaExport.parse((await exportWith(qaKey.key)).json());
+    const call = body.calls.find((c) => c.id === id)!;
+    expect(call.events!.timeline).toEqual([
+      { offsetMs: 1600, turn: 1, type: 'error', code: 'invalid_request_error/string_above_max_length' },
+      { offsetMs: 1650, turn: 1, type: 'gate.kept_on_error', code: null },
+      { offsetMs: 4000, turn: 2, type: 'tool.refused', code: 'find_slots:fully_booked' },
+      { offsetMs: 4100, turn: 2, type: 'item_too_large', code: 'get_clinic_info:40211/6144' },
+    ]);
+  });
+
   it('audits every read under the key, with counts only, and marks the key used', async () => {
     const before = (await audits('qa.export')).length;
     expect((await exportWith(qaKey.key)).statusCode).toBe(200);
