@@ -1,0 +1,26 @@
+# Replay (H6): the caller lines are a reviewed call's own words, every name, number and date made up (evals/src/replay.ts),
+# the tool steps written from what the call did. Tags: the bug IDs it shows.
+id: replay-1208-es-text-asked
+title: "Replay (Q2, CQ2-R3): name, pet and last four first, then '¿Quiero send me the text?' about a vet's details is the caller's consent: the text goes"
+clinic: riverbend
+local_time: "10:00"
+caller_number: "+17205550199"
+tags: [replay, q2, cq2-r3, es, no-demo]
+turns:
+  - caller: "Hi, this is Carmen Ortiz. My pet is Luna. And my number ends with 0174."
+    reply: "I found Luna, your dog. What would you like to do for Luna today?"
+    delegate:
+      - verify_caller: { owner_name: Carmen Ortiz, pet_name: Luna, phone: "0174" }
+  - caller: "Which veterinarians is available?"
+    reply: "Dr. Elena Ruiz and Dr. Marcus Bell see dogs."
+    delegate:
+      - get_clinic_info: { question: which veterinarians are available }
+  - caller: "¿Quiero send me the text?"
+    reply: "I'm texting it to you now."
+    delegate:
+      - send_text: { kind: directions, ref: null, to: null }
+expect:
+  outcome: info
+  verified: true
+  sms_sent: 1
+  requests_created: 0

@@ -1,0 +1,51 @@
+# Replay (H6): the caller lines are a reviewed call's own words, every name, number and date made up (evals/src/replay.ts),
+# the tool steps written from what the call did. Tags: the bug IDs it shows.
+id: replay-1202-cancel-by-vet-name
+title: "Replay (T3): two visits booked with two vets; 'I had another booking with Dr. Ruiz, just cancel that booking' cancels the Dr. Ruiz visit, never the one booked last"
+clinic: riverbend
+local_time: "10:00"
+tags: [replay, t3, no-demo]
+turns:
+  - caller: "Hi, Linh Nguyen. Do you have any tomorrow time for Dr. Ruiz? Biscuit is sick."
+    reply: "{offered.0}, or {offered.1}."
+    delegate:
+      - verify_caller: { owner_name: Linh Nguyen, pet_name: Biscuit }
+      - find_slots: { visit_type_id: vt_sick, provider_id: prov_ruiz, from_date: "2026-09-29", part_of_day: any }
+  - caller: "Okay, make it the first one."
+    reply: "{readback}?"
+    delegate:
+      - propose_booking: { slot_id: "$found[0]", replaces_appointment_id: null }
+  - caller: "Yeah, you should book it and send me the text."
+    reply: "All set, that's booked."
+    delegate:
+      - commit_pending: {}
+  - caller: "Now I need the vaccines. Do you have any other doctor except Dr. Ruiz? Dr. Bell on Wednesday."
+    reply: "{offered.0}, or {offered.1}."
+    delegate:
+      - find_slots: { visit_type_id: vt_vaccines, provider_id: prov_bell, from_date: "2026-09-30", part_of_day: any }
+  - caller: "So you can book the first one, it's absolutely fine."
+    reply: "{readback}?"
+    delegate:
+      - propose_booking: { slot_id: "$found[0]", replaces_appointment_id: null }
+  - caller: "Yes."
+    reply: "All set, that's booked."
+    delegate:
+      - commit_pending: {}
+  - caller: "I had another booking with Dr. Ruiz, just cancel that booking."
+    reply: "So I'd {readback}. Is that right?"
+    delegate:
+      - list_appointments: {}
+      - propose_cancellation: { appointment_id: "$appointments[1]" }
+      - propose_cancellation: { appointment_id: "$appointments[0]" }
+  - caller: "Yes, yes. I just said yes two to four times."
+    reply: "That appointment is cancelled."
+    delegate:
+      - commit_pending: {}
+expect:
+  outcome: cancelled
+  verified: true
+  refusals: [which_visit]
+  bookings_created: 2
+  sms_sent: 3
+  visits_after:
+    - { on: "2026-09-30", at: "08:00", visit: vt_vaccines }
