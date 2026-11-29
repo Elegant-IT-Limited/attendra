@@ -27,6 +27,7 @@ export const BUG_ID_PATTERN = '(?:^|\\s)(?:[A-Z]{1,4}\\d*[-.]?)+[A-Za-z0-9-]*:\\
 export const SCENARIO_FILES = '900-941,1200-1299';
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
+const UNHANDLED_REPORTER = fileURLToPath(new URL('./tamallist-unhandled-reporter.mjs', import.meta.url));
 const workers = process.env.TAMALLIST_MAX_WORKERS || '4';
 /**
  * The tests that read git itself (the version endpoint in a checkout, the images workflow's build number). A release
@@ -50,9 +51,11 @@ export const STEPS = fileArg ? [bugIdStep(1, [fileArg])] : [
 
 /**
  * The failed tests in a vitest JSON report, each with its file (relative to the repository) and whether it only timed out.
- * A file that failed with no failed test (it did not load) and a missing report are errors, never timeouts.
+ * A file that failed with no failed test (it did not load) and a missing report are errors, never timeouts. So are the
+ * run's unhandled errors (tamallist-unhandled-reporter.mjs: the JSON report has no row for them), and a failed run whose
+ * report shows fewer failed tests than it counted: file "unhandled", so the deploy gate fails at once, with no rerun.
  */
-export function failuresOf(report, root) {
+export function failuresOf(report, root, unhandled = []) {
   if (!report || !Array.isArray(report.testResults)) return [{ kind: 'error', file: '?', name: '(no test report)' }];
   const timedOut = (m) => /^(?:\w*Error: )?(?:Test|Hook) timed out in \d+ms/.test(String(m).trim());
   const out = [];
@@ -66,6 +69,10 @@ export function failuresOf(report, root) {
       out.push({ kind: msgs.length && msgs.every(timedOut) ? 'timeout' : 'error', file, name: String(a.fullName ?? a.title) });
     }
   }
+  for (const e of unhandled) out.push({ kind: 'error', file: 'unhandled', name: String(e?.message ?? 'unhandled error') });
+  const shown = out.filter((f) => f.file !== 'unhandled' && f.name !== '(the file did not run)').length;
+  if (report.success === false && !out.length) out.push({ kind: 'error', file: 'unhandled', name: '(the run failed with no failed test)' });
+  else if (typeof report.numFailedTests === 'number' && report.numFailedTests > shown) out.push({ kind: 'error', file: 'unhandled', name: `(${report.numFailedTests} failed tests counted, ${shown} shown)` });
   return out;
 }
 
@@ -84,21 +91,27 @@ export function runSteps(steps, spawn = spawnSync, log = console.log) {
     log(stepLine(s));
     // a bug-ID run also writes vitest's JSON report, read for the failed tests' lines
     const reportFile = s.report ? join(tmpdir(), `tamallist-${process.pid}-${Date.now()}.json`) : null;
-    const args = reportFile ? [...s.args, '--reporter=default', '--reporter=json', `--outputFile.json=${reportFile}`] : s.args;
-    const r = spawn(s.cmd, args, { cwd: s.cwd, stdio: 'inherit', env });
+    // and the run's unhandled errors, which that report leaves out
+    const unhandledFile = reportFile ? reportFile.replace(/\.json$/, '-unhandled.json') : null;
+    const args = reportFile ? [...s.args, '--reporter=default', '--reporter=json', `--outputFile.json=${reportFile}`, `--reporter=${UNHANDLED_REPORTER}`] : s.args;
+    const stepEnv = unhandledFile ? { ...env, TAMALLIST_UNHANDLED_FILE: unhandledFile } : env;
+    const r = spawn(s.cmd, args, { cwd: s.cwd, stdio: 'inherit', env: stepEnv });
     const code = r.status ?? 128;
     if (code >= 128) {
       log(`RETRY ${s.name}: crashed (exit ${code}), once more`);
-      const again = spawn(s.cmd, args, { cwd: s.cwd, stdio: 'inherit', env });
+      const again = spawn(s.cmd, args, { cwd: s.cwd, stdio: 'inherit', env: stepEnv });
       if (again.status !== 0) failed.push(s.name);
     } else if (code !== 0) failed.push(s.name);
     if (reportFile) {
       if (failed.includes(s.name)) {
         let report = null;
         try { report = JSON.parse(readFileSync(reportFile, 'utf8')); } catch { /* no report: an error, below */ }
-        for (const f of failuresOf(report, ROOT)) log(`TAMALLIST-TEST-FAILED\t${f.kind}\t${oneLine(f.file)}\t${oneLine(f.name)}`);
+        let unhandled = [];
+        try { unhandled = JSON.parse(readFileSync(unhandledFile, 'utf8')); } catch { /* none written: none caught */ }
+        for (const f of failuresOf(report, ROOT, unhandled)) log(`TAMALLIST-TEST-FAILED\t${f.kind}\t${oneLine(f.file)}\t${oneLine(f.name)}`);
       }
       rmSync(reportFile, { force: true });
+      rmSync(unhandledFile, { force: true });
     }
     log(`${failed.includes(s.name) ? 'FAILED' : 'OK'} ${s.name}`);
   }
