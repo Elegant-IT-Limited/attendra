@@ -33,9 +33,8 @@ export function BookingRulesSection({ c, set, disabled, terms }: { c: ClinicConf
                 { value: 'earliest', label: `The earliest time with any ${vet}`, hint: 'Quickest for the caller; the visit goes to whoever is free first.' },
               ]} />
             {r.noPreference === 'usual_first' && (
-              <Field label={`Wait for the usual ${vet} up to, in days`} hint={`1 to 30. Past this, the caller is offered the earliest time with another ${vet}.`}>
-                <DaysInput disabled={disabled} value={r.usualWithinDays} onChange={(usualWithinDays) => upd({ usualWithinDays })} />
-              </Field>
+              <UsualDays label={`Wait for the usual ${vet} up to, in days`} hint={`1 to 30. Past this, the caller is offered the earliest time with another ${vet}.`}
+                disabled={disabled} value={r.usualWithinDays} onChange={(usualWithinDays) => upd({ usualWithinDays })} />
             )}
           </fieldset>
 
@@ -98,18 +97,27 @@ export function BookingRulesSection({ c, set, disabled, terms }: { c: ClinicConf
   );
 }
 
-/** A number of days, 1 to 30, that can be cleared while typing: it settles on leaving the field. */
-function DaysInput({ value, onChange, disabled, id, 'aria-describedby': describedBy }: { value: number; onChange: (days: number) => void; disabled?: boolean; id?: string; 'aria-describedby'?: string }) {
+/**
+ * A number of days, 1 to 30, that can be cleared while typing. A number out of range is said under the field as it is
+ * typed; left that way, the field goes back to the days kept and says so (D1: it went back without a word).
+ */
+function UsualDays({ label, hint, value, onChange, disabled }: { label: string; hint: string; value: number; onChange: (days: number) => void; disabled?: boolean }) {
   const [text, setText] = useState(String(value));
+  const [kept, setKept] = useState(false);
   useEffect(() => { setText(String(value)); }, [value]);
-  // Field names its control by passing these down: they go on the input itself
+  const n = Number(text);
+  const fine = text !== '' && Number.isInteger(n) && n >= 1 && n <= 30;
+  const problem = kept ? `Use 1 to 30 days. It stays at ${value}.` : fine || text === '' ? undefined : 'Use 1 to 30 days.';
   return (
-    <Input id={id} aria-describedby={describedBy} type="number" min={1} max={30} className="w-28" disabled={disabled} value={text}
-      onChange={(e) => {
-        setText(e.target.value);
-        const n = Number(e.target.value);
-        if (e.target.value !== '' && Number.isInteger(n) && n >= 1 && n <= 30) onChange(n);
-      }}
-      onBlur={() => setText(String(value))} />
+    <Field label={label} hint={hint} path="booking.usualWithinDays" error={problem}>
+      <Input type="number" min={1} max={30} className="w-28" disabled={disabled} value={text}
+        onChange={(e) => {
+          setText(e.target.value);
+          setKept(false);
+          const d = Number(e.target.value);
+          if (e.target.value !== '' && Number.isInteger(d) && d >= 1 && d <= 30) onChange(d);
+        }}
+        onBlur={() => { if (!fine) { setKept(true); setText(String(value)); } }} />
+    </Field>
   );
 }

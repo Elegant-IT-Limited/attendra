@@ -40,8 +40,10 @@ test.describe.serial('languages and a second clinic', () => {
     // a name is not a disclosure
     await page.getByLabel('Greeting').fill("Thanks for calling Maple Street. I'm Lena. How can I help?");
     await page.getByRole('button', { name: 'Save changes' }).click();
-    await expect(page.getByRole('dialog', { name: 'Not saved. Fix these first' }).getByText('the greeting must disclose that the caller is speaking with an AI assistant')).toBeVisible();
-    await page.getByRole('dialog').getByRole('button', { name: 'OK' }).click();
+    // under the greeting itself, never a dialog (batch G, D2)
+    await expect(page.getByLabel('Greeting')).toHaveAttribute('aria-invalid', 'true');
+    await expect(page.locator('#greeting-error')).toHaveText('The greeting must disclose that the caller is speaking with an AI assistant.');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
 
     await page.getByRole('button', { name: 'Use the suggested greeting' }).click();
     await page.getByRole('button', { name: 'Save changes' }).click();

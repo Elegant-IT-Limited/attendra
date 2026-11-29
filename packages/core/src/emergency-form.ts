@@ -34,7 +34,7 @@ export const EMERGENCY_WORDING = {
   fields: {
     name: { label: 'Hospital name', placeholder: 'e.g. City Pet Emergency' },
     phone: { label: 'Phone', hint: 'As you would dial it.' },
-    address: { label: 'Address', hint: 'Read to callers as written.', placeholder: 'e.g. 1200 Main Street, Denver' },
+    address: { label: 'Address', hint: 'At least 5 characters. Read to callers as written.', placeholder: 'e.g. 1200 Main Street, Denver' },
     allDay: { label: 'Open 24 hours', hint: 'Turn off for a hospital that only takes emergencies part of the day, like evenings and nights.' },
     hospitalHours: { from: 'Every day from', to: 'to', note: 'A closing time before the opening time runs past midnight.' },
     line: { label: 'Emergency line', hint: 'The clinic\'s line or an on-call mobile that a person answers. Callers are put through to it live.' },

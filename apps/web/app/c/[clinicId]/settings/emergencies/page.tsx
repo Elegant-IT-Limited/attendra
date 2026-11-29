@@ -71,7 +71,7 @@ export default function EmergencySettingsPage() {
         <Field label={W.fields.name.label} htmlFor={`${id}-name`}><Input id={`${id}-name`} maxLength={EMERGENCY_LIMITS.name.max} value={h.name} placeholder={W.fields.name.placeholder} onChange={(e) => onChange({ ...h, name: e.target.value })} /></Field>
         <Field label={W.fields.phone.label} hint={W.fields.phone.hint} htmlFor={`${id}-phone`}><PhoneInput id={`${id}-phone`} value={h.phone} autoComplete="off" placeholder={phonePlaceholder} onValue={(phone) => onChange({ ...h, phone })} onBlur={(e) => onChange({ ...h, phone: asE164(c, e.target.value) })} /></Field>
       </div>
-      <Field label={W.fields.address.label} hint={W.fields.address.hint} htmlFor={`${id}-address`}><Input id={`${id}-address`} maxLength={EMERGENCY_LIMITS.address.max} value={h.address} placeholder={W.fields.address.placeholder} onChange={(e) => onChange({ ...h, address: e.target.value })} /></Field>
+      <Field label={W.fields.address.label} hint={W.fields.address.hint} htmlFor={`${id}-address`}><Input id={`${id}-address`} minLength={EMERGENCY_LIMITS.address.min} maxLength={EMERGENCY_LIMITS.address.max} autoComplete="off" value={h.address} placeholder={W.fields.address.placeholder} onChange={(e) => onChange({ ...h, address: e.target.value })} /></Field>
       <Switch id={`${id}-24h`} label={W.fields.allDay.label} hint={W.fields.allDay.hint} checked={!h.hours} onCheckedChange={(on) => onChange({ ...h, hours: on ? null : { open: '18:00', close: '08:00' } })} />
       {h.hours && (
         <div className="flex flex-wrap items-center gap-2 text-sm">
