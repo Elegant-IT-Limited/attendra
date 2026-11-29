@@ -97,4 +97,19 @@ describe('G8: a move checks the visit it replaces is as read back', () => {
     const moved = await scheduler.book(DEMO_CLINIC.id, { patientId: ids.maria!, slot: slotAt('16:30'), callId, idempotencyKey: 'k-g8-4', replacesAppointmentId: first.appointment.id, expectedStartsAt: new Date(readBack.getTime() + 3_600_000) });
     expect(moved).toMatchObject({ status: 'booked', replaced: true });
   });
+
+  it('G8: the team gave the visit to another vet at the same time after the read-back: the move is refused as changed (REVIEW-G8a)', async () => {
+    const first = await scheduler.book(DEMO_CLINIC.id, { patientId: ids.maria!, slot: slotAt('11:00'), callId, idempotencyKey: 'rv-g8-1' });
+    if (first.status !== 'booked') throw new Error(first.status);
+    const other = DEMO_CLINIC.providers.find((p) => p.id !== 'prov_okafor')!.id;
+    await t.owner.execute(sql`update appointments set provider_id = ${other} where id = ${first.appointment.id}`);
+    const r = await scheduler.book(DEMO_CLINIC.id, { patientId: ids.maria!, slot: slotAt('12:30'), callId, idempotencyKey: 'rv-g8-2', replacesAppointmentId: first.appointment.id, expectedStartsAt: first.appointment.start, expectedProviderId: first.appointment.providerId });
+    expect(r.status).toBe('visit_changed');
+    // changed between the first check and the transaction: undone the same way
+    const racing = new BuiltinScheduler(t.db);
+    (racing as unknown as { stillAsReadBack: () => Promise<boolean> }).stillAsReadBack = async () => true;
+    expect(await racing.book(DEMO_CLINIC.id, { patientId: ids.maria!, slot: slotAt('12:30'), callId, idempotencyKey: 'rv-g8-3', replacesAppointmentId: first.appointment.id, expectedStartsAt: first.appointment.start, expectedProviderId: first.appointment.providerId })).toEqual({ status: 'visit_changed' });
+    // with the vet it has now, the move goes through
+    expect(await scheduler.book(DEMO_CLINIC.id, { patientId: ids.maria!, slot: slotAt('12:30'), callId, idempotencyKey: 'rv-g8-4', replacesAppointmentId: first.appointment.id, expectedStartsAt: first.appointment.start, expectedProviderId: other })).toMatchObject({ status: 'booked', replaced: true });
+  });
 });

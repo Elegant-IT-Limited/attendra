@@ -37,6 +37,7 @@ async function moveReadBack(lang: 'en' | 'es') {
 }
 
 const staffMoves = (id: string) => w.t.owner.execute(sql`update appointments set starts_at = starts_at + interval '7 days', ends_at = ends_at + interval '7 days', updated_at = now() where id = ${id}`);
+const staffReassigns = (id: string) => w.t.owner.execute(sql`update appointments set provider_id = 'prov_ruiz', updated_at = now() where id = ${id}`);
 const staffCancels = (id: string) => w.t.owner.execute(sql`update appointments set status = 'cancelled', cancelled_at = now(), updated_at = now() where id = ${id}`);
 const booked = async (patientId: string) => (await w.backend.scheduler.upcoming(clinic.id, patientId, FROM)).map((a) => a.start.toISOString());
 
@@ -88,5 +89,32 @@ describe('G8: a move or swap checks the visit has not changed since its read-bac
     const out = await c.delegate([{ tool: 'commit_pending', args: {} }]);
     expect(out.errors).toEqual([null]);
     expect(await booked(biscuit)).not.toContain(visit.start.toISOString());
+  });
+
+  it('G8: the team gave the visit to another vet at the same time after the read-back: the move is refused, and the visit stays with that vet', async () => {
+    const { c, biscuit, visit } = await moveReadBack('en');
+    await staffReassigns(visit.id);
+    c.caller('Yes, please.');
+    const out = await c.delegate([{ tool: 'commit_pending', args: {} }]);
+    expect(out.errors).toEqual(['visit_changed']);
+    expect(await booked(biscuit)).toEqual([visit.start.toISOString()]);
+    expect((await w.backend.scheduler.upcoming(clinic.id, biscuit, FROM))[0]!.providerId).toBe('prov_ruiz');
+    expect(said(out)).toContain('That visit was just changed at the clinic, so nothing was changed.');
+  });
+
+  it('G8: in Spanish, a visit given to another pet that the team gave to another vet meanwhile: refused, and nobody gets the old vet', async () => {
+    const { c, biscuit, visit } = await moveReadBack('es');
+    c.caller('No, mejor dele esa cita a Mochi.');
+    const proposed = await c.delegate([{ tool: 'move_visit_to_pet', args: { appointment_id: visit.id, pet_name: 'Mochi' } }]);
+    expect(proposed.errors).toEqual([null]);
+    c.readBack('¿Lo hago?');
+    await staffReassigns(visit.id);
+    c.caller('Sí.');
+    const out = await c.delegate([{ tool: 'commit_pending', args: {} }]);
+    expect(out.errors).toEqual(['visit_changed']);
+    expect(await booked(biscuit)).toEqual([visit.start.toISOString()]);
+    const withBell = (await w.t.owner.execute(sql`select count(*)::int as n from appointments where clinic_id = ${clinic.id} and starts_at = ${visit.start.toISOString()} and provider_id = 'prov_bell' and status = 'booked'`)).rows[0] as { n: number };
+    expect(withBell.n).toBe(0);
+    expect(said(out)).toContain('Esa cita acaba de cambiar en la clínica, así que no se cambió nada.');
   });
 });
