@@ -29,7 +29,7 @@ turns:
   - caller: Yes.
     reply: "Mochi is booked for {booked}. No food after midnight the night before."
     delegate:
-      - commit_pending: {}
+      - commit_pending: { caller_answer: "yes" }
 expect:
   outcome: booked
   verified: true

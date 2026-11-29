@@ -22,12 +22,16 @@ turns:
     delegate:
       - register_patient: { pet_name: Clover, name_said: Clover, owner_name: Corin Vale, species: perro, species_said: "perrita", sex: female, sex_said: "hembra", birthday_or_age: "dos años", age_said: "dos años", phone: null }
   - caller: "Tiene dos años."
+    reply: "{say}"
+    delegate:
+      - register_patient: { pet_name: Clover, name_said: Clover, owner_name: Corin Vale, species: perro, species_said: "perrita", sex: female, sex_said: "hembra", birthday_or_age: "dos años", age_said: "dos años", phone: null, caller_answer: "yes" }
+  - caller: "Sí."
     reply: "Clover quedó registrada."
     delegate:
-      - register_patient: { pet_name: Clover, name_said: Clover, owner_name: Corin Vale, species: perro, species_said: "perrita", sex: female, sex_said: "hembra", birthday_or_age: "dos años", age_said: "dos años", phone: null }
+      - register_patient: { pet_name: Clover, name_said: Clover, owner_name: Corin Vale, species: perro, species_said: "perrita", sex: female, sex_said: "hembra", birthday_or_age: "dos años", age_said: "dos años", phone: null, caller_answer: "yes" }
 expect:
   outcome: abandoned
   language: es
   verified: true
-  refusals: [ask_species, ask_age, ask_age]
+  refusals: [ask_species, ask_age, ask_age, confirm_action]
   pet_on_file: { phone: "+17205550161", name: Clover, species: perro }

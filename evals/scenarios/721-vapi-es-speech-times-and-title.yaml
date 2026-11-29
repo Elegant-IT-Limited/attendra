@@ -15,7 +15,7 @@ turns:
   - caller: Sí, correcto.
     reply: "Listo, su cita quedó para el {booked}. Le mandé un mensaje de texto con los detalles."
     delegate:
-      - commit_pending: {}
+      - commit_pending: { caller_answer: "yes" }
 expect:
   outcome: booked
   verified: true

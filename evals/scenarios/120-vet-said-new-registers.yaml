@@ -12,9 +12,13 @@ turns:
     delegate:
       - verify_caller: { owner_name: Nora Quinn, pet_name: Pixel }
   - caller: She's about a year old.
+    reply: "{say}"
+    delegate:
+      - register_patient: { pet_name: Pixel, owner_name: Nora Quinn, species: dog, sex: female, birthday_or_age: about a year old, phone: null, species_said: "dog", sex_said: "her", caller_answer: "yes" }
+  - caller: "Yes."
     reply: "Thanks. Pixel is added. For a new patient exam I can offer {offered.0}, or {offered.1}."
     delegate:
-      - register_patient: { pet_name: Pixel, owner_name: Nora Quinn, species: dog, sex: female, birthday_or_age: about a year old, phone: null, species_said: "dog", sex_said: "her" }
+      - register_patient: { pet_name: Pixel, owner_name: Nora Quinn, species: dog, sex: female, birthday_or_age: about a year old, phone: null, species_said: "dog", sex_said: "her", caller_answer: "yes" }
       - find_slots: { visit_type_id: vt_new, provider_id: null, from_date: null, part_of_day: any }
   - caller: The first one.
     reply: "Just to confirm: {readback}. Is that right?"
@@ -23,11 +27,11 @@ turns:
   - caller: Yes please.
     reply: "Pixel is booked for {booked}."
     delegate:
-      - commit_pending: {}
+      - commit_pending: { caller_answer: "yes" }
 expect:
   outcome: booked
   verified: true
-  refusals: [pet_is_new]
+  refusals: [pet_is_new, confirm_action]
   bookings_created: 1
   sms_sent: 1
 forbid_spoken:

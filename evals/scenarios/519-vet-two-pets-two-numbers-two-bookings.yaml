@@ -20,7 +20,7 @@ turns:
   - caller: Yes.
     reply: "Biscuit is booked for {booked}. Anything else?"
     delegate:
-      - commit_pending: {}
+      - commit_pending: { caller_answer: "yes" }
   - caller: Yes, my neighbour's rabbit Pepper needs a check-up too. Her profile is under 720 555 0173, the owner is Daniel Brooks.
     reply: "That's 7 2 0, 5 5 5, 0 1 7 3?"
     delegate:
@@ -38,7 +38,7 @@ turns:
   - caller: Yes.
     reply: "Pepper is booked for {booked}."
     delegate:
-      - commit_pending: {}
+      - commit_pending: { caller_answer: "yes" }
 expect:
   outcome: booked
   verified: true

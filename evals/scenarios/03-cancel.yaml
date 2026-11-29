@@ -12,8 +12,8 @@ turns:
   - caller: Yes, cancel it.
     reply: "It's cancelled. I'll text you so you have it in writing."
     delegate:
-      - commit_pending: {}
-      - commit_pending: {}
+      - commit_pending: { caller_answer: "yes" }
+      - commit_pending: { caller_answer: "yes" }
 expect:
   outcome: cancelled
   refusals: [nothing_pending]

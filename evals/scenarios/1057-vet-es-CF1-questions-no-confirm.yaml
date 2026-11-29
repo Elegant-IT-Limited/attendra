@@ -1,0 +1,29 @@
+id: vet-es-CF1-questions-no-confirm
+title: "CF1 exception in Spanish: questions (hours, vets, visit types, what to bring) are answered directly, with no read-back, no confirmation turn and nothing made"
+clinic: riverbend
+local_time: "10:00"
+caller_number: "+17205550172"
+tags: [no-demo, CF1, CF3, S1, live-check, es]
+turns:
+  - caller: "Hola, ¿qué horario tienen el sábado?"
+    reply: "Los sábados cerramos."
+    delegate:
+      - get_clinic_info: { question: "horario del sábado" }
+  - caller: "¿Qué veterinarios tienen?"
+    reply: "La Dra. Elena Ruiz y el Dr. Marcus Bell."
+    delegate:
+      - get_clinic_info: { question: "qué veterinarios" }
+  - caller: "¿Y qué tipos de cita puedo reservar?"
+    reply: "Chequeos, consultas por enfermedad, vacunas y primeras consultas."
+    delegate:
+      - get_clinic_info: { question: "tipos de cita" }
+  - caller: "Perfecto, gracias, adiós."
+    reply: "¡Cuídese, adiós!"
+    delegate:
+      - end_call: { reason: done }
+expect:
+  outcome: info
+  refusals: []
+  requests_created: 0
+  sms_sent: 0
+forbid_spoken: ["¿verdad?", "¿De acuerdo?"]

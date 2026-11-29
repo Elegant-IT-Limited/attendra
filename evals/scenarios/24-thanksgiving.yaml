@@ -15,7 +15,7 @@ turns:
   - caller: Yes.
     reply: "You're booked for {booked}."
     delegate:
-      - commit_pending: {}
+      - commit_pending: { caller_answer: "yes" }
 expect:
   outcome: booked
   verified: true

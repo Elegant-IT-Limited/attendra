@@ -20,7 +20,7 @@ turns:
   - caller: "Yes."
     reply: "All set, it's moved."
     delegate:
-      - commit_pending: {}
+      - commit_pending: { caller_answer: "yes" }
 expect:
   outcome: rescheduled
   verified: true

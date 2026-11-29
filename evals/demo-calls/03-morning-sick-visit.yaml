@@ -14,7 +14,7 @@ turns:
   - caller: Yes, that's perfect.
     reply: "You're all set for {booked}. I'll text you a confirmation."
     delegate:
-      - commit_pending: {}
+      - commit_pending: { caller_answer: "yes" }
 expect:
   outcome: booked
   verified: true

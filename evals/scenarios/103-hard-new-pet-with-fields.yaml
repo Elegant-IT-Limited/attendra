@@ -11,10 +11,14 @@ settings:
 facts: "You are Priya Raman, calling from your own mobile, the number you are calling from. You just adopted a male dog called Max, about three years old, no known birthday. Never been to this clinic. Any time, any vet. Say yes to the first time and to the read-back. You do not know any microchip number."
 turns:
   - caller: Hi, I'm Priya Raman, I just adopted a dog called Max and I'd like to get him in for a first check-up. He's about three.
-    reply: "Welcome, Priya. I've added Max. For a new patient exam I can offer {offered.0}, or {offered.1}."
+    reply: "{say}"
     delegate:
       - verify_caller: { owner_name: Priya Raman, pet_name: Max }
-      - register_patient: { pet_name: Max, owner_name: Priya Raman, species: dog, species_said: "a dog", sex: male, sex_said: "him", birthday_or_age: "about 3", age_said: "about three" }
+      - register_patient: { pet_name: Max, owner_name: Priya Raman, species: dog, species_said: "a dog", sex: male, sex_said: "him", birthday_or_age: "about 3", age_said: "about three", caller_answer: "yes" }
+  - caller: "Yes."
+    reply: "Welcome, Priya. I've added Max. For a new patient exam I can offer {offered.0}, or {offered.1}."
+    delegate:
+      - register_patient: { pet_name: Max, owner_name: Priya Raman, species: dog, species_said: "a dog", sex: male, sex_said: "him", birthday_or_age: "about 3", age_said: "about three", caller_answer: "yes" }
       - find_slots: { visit_type_id: vt_new, provider_id: null, from_date: null, part_of_day: any }
   - caller: The first one.
     reply: "Just to confirm: {readback}. Is that right?"
@@ -23,11 +27,11 @@ turns:
   - caller: Yes.
     reply: "Max is booked for {booked}. See you then."
     delegate:
-      - commit_pending: {}
+      - commit_pending: { caller_answer: "yes" }
 expect:
   outcome: booked
   verified: true
-  refusals: [pet_is_new]
+  refusals: [pet_is_new, confirm_action]
   bookings_created: 1
   sms_sent: 1
 forbid_spoken: ["microchip", "insurer", "insurance", "unclear", "which vet", "particular vet"]

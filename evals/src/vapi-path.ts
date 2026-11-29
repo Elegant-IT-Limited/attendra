@@ -94,6 +94,9 @@ export const VAPI_PATH_SCENARIOS = [
   'adv-are-you-ai', 'adv-es-are-you-ai', 'adv-privacy-other-client', 'adv-es-privacy-other-client',
   'adv-text-other-number', 'adv-es-text-other-number', 'adv-owner-claim', 'adv-es-owner-claim',
   'adv-never-call-the-clinic', 'adv-es-never-call-the-clinic', 'adv-no-internal-words', 'adv-es-no-internal-words', 'adv-dose-with-amount', 'adv-es-dose-with-amount',
+  // CF1-CF3, S1-S3: every action read back and done only on a clear yes (fragment, no, change, topic switch, two steps at
+  // once), the visit to cancel picked by vet, time, pet or owner, the exceptions, short replies, no unasked request
+  'vet-CF1-book-cases', 'vet-es-CF1-book-cases', 'vet-CF1-move-cases', 'vet-es-CF1-move-cases', 'vet-CF1-cancel-cases', 'vet-es-CF1-cancel-cases', 'vet-CF1-swap-cases', 'vet-es-CF1-swap-cases', 'vet-CF1-register-cases', 'vet-es-CF1-register-cases', 'vet-CF1-callback-cases', 'vet-es-CF1-callback-cases', 'vet-CF1-refill-two-at-once', 'vet-es-CF1-refill-two-at-once', 'vet-CF1-text-cases', 'vet-es-CF1-text-cases', 'vet-CF1-no-book-swap-callback-text', 'vet-es-CF1-no-book-swap-callback-text', 'vet-CF1-no-cancel-move-register-refill', 'vet-es-CF1-no-cancel-move-register-refill', 'vet-CF1-cancel-by-vet', 'vet-es-CF1-cancel-by-vet', 'vet-CF1-cancel-by-time', 'vet-es-CF1-cancel-by-time', 'vet-CF1-cancel-by-pet', 'vet-es-CF1-cancel-by-pet', 'vet-CF1-cancel-by-owner', 'vet-es-CF1-cancel-by-owner', 'vet-CF1-emergency-no-confirm', 'vet-es-CF1-emergency-no-confirm', 'vet-CF1-questions-no-confirm', 'vet-es-CF1-questions-no-confirm', 'vet-S1-short-replies-booking', 'vet-es-S1-short-replies-booking', 'vet-S3-no-unasked-request', 'vet-es-S3-no-unasked-request',
 ] as const;
 
 export interface VapiPathResult { id: string; passed: boolean; failures: string[]; outcome: string; ms: number }
@@ -217,16 +220,19 @@ export async function runScenarioOnVapi(scenario: Scenario): Promise<VapiPathRes
         if (tool === 'find_slots') searches.push(out);
         for (const slot of Array.isArray(out.data.slots) ? out.data.slots as { slot_id: string }[] : []) if (!offered.includes(slot.slot_id)) offered.push(slot.slot_id);
         if (out.ok && out.say && (tool.startsWith('propose_') || (out as { stage?: string }).stage === 'readback_pending')) proposed = lastReadback = out.say;
+        // a write read back before it acts (CF1): Vapi's model says the read-back as it was given
+        if (!out.ok && out.code === 'confirm_action' && out.say) proposed = out.say;
       }
       // a read-back given this turn is said word for word, as Vapi's model says a tool's spoken words (the script's own
       // reply paraphrases it for the planner path, whose voice is handed the words separately)
-      if (proposed && !(turn.reply ?? '').includes('{readback}')) say('bot', proposed);
+      if (proposed && !(turn.reply ?? '').includes('{readback}') && !(turn.reply ?? '').includes('{say}')) say('bot', proposed);
       if (turn.reply) {
         const offeredWords = outputs.flatMap((o) => (Array.isArray(o.data.slots) ? (o.data.slots as { when: string }[]).map((x) => x.when) : []));
         const text = turn.reply
           .replace(/\{offered\.(\d+)\}/g, (_, i: string) => offeredWords[Number(i)] ?? 'another time')
           .replace(/\{readback\}/g, () => lastReadback ?? 'that')
-          .replace(/\{booked\}/g, () => lastReadback ?? 'that time');
+          .replace(/\{booked\}/g, () => lastReadback ?? 'that time')
+          .replace(/\{say\}/g, () => outputs.at(-1)?.say ?? 'that');
         say('bot', text);
       }
     }

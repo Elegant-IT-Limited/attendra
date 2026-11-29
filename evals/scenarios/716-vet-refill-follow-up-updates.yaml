@@ -6,20 +6,33 @@ caller_number: "+17205550173"
 tags: [no-demo, call-quality, requests]
 turns:
   - caller: Hi, Daniel Brooks. My rabbit Pepper needs a refill of this.
-    reply: "I've sent the refill request to the team; they'll review it and get back to you."
+    reply: "{say}"
     delegate:
       - verify_caller: { owner_name: Daniel Brooks, pet_name: Pepper }
-      - create_refill_request: { medication: this, pharmacy: pick up at the clinic, callback_number: null, text_updates: false }
+      - create_refill_request: { medication: this, pharmacy: pick up at the clinic, callback_number: null, text_updates: false, caller_answer: "yes" }
+  - caller: "Yes."
+    reply: "I've sent the refill request to the team; they'll review it and get back to you."
+    delegate:
+      - create_refill_request: { medication: this, pharmacy: pick up at the clinic, callback_number: null, text_updates: false, caller_answer: "yes" }
   - caller: No, but let me finish. I want to say she needs a refill of her meloxicam.
+    reply: "{say}"
+    delegate:
+      - create_refill_request: { medication: meloxicam, pharmacy: pick up at the clinic, callback_number: null, text_updates: false, caller_answer: "yes" }
+  - caller: "Yes."
     reply: "Thanks, I've updated the refill request with that; the team will review it and get back to you."
     delegate:
-      - create_refill_request: { medication: meloxicam, pharmacy: pick up at the clinic, callback_number: null, text_updates: false }
+      - create_refill_request: { medication: meloxicam, pharmacy: pick up at the clinic, callback_number: null, text_updates: false, caller_answer: "yes" }
   - caller: And can someone call me about my new puppy too?
+    reply: "{say}"
+    delegate:
+      - create_callback: { reason: "Wants to talk about a new puppy", callback_number: null, topic: null, caller_answer: "yes" }
+  - caller: "Yes."
     reply: "Okay, I've passed that on to the team."
     delegate:
-      - create_callback: { reason: "Wants to talk about a new puppy", callback_number: null, topic: null }
+      - create_callback: { reason: "Wants to talk about a new puppy", callback_number: null, topic: null, caller_answer: "yes" }
 expect:
   outcome: task_created
+  refusals: [confirm_action, confirm_action]
   verified: true
   requests_created: 2
   returned: ["updated the refill request"]

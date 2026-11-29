@@ -6,15 +6,20 @@ caller_number: "+17205550166"
 tags: [no-demo, tester-call, identity, es]
 turns:
   - caller: Hola, soy Corin Vale. Quiero registrar a mi gata nueva Tango, tiene dos años.
+    reply: "{say}"
+    delegate:
+      - register_patient: { pet_name: Tango, owner_name: Corin Vale, species: gato, sex: female, birthday_or_age: dos años, phone: null, species_said: "gata", sex_said: "gata", caller_answer: "yes" }
+  - caller: "Sí."
     reply: "Tango quedó registrada."
     delegate:
-      - register_patient: { pet_name: Tango, owner_name: Corin Vale, species: gato, sex: female, birthday_or_age: dos años, phone: null, species_said: "gata", sex_said: "gata" }
+      - register_patient: { pet_name: Tango, owner_name: Corin Vale, species: gato, sex: female, birthday_or_age: dos años, phone: null, species_said: "gata", sex_said: "gata", caller_answer: "yes" }
   - caller: ¿Puede hacer otra cita?
     reply: "¿Para Tango o para otra mascota?"
     delegate:
       - verify_caller: { owner_name: null, pet_name: null, phone: null }
 expect:
   outcome: abandoned
+  refusals: [confirm_action]
   verified: true
   language: es
   returned: ["¿Para Tango o para otra mascota?"]

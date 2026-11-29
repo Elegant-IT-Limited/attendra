@@ -1,0 +1,47 @@
+id: vet-CF1-swap-cases
+title: "CF1/CF3: a visit given to another pet is one read-back and one yes for both pets; a fragment swaps nothing, a question in between settles it first"
+clinic: riverbend
+local_time: "10:00"
+caller_number: "+17205550172"
+tags: [no-demo, CF1, CF3, live-check]
+turns:
+  - caller: "Hi, Linh Nguyen, for Biscuit. Can he see Dr. Bell on Thursday for a sick visit?"
+    reply: "{offered.0}, or {offered.1}."
+    delegate:
+      - verify_caller: { owner_name: Linh Nguyen, pet_name: Biscuit }
+      - find_slots: { visit_type_id: vt_sick, provider_id: prov_bell, from_date: "2026-10-01", part_of_day: any }
+  - caller: "The first one."
+    reply: "{readback}?"
+    delegate:
+      - propose_booking: { slot_id: "$found[0]", replaces_appointment_id: null }
+  - caller: "Yes."
+    reply: "Done."
+    delegate:
+      - commit_pending: { caller_answer: "yes" }
+  - caller: "Actually, can you give that slot to Mochi instead?"
+    reply: "So I’d {readback}. Shall I go ahead?"
+    delegate:
+      - list_appointments: {}
+      - move_visit_to_pet: { appointment_id: "$appointments[0]", pet_name: Mochi }
+  - caller: "Mochi, er..."
+    reply: "Shall I go ahead?"
+    delegate:
+      - commit_pending: { caller_answer: "unclear" }
+  - caller: "Does Dr. Bell see cats?"
+    reply: "{say}"
+    delegate:
+      - get_clinic_info: { question: "does Dr. Bell see cats" }
+  - caller: "Yes, please."
+    reply: "All set."
+    delegate:
+      - commit_pending: { caller_answer: "yes" }
+expect:
+  outcome: booked
+  verified: true
+  refusals: [no_clear_yes]
+  bookings_created: 2
+  sms_sent: 2
+  sms_vars: [{ pet: Biscuit }, { pet: Mochi }]
+  returned: ["from Biscuit to Mochi"]
+  visits_after:
+    - { on: "2026-10-01", at: "08:00", visit: vt_sick }

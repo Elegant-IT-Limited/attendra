@@ -1,0 +1,28 @@
+id: vet-CF1-text-cases
+title: "CF1/CF3: a text offered goes only on the caller's clear yes as the voice heard it; 'Hmm' is asked once more and sends nothing; the caller then asks for another text, which is its own yes (exception 3): it goes at once, with no second question"
+clinic: riverbend
+local_time: "10:00"
+caller_number: "+17205550172"
+tags: [no-demo, CF1, CF3, texts, live-check]
+turns:
+  - caller: "Where are you? What is the address?"
+    reply: "{say}"
+    delegate:
+      - get_clinic_info: { question: "where is the clinic address" }
+      - send_text: { kind: directions, ref: null, to: null }
+  - assistant: "We're at 88 Riverbend Road. Would you like me to text that to the number you're calling from?"
+  - caller: "Hmm."
+    reply: "{say}"
+    delegate:
+      - send_text: { kind: directions, ref: null, to: null, caller_answer: "unclear" }
+  - assistant: "Just to be sure: shall I text it to the number you're calling from?"
+  - caller: "Actually, can you text me your hours instead?"
+    reply: "I'm texting it to you now."
+    delegate:
+      - get_clinic_info: { question: "opening hours" }
+      - send_text: { kind: hours, ref: null, to: null, caller_answer: "change" }
+expect:
+  outcome: info
+  refusals: [consent_required, text_yes_again]
+  sms_sent: 1
+  sms_templates: [hours]

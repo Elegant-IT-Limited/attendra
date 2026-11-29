@@ -15,7 +15,7 @@ turns:
   - caller: Sí, está bien.
     reply: "Listo, el equipo le llamará por la factura."
     delegate:
-      - create_callback: { reason: question about a bill, callback_number: null }
+      - create_callback: { reason: question about a bill, callback_number: null, caller_answer: "yes" }
 expect:
   outcome: task_created
   refusals: [no_rule]

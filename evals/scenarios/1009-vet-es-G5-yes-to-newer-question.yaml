@@ -25,11 +25,11 @@ turns:
   - caller: "Sí."
     reply: "Solo para confirmar: ¿le reservo {offered.0} con la Dra. Elena Ruiz?"
     delegate:
-      - commit_pending: {}
+      - commit_pending: { caller_answer: "yes" }
   - caller: "Sí, la del jueves."
     reply: "Listo."
     delegate:
-      - commit_pending: {}
+      - commit_pending: { caller_answer: "yes" }
 expect:
   outcome: booked
   language: es
