@@ -5,7 +5,7 @@ local_time: "10:00"
 caller_number: "+17205550181"
 tags: [no-demo, CF1, CF3, S2, live-check]
 turns:
-  - caller: "Hi, I'm Nora Quinn. I'd like to register my new dog, Pixel. She's a girl, three years old."
+  - caller: "Hi, I'm Nora Quinn, on the number I'm calling from. I'd like to register my new dog, Pixel. She's a girl, three years old."
     reply: "{say}"
     delegate:
       - register_patient: { pet_name: Pixel, owner_name: Nora Quinn, species: dog, sex: female, phone: null, species_said: "dog", sex_said: "girl", birthday_or_age: "3", age_said: "three years old" }

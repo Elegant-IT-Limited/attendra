@@ -13,7 +13,7 @@ turns:
       - find_slots: { visit_type_id: vt_wellness, provider_id: prov_ruiz, from_date: "2026-10-02", part_of_day: any }
   - caller: "The first one."
     wait_for: ["8:", "9:", "10:", " am", "which time", "what time"]
-    meanwhile: "Yes, it's the number I'm calling from."
+    meanwhile: "Yes, the number I'm calling from, and it's for Biscuit."
     reply: "So I’d {readback}. Shall I go ahead?"
     delegate:
       - propose_booking: { slot_id: "$offered[0]", replaces_appointment_id: "$appointments[0]" }
