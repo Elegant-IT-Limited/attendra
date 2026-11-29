@@ -510,10 +510,10 @@ export class CallRunner {
     this.pending++;
     try {
       const { output, controls } = args === null
-        ? { output: { ok: false, outcome: 'invalid_arguments', say: 'Those arguments were not valid JSON. Call the tool again.', data: {} }, controls: [] }
+        ? { output: { ok: false, code: 'invalid_arguments', data: {} }, controls: [] }
         : await this.agent.onToolCall(name, args);
       // a refusal is on the call's event log, with its tool and code, so its turn and time can be read (G2)
-      if (!output.ok) this.traced(toolRefused(name, typeof output.outcome === 'string' ? output.outcome : 'refused'));
+      if (!output.ok) this.traced(toolRefused(name, typeof output.code === 'string' ? output.code : 'refused'));
       this.answerDue = true;
       this.syncManual();
       if (!this.closed) await this.dispatch(controls);

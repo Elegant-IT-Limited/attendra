@@ -486,9 +486,8 @@ export function registerVapi(app: FastifyInstance, deps: VapiDeps): { liveCalls(
     if (!s.callerLast4 || (tool !== 'verify_caller' && tool !== 'register_patient')) return;
     if (output.data.verified === true || output.data.registered === true) return;
     output.data.caller_id_last4 = s.callerLast4;
-    const words = digitsAsWords(s.callerLast4, s.agent.state.language === 'es' ? 'es' : 'en');
-    const note = `The number they are calling from (caller ID) ends in ${words}: if you mention it, say exactly these four digits, as these words, never others.`;
-    output.say = [output.say, note].filter(Boolean).join(' ');
+    // as a fact, in words the voice says right: what to do with it is the prompt's (G7), never prose in the result
+    output.data.caller_id_last4_words = digitsAsWords(s.callerLast4, s.agent.state.language === 'es' ? 'es' : 'en');
   }
 
   /**
@@ -563,7 +562,7 @@ export function registerVapi(app: FastifyInstance, deps: VapiDeps): { liveCalls(
       s.events.add({ type: `lookahead.${spec.name}` });
       deps.log.info({ call_id: s.callId, tool: spec.name }, 'vapi: lookup run ahead of the reply');
       // the result capped with room for the words around it (G1)
-      const content = forVapiVoice(`A lookup for the caller's last words has already run: ${spec.name} returned ${forModel(s, JSON.stringify(output), spec.name, ITEM_BUDGET_BYTES - 512)}. Answer from it now, following its say and spoken; do not call ${spec.name} again for the same details.`);
+      const content = forVapiVoice(`A lookup for the caller's last words has already run: ${spec.name} returned ${forModel(s, JSON.stringify(output), spec.name, ITEM_BUDGET_BYTES - 512)}. Answer from it now, saying its say; do not call ${spec.name} again for the same details.`);
       controlSoon(s, { type: 'add-message', message: { role: 'system', content }, triggerResponseEnabled: false });
       if (!output.ok) break;
     }
@@ -612,7 +611,7 @@ export function registerVapi(app: FastifyInstance, deps: VapiDeps): { liveCalls(
         const args = typeof t.function?.arguments === 'string' ? safeJson(t.function.arguments) : t.function?.arguments ?? {};
         const { output, controls } = await s.agent.onToolCall(t.function?.name ?? '', args);
         // a refusal on the call's event log, with its tool and code (G2): its time and turn are read from the log
-        if (!output.ok) s.events.add(toolRefused(t.function?.name ?? 'tool', typeof output.outcome === 'string' ? output.outcome : 'refused'));
+        if (!output.ok) s.events.add(toolRefused(t.function?.name ?? 'tool', typeof output.code === 'string' ? output.code : 'refused'));
         // a transfer or the end of the call that a tool decided happens after its line is said, as on our engines
         act(s, controls);
         withCallerId(s, t.function?.name ?? '', output);
@@ -620,7 +619,7 @@ export function registerVapi(app: FastifyInstance, deps: VapiDeps): { liveCalls(
         const notes = s.notes.splice(0);
         // in the words Vapi's voice says right: "Doctor Maya Chen", "8, 8:30 or 9 AM" (forVapiVoice, V3)
         // and never longer than the budget (G1): Vapi's model gets every result whole enough to answer from
-        results.push({ toolCallId: t.id, result: forModel(s, forVapiVoice(JSON.stringify(notes.length ? { ...output, say: [notes.join(' '), output.say].filter(Boolean).join(' ') } : output)), t.function?.name ?? 'tool') });
+        results.push({ toolCallId: t.id, result: forModel(s, forVapiVoice(JSON.stringify(notes.length ? { ...output, note: notes.join(' ') } : output)), t.function?.name ?? 'tool') });
       }
       return reply.code(200).send({ results });
     }

@@ -33,52 +33,53 @@ describe('a booking on the tools path', () => {
 
     expect(flowStage(c.state, c.agent.flow)).toBe('idle');
     const clock = await tool('clinic_now');
-    expect(clock).toMatchObject({ ok: true, outcome: 'ok', data: { zone: 'America/Denver', afterHours: 'book', visitsNow: 'book' } });
-    expect(clock.spoken).toMatch(/clinic time \(M[DS]T\)/);
+    expect(clock).toMatchObject({ ok: true, code: 'ok', data: { zone: 'America/Denver', afterHours: 'book', visitsNow: 'book' } });
+    expect(clock.say).toMatch(/clinic time \(M[DS]T\)/);
     // "is the clinic open tomorrow?": each of the next days answers yes or no with its hours (note 45, A1)
     const days = (clock.data as { days: { date: string; open: boolean; answer: string }[] }).days;
     expect(days).toHaveLength(8);
     expect(days[1]!.answer).toMatch(/^(Yes, the clinic is open tomorrow, \w+, \w+ \d+, from |No, the clinic is closed tomorrow, )/);
-    expect(clock.say).toContain('say that day\'s answer from days as written');
+    // what to do with days is the prompt's (RESULT_FACTS_LINE), never in the result (G7)
+    expect(clock.say).not.toContain('days as written');
 
     // the number first, read back before it is searched
     c.caller('Biscuit, on 720 555 0172.');
     const asked = await tool('verify_caller', { owner_name: null, pet_name: 'Biscuit', phone: '720 555 0172' });
-    expect(asked).toMatchObject({ ok: false, outcome: 'confirm_number', stage: 'number_asked' });
+    expect(asked).toMatchObject({ ok: false, code: 'confirm_number', stage: 'number_asked' });
     expect(asked.say).toContain("That's 7 2 0, 5 5 5, 0 1 7 2?");
     c.assistant("That's 7 2 0, 5 5 5, 0 1 7 2?");
     // a yes, then "hello?": the yes counts on the tools path (V-6), and the read-back is not asked again
     c.caller('Yes.');
     c.state.addTranscript('caller', ' Hello, are you there?', 99_000, 99_500);
     const named = await tool('verify_caller', { owner_name: null, pet_name: 'Biscuit', phone: '720 555 0172' });
-    expect(named.outcome).toBe('owner_check');
+    expect(named.code).toBe('owner_check');
     c.assistant('And the owner\'s name on that profile?');
     c.caller('Linh.');
     const found = await tool('verify_caller', { owner_name: 'Linh', pet_name: 'Biscuit', phone: '720 555 0172' });
-    expect(found).toMatchObject({ ok: true, outcome: 'found', stage: 'pet_chosen' });
+    expect(found).toMatchObject({ ok: true, code: 'found', stage: 'pet_chosen' });
     // the call's state in a line for the voice (batch 1d): it outlasts the oldest turns being cut
     // with the household, so a second visit never asks for the number again (T7)
     expect(callStateNote(c.state)).toBe('Call state. found: Biscuit. Number confirmed; pets on it: Biscuit. For another visit ask only "For Biscuit or another pet?", never the number again.');
 
     // no time named: the earliest times (an exact time asked for is staged straight away, as on the planner path)
     const times = await tool('find_slots', { visit_type_id: 'vt_wellness', provider_id: null, from_date: '2026-09-29', from_time: null, part_of_day: 'any' });
-    expect(times).toMatchObject({ ok: true, outcome: 'times_found', stage: 'times_offered' });
-    expect(times.spoken).toBeTruthy(); // find_slots' own words (say_as) are the words to say
+    expect(times).toMatchObject({ ok: true, code: 'times_found', stage: 'times_offered' });
+    expect(times.say).toBeTruthy(); // find_slots' own words (say_as) are the words to say
     const slot = (times.data.slots as { slot_id: string }[])[0]!;
 
     const proposed = await tool('propose_booking', { slot_id: slot.slot_id, replaces_appointment_id: null });
     expect(proposed).toMatchObject({ ok: true, stage: 'readback_pending' });
-    expect(proposed.spoken).toMatch(/Shall I book it\?/);
-    expect(proposed.next).toMatch(/call commit_pending at once/);
+    expect(proposed.say).toMatch(/Shall I book it\?/);
+    expect(proposed.next).toBe('read_back');
     expect(callStateNote(c.state)).toContain('waiting for a yes to: ');
     // the yes before the read-back was spoken does not book
-    expect((await tool('commit_pending')).outcome).toBe('not_read_back');
-    c.assistant(proposed.spoken!);
+    expect((await tool('commit_pending')).code).toBe('not_read_back');
+    c.assistant(proposed.say!);
     c.caller('Yes please.');
     c.state.addTranscript('caller', ' Are you still there?', 200_000, 200_400);
     const booked = await tool('commit_pending');
-    expect(booked).toMatchObject({ ok: true, outcome: 'booked', stage: 'done' });
-    expect(booked.spoken).toMatch(/That's booked|All set/);
+    expect(booked).toMatchObject({ ok: true, code: 'booked', stage: 'done' });
+    expect(booked.say).toMatch(/That's booked|All set/);
     expect(c.state.outcome).toBe('booked');
     expect(callStateNote(c.state)).toMatch(/^Call state\. found: Biscuit\. Number confirmed; pets on it: Biscuit\. .*\. done: /);
     expect(callStateNote(new CallState())).toBeNull();
@@ -93,15 +94,15 @@ describe('a booking on the tools path', () => {
     c.caller('Yes.');
     c.state.addTranscript('caller', ' Wait, no, that is my old number.', 99_000, 99_500);
     const again = await c.agent.onToolCall('verify_caller', { owner_name: null, pet_name: 'Biscuit', phone: '720 555 0172' });
-    expect(again.output.outcome).toBe('confirm_number');
+    expect(again.output.code).toBe('confirm_number');
     expect(c.state.verifiedPatient).toBeNull();
   });
 
   it('refuses a tool it does not have, and never runs anything once the call is ending', async () => {
     const c = await w.call(null, { clinic, channel: 'web' });
-    expect((await c.agent.onToolCall('drop_tables', {})).output).toMatchObject({ ok: false, outcome: 'unknown_tool' });
+    expect((await c.agent.onToolCall('drop_tables', {})).output).toMatchObject({ ok: false, code: 'unknown_tool' });
     c.state.endedByStaff = true;
-    expect((await c.agent.onToolCall('find_slots', {})).output).toMatchObject({ ok: false, outcome: 'call_ending' });
+    expect((await c.agent.onToolCall('find_slots', {})).output).toMatchObject({ ok: false, code: 'call_ending' });
   });
 
   it('a closed clinic that takes requests refuses times with its reason code, said in the call\'s language', async () => {
@@ -109,8 +110,8 @@ describe('a booking on the tools path', () => {
     const night = zonedInstant('2026-09-28', '22:00', RIVERBEND_CLINIC.timezone);
     const c = await w.call(null, { clinic: closed, channel: 'web', now: night });
     const out = (await c.agent.onToolCall('find_slots', { visit_type_id: 'vt_wellness', provider_id: null, from_date: null, part_of_day: 'any' })).output;
-    expect(out).toMatchObject({ ok: false, outcome: 'after_hours' });
-    expect(out.say).toMatch(/closed/);
+    expect(out).toMatchObject({ ok: false, code: 'after_hours' });
+    expect(out.say).toMatch(/opening hours/);
   });
 });
 
@@ -210,7 +211,7 @@ describe('round 2: the visit type from the clinic, and the lookup run ahead', ()
   it('a made-up visit type is refused with the real ones, ids and names', async () => {
     const c = await w.call(null, { clinic, channel: 'web' });
     const out = (await c.agent.onToolCall('find_slots', { visit_type_id: 'vt_checkup', provider_id: null, from_date: null, part_of_day: 'any' })).output;
-    expect(out.outcome).toBe('unknown_visit_type');
+    expect(out.code).toBe('unknown_visit_type');
     expect(out.data.visit_types).toContainEqual({ id: 'vt_wellness', name: 'wellness exam' });
   });
 

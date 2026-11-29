@@ -37,6 +37,7 @@ describe('asked the danger question, a caller who only wanted the information', 
     c.assistant(EMERGENCY_LINES.question('en'));
     const looked = await c.delegate([{ tool: 'get_clinic_info', args: { question: 'opening hours' } }]);
     expect(looked.errors).toEqual(['emergency_question']);
-    expect(JSON.stringify(looked.results)).toContain('Do not ask it again');
+    // G7: no words to say (the question was said already): the code alone, never asked again
+    expect(looked.results[0]!.data.say).toBeUndefined();
   });
 });

@@ -128,6 +128,8 @@ export interface LanguagePack {
    */
   /** A no to a read-back: nothing changed (G6). */
   keptAsIs: string;
+  /** The words a refused tool call says to the caller, by what happened (G7: tool results as {code, say}). */
+  tool: ToolLines;
   /** The caller wants the change read back changed: what (G6). */
   whatToChange: string;
   whichPet: (v: { names: string[]; more: boolean }) => string;
@@ -338,6 +340,44 @@ export interface LanguagePack {
 
 /** One day of offered times: the day (YYYY-MM-DD) and its times, each as hour and minutes on the 24-hour clock. */
 /** A time of day, 24-hour. */
+/** The caller's words for a refusal with no line of its own elsewhere in the pack (G7). Words only, never instructions. */
+export interface ToolLines {
+  notFound: string;
+  recordsPrivacy: string;
+  privateDetails: string;
+  callIfEmergency: (v: { number: string }) => string;
+  afterHours: string;
+  swapBusy: (v: { to: string; from: string }) => string;
+  swapFailed: (v: { from: string }) => string;
+  tooManyAttempts: string;
+  needsStaff: string;
+  othersByDesk: string;
+  guardianName: string;
+  newPatientVisits: (v: { visits: string[] }) => string;
+  existingPatientVisits: (v: { visits: string[] }) => string;
+  noSpecialty: (v: { specialty: string; list: string[] }) => string;
+  noGender: (v: { gender: 'female' | 'male' }) => string;
+  noDetailsByPhone: string;
+  appointmentNotFound: string;
+  samePet: (v: { pet: string }) => string;
+  slotTaken: string;
+  busy: (v: { pet: string | null }) => string;
+  textOnlyTo: string;
+  noCallerNumber: string;
+  notTextable: string;
+  textLimit: string;
+  cantTextThat: string;
+  textNotSent: string;
+  petNameQuestion: string;
+  whichPetOrNew: string;
+  phoneOnFile: string;
+  testCallTransfer: string;
+  connecting: string;
+  callbackNoted: string;
+  petAdded: (v: { pet: string }) => string;
+  oldVisitStillOn: string;
+}
+
 export interface Clock { hour: number; minute: number }
 /** How a provider is referred to again in a sentence: "she", "he", or their name when the clinic did not say. */
 export type Pronoun = 'female' | 'male' | null;

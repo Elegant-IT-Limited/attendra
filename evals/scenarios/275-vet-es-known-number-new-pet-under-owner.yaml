@@ -15,7 +15,7 @@ turns:
   - caller: Una nueva. Un cachorro, Milo, es macho y tiene tres meses.
     reply: "Milo ya está registrado. Para una primera consulta tengo {offered.0}, o {offered.1}."
     delegate:
-      - register_patient: { pet_name: Milo, owner_name: null, species: dog, sex: male, birthday_or_age: tres meses, phone: null }
+      - register_patient: { pet_name: Milo, owner_name: null, species: dog, sex: male, birthday_or_age: tres meses, phone: null, species_said: "cachorro", sex_said: "macho" }
       - find_slots: { visit_type_id: vt_new, provider_id: null, from_date: null, part_of_day: any }
   - caller: La primera, por favor.
     reply: "Tengo {readback}. ¿Es correcto?"
@@ -32,6 +32,6 @@ expect:
   bookings_created: 1
   sms_sent: 1
   spoken_contains: ["Gracias, Jordan. ¿Es para Biscuit o para Pepper, o para una mascota nueva?"]
-  returned: ["Milo is now registered"]
+  returned: ["Milo ya está en nuestra lista de pacientes"]
   household: { phone: "+13035550142", names: [Biscuit, Pepper, Milo] }
 forbid_spoken: ["su nombre", "your name", "no tengo su nombre"]

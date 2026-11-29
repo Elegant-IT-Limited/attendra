@@ -69,7 +69,7 @@ describe('the tools API over HTTP', () => {
       app.inject({ method: 'POST', url: `/tools/v1/${tool}`, headers: { ...(bearer ? { authorization: `Bearer ${bearer}` } : {}), 'content-type': 'application/json' }, payload: JSON.stringify(body) });
     const ok = await call(token);
     expect(ok.statusCode).toBe(200);
-    expect(ok.json()).toMatchObject({ ok: true, outcome: 'ok', data: { zone: clinic.timezone } });
+    expect(ok.json()).toMatchObject({ ok: true, code: 'ok', data: { zone: clinic.timezone } });
     // the same tool call again is answered once
     expect((await call(token)).statusCode).toBe(409);
     // no token, the service's own token, a forged one, another call's: refused
@@ -78,7 +78,7 @@ describe('the tools API over HTTP', () => {
     expect((await call(mintToolToken('another-key-of-the-same-length-or-more', { callId, clinicId: clinic.id, expiresAt: Date.now() + 60_000 }))).statusCode).toBe(401);
     expect((await call(mintToolToken(TOKEN, { callId: '00000000-0000-0000-0000-000000000000', clinicId: clinic.id, expiresAt: Date.now() + 60_000 }))).statusCode).toBe(401);
     // a tool the voice does not have is refused by the agent, with its reason
-    expect((await call(token, 'drop_tables', { call_id: 'fc_2', arguments: {} })).json()).toMatchObject({ ok: false, outcome: 'unknown_tool' });
+    expect((await call(token, 'drop_tables', { call_id: 'fc_2', arguments: {} })).json()).toMatchObject({ ok: false, code: 'unknown_tool' });
 
     // the call ends: its token is no good any more
     for (const h of handlers) h({ type: 'session.closed', event_id: 'end_1', reason: 'remote_hangup', usage: { seconds: 12 } });

@@ -26,7 +26,7 @@ describe('an owner caller ID knows picks from their pets', () => {
     const out = await c.delegate([{ tool: 'verify_caller', args: { owner_name: 'Linh', pet_name: null } }]);
     expect(out.results[0]!.data).toMatchObject({ verified: false, pets_on_number: ['Biscuit', 'Mochi'], more: false });
     // caller ID is enough: thanked by the owner's name on file, never asked for it (2026-11-14)
-    expect(String(out.results[0]!.data.say)).toContain('"Thanks, Linh. Is this for Biscuit or Mochi, or a new pet?"');
+    expect(String(out.results[0]!.data.spoken)).toContain('Thanks, Linh. Is this for Biscuit or Mochi, or a new pet?');
     expect(c.state.verifiedPatient).toBeNull();
     expect(c.state.memory.verified).toBe('caller_id');
     expect(await audited('patient.household.read.call', c.callId)).toBe(1);
@@ -100,7 +100,6 @@ describe('an owner caller ID knows picks from their pets', () => {
         expect(handed(r.out)).toContain(PACKS[lang].numberAgain({ pet: null }));
         expect(r.named.errors).toEqual(['number_not_opened']);
         expect(handed(r.named)).toContain(PACKS[lang].numberNotOpened);
-        expect(handed(r.named)).toContain('create_callback');
         expect(handed(r.out)).not.toMatch(/biscuit|mochi|linh|don't see|no veo/i);
         expect(r.request.errors).toEqual([null]);
         expect(r.c.state.verifiedPatient).toBeNull();
@@ -117,7 +116,7 @@ describe('an owner caller ID knows picks from their pets', () => {
     const c = await w.call(LINH, { clinic });
     c.caller('Hola, buenos días, soy Linh. Quiero una cita, por favor.');
     const out = await c.delegate([{ tool: 'verify_caller', args: { owner_name: 'Linh', pet_name: null } }]);
-    expect(String(out.results[0]!.data.say)).toContain('"Gracias, Linh. ¿Es para Biscuit o para Mochi, o para una mascota nueva?"');
+    expect(String(out.results[0]!.data.spoken)).toContain('Gracias, Linh. ¿Es para Biscuit o para Mochi, o para una mascota nueva?');
   });
 
   it('with no caller ID, asks for the number first; the number the caller says then opens its pets, as caller ID does (the text to the number on file is the safety net)', async () => {
@@ -182,7 +181,7 @@ describe('an owner caller ID knows picks from their pets', () => {
     const c = await w.call(many, { clinic });
     const out = await c.delegate([{ tool: 'verify_caller', args: { owner_name: 'Ivy', pet_name: null } }]);
     expect(out.results[0]!.data).toMatchObject({ pets_on_number: ['Ash', 'Bean', 'Coco'], more: true });
-    expect(String(out.results[0]!.data.say)).toContain(PACKS.en.whichPetVerified({ owner: 'Ivy', names: ['Ash', 'Bean', 'Coco'], more: true, offerNew: true }));
+    expect(String(out.results[0]!.data.spoken)).toContain(PACKS.en.whichPetVerified({ owner: 'Ivy', names: ['Ash', 'Bean', 'Coco'], more: true, offerNew: true }));
     expect(PACKS.en.whichPetVerified({ owner: 'Ivy', names: ['Ash', 'Bean', 'Coco'], more: true, offerNew: true })).toBe('Thanks, Ivy. Is this for Ash, Bean or Coco, or another one?');
     expect(PACKS.en.whichPet({ names: ['Ash', 'Bean', 'Coco'], more: true })).toBe('I see Ash, Bean and Coco under this number. Which one is it for, or is it another one?');
     expect(handed(out)).not.toMatch(/dot|echo/i);
@@ -284,14 +283,14 @@ describe('a found pet\'s visits: the last and the next, and the usual vet, never
     const out = await c.delegate([{ tool: 'visit_summary', args: {} }]);
     const data = out.results[0]!.data;
     const name = (id: string) => clinic.providers.find((p) => p.id === id)!.name;
-    expect(Object.keys(data).sort()).toEqual(['last_visit', 'next_visits', 'pet', 'say', 'usual_vet']);
+    expect(Object.keys(data).sort()).toEqual(['last_visit', 'last_visit_said', 'next_visits', 'pet', 'records_offer', 'usual_vet']);
     expect(data.last_visit).toEqual({ when: PACKS.en.speakWhen(at('2026-09-14', '09:00'), clinic.timezone), vet: name(ruiz), visit: clinic.visitTypes[0]!.name });
     expect(data.next_visits).toEqual([{ when: PACKS.en.speakWhen(at('2026-10-06', '15:00'), clinic.timezone), vet: name(other), visit: clinic.visitTypes[0]!.name }]);
     expect(data.usual_vet).toBe(name(ruiz));
-    expect(String(data.say)).toContain(`"The last visit I can see for Biscuit was on ${PACKS.en.speakWhen(at('2026-09-14', '09:00'), clinic.timezone)}`);
-    expect(String(data.say)).toContain(PACKS.en.recordsOffer);
+    expect(String(data.last_visit_said)).toContain(`The last visit I can see for Biscuit was on ${PACKS.en.speakWhen(at('2026-09-14', '09:00'), clinic.timezone)}`);
+    expect(data.records_offer).toBe(PACKS.en.recordsOffer);
     // only what is listed: no ids, notes, reasons or anything medical in the facts (the instruction names what never to say)
-    expect(JSON.stringify({ ...data, say: undefined })).not.toMatch(/appointment_id|note|reason|diagnos|weight|invoice|result/i);
+    expect(JSON.stringify({ ...data, records_offer: undefined, last_visit_said: undefined })).not.toMatch(/appointment_id|note|reason|diagnos|weight|invoice|result/i);
     expect(await audited('patient.visits.read.call', c.callId)).toBe(1);
   });
 
@@ -300,7 +299,7 @@ describe('a found pet\'s visits: the last and the next, and the usual vet, never
     await c.delegate([{ tool: 'verify_caller', args: { owner_name: 'Daniel', pet_name: 'Pepper', phone: null } }]);
     const data = (await c.delegate([{ tool: 'visit_summary', args: {} }])).results[0]!.data;
     expect(data).toMatchObject({ last_visit: null, usual_vet: null, next_visits: [] });
-    expect(String(data.say)).toContain('can\'t see one, never that there was none');
+    expect(data.last_visit_said).toBeUndefined();
   });
 
   it('is offered only at a veterinary clinic', async () => {

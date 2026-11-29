@@ -23,7 +23,8 @@ describe('a time asked for that is not the one read back (A3: asked for 9:30, he
     const other = (found.results[1]!.data.slots as Slot[]).find((s) => !s.when.includes('9:30'))!;
     const proposed = await c.delegate([{ tool: 'propose_booking', args: { slot_id: other.slot_id, replaces_appointment_id: null } }]);
     expect(String(proposed.results[0]!.data.spoken)).toMatch(/^9:30 AM isn't free\. /);
-    expect(String(proposed.results[0]!.data.say)).toMatch(/^Say first, in these words: "9:30 AM isn't free\." Then: /);
+    // G7: one line of words, no instruction to say it first
+    expect(proposed.results[0]!.data.say).toBeUndefined();
     // the same time proposed again: not said twice
     const again = (found.results[1]!.data.slots as Slot[]).filter((s) => !s.when.includes('9:30'))[1]!;
     const second = await c.delegate([{ tool: 'propose_booking', args: { slot_id: again.slot_id, replaces_appointment_id: null } }]);
@@ -72,7 +73,7 @@ describe('a pet that already has a visit booked (note 45)', () => {
     ]);
     const sayAs = String(found.results[1]!.data.say_as);
     expect(sayAs).toMatch(/^Biscuit already has a visit booked: wellness exam, Friday, October 2, at 10:00 AM, with Dr\. [A-Z]/);
-    expect(String(found.results[1]!.data.note)).toContain('replaces_appointment_id');
+    expect(found.results[1]!.data.move_instead).toBeTruthy();
     const again = await c.delegate([{ tool: 'find_slots', args: { visit_type_id: 'vt_sick', provider_id: null, from_date: '2026-10-05', part_of_day: 'any', from_time: null } }]);
     expect(String(again.results[0]!.data.say_as)).not.toContain('already has a visit booked');
   });

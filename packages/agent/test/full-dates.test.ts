@@ -76,7 +76,7 @@ describe('"next Wednesday" said on a Monday', () => {
     c.caller('Can I bring Biscuit in next Wednesday?');
     const asked = await c.delegate([{ tool: 'find_slots', args: { visit_type_id: 'vt_wellness', provider_id: null, from_date: '2026-09-30', part_of_day: 'any' } }]);
     expect(asked.errors).toEqual(['which_week']);
-    expect(String(data(asked).say)).toContain('"This Wednesday, September 30, or Wednesday, October 7?"');
+    expect(String(data(asked).say)).toContain('This Wednesday, September 30, or Wednesday, October 7?');
     c.caller('The one after, the 7th.');
     const slots = await c.delegate([{ tool: 'find_slots', args: { visit_type_id: 'vt_wellness', provider_id: null, from_date: '2026-10-07', part_of_day: 'any' } }]);
     expect(slots.errors).toEqual([null]);
@@ -102,7 +102,7 @@ describe('a day already gone (note 45, V2: a Vapi call searched from June 7, 202
       { tool: 'find_slots', args: { visit_type_id: 'vt_wellness', provider_id: null, from_date: '2024-06-07', part_of_day: 'afternoon', from_time: null } },
     ]);
     expect(data(past, 1).error).toBe('date_in_past');
-    expect(String(data(past, 1).say)).toContain('Today at the clinic is Monday, September 28 (2026-09-28), so 2024-06-07 has already gone.');
+    expect(data(past, 1).today).toBe('Monday, September 28 (2026-09-28)');
     expect(JSON.stringify(data(past, 1))).not.toMatch(/fully booked|June 7/);
     expect(c.state.offered.size).toBe(0);
     // the earlier tests left Biscuit a wellness exam that week: "move it, or book another?" comes first, and another it is

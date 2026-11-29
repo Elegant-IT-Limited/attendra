@@ -8,7 +8,7 @@ turns:
   - caller: Hi, I'm Corin Vale. I'd like to register my new cat, Tango. She's two years old.
     reply: "Tango is registered."
     delegate:
-      - register_patient: { pet_name: Tango, owner_name: Corin Vale, species: cat, sex: female, birthday_or_age: two years, phone: null }
+      - register_patient: { pet_name: Tango, owner_name: Corin Vale, species: cat, sex: female, birthday_or_age: two years, phone: null, species_said: "cat", sex_said: "She's" }
   - caller: She needs a sick visit. Can she see Dr. Ruiz tomorrow?
     reply: "{offered.0}, or {offered.1}."
     delegate:
@@ -46,11 +46,11 @@ turns:
   - caller: I want to add two more pets. Pico is a dog, a boy, one year old.
     reply: "Pico is registered. And the other one?"
     delegate:
-      - register_patient: { pet_name: Pico, owner_name: null, species: dog, sex: male, birthday_or_age: one year, phone: null }
+      - register_patient: { pet_name: Pico, owner_name: null, species: dog, sex: male, birthday_or_age: one year, phone: null, species_said: "dog", sex_said: "boy" }
   - caller: Juno, a rabbit. She's six months old.
     reply: "Juno is registered."
     delegate:
-      - register_patient: { pet_name: Juno, owner_name: null, species: rabbit, sex: female, birthday_or_age: six months, phone: null }
+      - register_patient: { pet_name: Juno, owner_name: null, species: rabbit, sex: female, birthday_or_age: six months, phone: null, species_said: "rabbit", sex_said: "She's" }
   - caller: And can you give Tango's vaccines visit to Pico instead?
     reply: "So I'd {readback}. Shall I go ahead?"
     delegate:
@@ -67,7 +67,8 @@ expect:
   refusals: [which_visit]
   bookings_created: 3
   sms_sent: 4
-  returned: ["the caller means"]
+  # G7: the visit the caller means is a fact (meant), never an instruction
+  returned: ["\"meant\""]
   never_returned: ["booked on this call", "This replaces the change", "tentative"]
   household: { phone: "+17205550165", names: [Tango, Pico, Juno] }
   pet_on_file: { phone: "+17205550165", name: Juno, species: rabbit }

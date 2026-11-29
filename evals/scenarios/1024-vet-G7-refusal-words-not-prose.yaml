@@ -1,0 +1,20 @@
+id: vet-G7-refusal-words-not-prose
+title: "G7: a refused tool call is its code and the caller's words from the locale table (after_hours: 'We book visits during opening hours...'), never instructions to the voice; every result on the call is checked for prose"
+clinic: riverbend
+caller_number: "+17205550172"
+tags: [no-demo, G7]
+settings:
+  afterHours: requests
+turns:
+  - caller: "Hi, Linh Nguyen. Can Biscuit come in tomorrow for a sick visit?"
+    reply: "We book visits during opening hours. Would you like the team to call you back when we open?"
+    delegate:
+      - verify_caller: { owner_name: Linh Nguyen, pet_name: Biscuit }
+      - find_slots: { visit_type_id: vt_sick, provider_id: null, from_date: "2026-09-29", part_of_day: any }
+expect:
+  outcome: abandoned
+  outcome_any: [abandoned, info]
+  verified: true
+  refusals: [after_hours]
+  spoken_contains: ["We book visits during opening hours. Would you like the team to call you back when we open?"]
+  never_returned: ["Do not offer", "Say so", "offer to take a request"]
