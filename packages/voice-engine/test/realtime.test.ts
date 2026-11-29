@@ -162,6 +162,22 @@ describe('the Realtime engine', () => {
     expect(s.sent.at(-1)).toEqual({ type: 'response.create' });
   });
 
+  it('FND-1108-5: a reply cut for a claim stops its words and its audio at once, then the correction is said', async () => {
+    const { e, s } = engine();
+    await e.accept('rtc_cut', DEMO_CLINIC, NOW);
+    const sideband = e.attach('rtc_cut');
+    s.play({ type: 'response.created', event_id: 'g' });
+    s.play({ type: 'output_audio_buffer.started', event_id: 'a1' });
+    s.sent.length = 0;
+    sideband.send({ type: 'reply.cut', event_id: 'cut_1' } as never);
+    expect(s.sent.map((x) => x.type)).toEqual(['response.cancel', 'output_audio_buffer.clear']);
+    // nothing playing: only the response, if any, is cancelled; the line's audio is not cleared twice
+    s.play({ type: 'output_audio_buffer.cleared', event_id: 'a2' });
+    s.sent.length = 0;
+    sideband.send({ type: 'reply.cut', event_id: 'cut_2' } as never);
+    expect(s.sent.map((x) => x.type)).not.toContain('output_audio_buffer.clear');
+  });
+
   it('greets with a first reply of its own short instructions (the greeting, no tools), and marks the first audio', async () => {
     const { e, s } = engine();
     await e.accept('rtc_g', DEMO_CLINIC, NOW);

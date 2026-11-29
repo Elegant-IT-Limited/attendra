@@ -607,6 +607,8 @@ export class CallRunner {
       } else if (o.type === 'instructions' && o.context) {
         this.sideband.send({ type: 'context.caller', event_id: o.eventId ?? `evt_${randomUUID()}`, content: o.content });
       } else if (o.type === 'instructions') {
+        // an action claimed with no tool behind it: the reply is cut off first, then the correction is said (FND-1108-5)
+        if (o.cut) this.sideband.send({ type: 'reply.cut', event_id: `cut_${randomUUID()}` });
         this.sideband.send({ type: 'session.instructions.append', event_id: o.eventId ?? `evt_${randomUUID()}`, delegation_id: null, content: o.content });
       } else {
         this.sideband.send({ type: `session.${o.type}.append`, event_id: `evt_${randomUUID()}`, delegation_id: o.delegationId, content: o.content });

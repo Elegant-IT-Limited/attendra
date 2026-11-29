@@ -645,6 +645,15 @@ export class RealtimeEngine implements VoiceEngine {
       gate.request(e, kind);
     };
     const interrupt = () => { if (open && gate.active) ws.send({ type: 'response.cancel' }); };
+    // the line's own audio, playing now (output_audio_buffer.started until stopped or cleared): what a cut must also stop
+    let audioPlaying = false;
+    // FND-1108-5: a reply that claimed an action no tool did is cut off at once, words and audio, before the correction
+    const cut = () => {
+      if (!open) return;
+      if (gate.active) ws.send({ type: 'response.cancel' });
+      if (audioPlaying) { ws.send({ type: 'output_audio_buffer.clear' }); audioPlaying = false; }
+      trace({ type: 'reply.cut' });
+    };
     // the words of the reply in progress (or the last one): a hold line never repeats what it just said
     let replyText = '';
     const holdForTools = (nth: 1 | 2) => {
@@ -852,7 +861,12 @@ export class RealtimeEngine implements VoiceEngine {
           return;
         // the caller's line starts playing the assistant's audio (WebRTC and phone calls): the runner's first audio
         case 'output_audio_buffer.started':
+          audioPlaying = true;
           emit({ type: 'session.output_audio.delta', event_id: id(e), delta: '' });
+          return;
+        case 'output_audio_buffer.stopped':
+        case 'output_audio_buffer.cleared':
+          audioPlaying = false;
           return;
         case 'response.done': {
           spoken(e, true);
@@ -908,6 +922,7 @@ export class RealtimeEngine implements VoiceEngine {
         return;
       }
       if (event.type === 'reply.go') return go();
+      if (event.type === 'reply.cut') return cut();
       // caller ID's context: a note, on either path; it starts no reply and cuts nothing off (call quality Q11)
       if (event.type === 'context.caller') {
         if (outstanding.size) stateNote = stateNote ? `${stateNote}\n${event.content}` : event.content;

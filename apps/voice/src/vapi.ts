@@ -531,7 +531,8 @@ export function registerVapi(app: FastifyInstance, deps: VapiDeps): { liveCalls(
         act(s, s.agent.onCallerTranscript(text, at, end));
       } else if (l.role === 'bot' || l.role === 'assistant') {
         // a correction (a result said with no tool behind it) goes with the next result, as the guardrails' lines did
-        for (const o of s.agent.onAgentTranscript(text, at, end)) if (o.type === 'instructions') s.notes.push(o.content);
+        // an action claimed with no tool behind it is said over the voice now (FND-1108-5); the rest goes with the next result
+        for (const o of s.agent.onAgentTranscript(text, at, end)) if (o.type === 'instructions') { if (o.cut) act(s, [o]); else s.notes.push(o.content); }
         correctCallerId(s, text);
       }
     }
@@ -595,6 +596,15 @@ export function registerVapi(app: FastifyInstance, deps: VapiDeps): { liveCalls(
       const s = sessions.get(vapiId);
       const words = (m.transcript ?? '').trim();
       if (s && !s.refused && !s.closed && words) await lookAhead(s, words);
+      return reply.code(200).send({});
+    }
+    // the assistant's words as soon as Vapi has them (each final segment, while the reply goes on): an action claimed with
+    // no tool behind it ("I've booked…") is corrected over the voice at once, never only with the next tool result
+    // (FND-1108-5). The same line fed later from the conversation is not corrected twice (once a call per claim)
+    if (m.type?.startsWith('transcript') && m.transcriptType === 'final' && (m.role === 'assistant' || m.role === 'bot') && vapiId) {
+      const s = sessions.get(vapiId);
+      const words = (m.transcript ?? '').trim();
+      if (s && !s.refused && !s.closed && words) act(s, s.agent.claimsIn(fromVapiVoice(words)));
       return reply.code(200).send({});
     }
     if (m.type === 'tool-calls') {
