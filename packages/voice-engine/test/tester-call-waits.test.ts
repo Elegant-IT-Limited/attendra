@@ -92,7 +92,7 @@ describe('T4: what can hold a reply, each with a cap', () => {
     vi.useRealTimers();
   });
 
-  // the lost-stop cap was 15 s; since H5 it is the reply-trigger table's (30 s), so a caller talking 15 s is never answered over
+  // the lost-stop cap is the reply-trigger table's (15 s): a start of speech with no stop ever holds a reply that long at most
   it('T4: a start of speech with no end holds a reply (and a nudge) until the lost-stop cap, then it goes', async () => {
     vi.useFakeTimers();
     const { s, sideband } = await engineFor('rtc_t4b');

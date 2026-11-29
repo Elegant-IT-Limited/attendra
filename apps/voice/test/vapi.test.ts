@@ -22,8 +22,8 @@ describe('Vapi calling our tools', () => {
   let t: Awaited<ReturnType<typeof openTestDatabase>>;
   const app = Fastify();
   app.addContentTypeParser('application/json', { parseAs: 'string' }, (_r, body, done) => done(null, body));
-  // an internal test location (provisioning's demo-clinic setting, off): only those may use Vapi (H4)
-  let oak: ClinicConfig = ClinicConfig.parse({ ...DEMO_CLINIC, id: OAK, voiceEngine: 'vapi', demoClinic: { enabled: false, baselineAt: null } });
+  // an internal location (provisioning's demo-clinic setting, on): only those and the test clinics may use Vapi (H4)
+  let oak: ClinicConfig = ClinicConfig.parse({ ...DEMO_CLINIC, id: OAK, voiceEngine: 'vapi', demoClinic: { enabled: true, baselineAt: null } });
   const controls: { url: string; body: Record<string, unknown> }[] = [];
   const redirectModes: (string | undefined)[] = [];
   const alerts: string[] = [];
@@ -55,7 +55,8 @@ describe('Vapi calling our tools', () => {
         controls.push({ url, body: JSON.parse(init.body) as Record<string, unknown> });
         return new Response('{"status":"ok"}');
       }) as unknown as typeof fetch,
-      later: (_ms, fn) => fn(),
+      // a transfer or hang-up after its line: at once; a demo call's own call-length lines (minutes away) never in these tests
+      later: (ms, fn) => { if (ms <= 60_000) fn(); },
       clinicById: async (id) => (id === clinic.id ? clinic : id === OAK ? oak : null),
       openCall: (clinicId, sessionId, from, channel, startedBy, last4, how) => calls.open(clinicId, sessionId, from, channel, startedBy, last4, how),
       recorderFor: (clinicId, callId) => ({ appendSegment: (s) => calls.appendSegment(clinicId, callId, s), close: (c) => calls.close(clinicId, callId, c) }),
@@ -222,14 +223,16 @@ describe('Vapi calling our tools', () => {
   });
 
   it('H4: a location not marked internal takes no Vapi call (zero data retention is a paid add-on): refused, said why, so it goes to our own engine', async () => {
-    // the internal mark is the provisioning's demo-clinic setting (on or off); an ordinary location has none
-    const before = alerts.length;
-    oak = { ...oak, demoClinic: undefined };
-    try {
-      const fresh = await post({ type: 'tool-calls', call: { id: 'vapi-oak-not-internal', type: 'inboundPhoneCall' }, toolCallList: [{ id: 'h4', function: { name: 'clinic_now', arguments: {} } }] }, LOCATION_SECRET, OAK);
-      expect(fresh.json()).toEqual({ results: [{ toolCallId: 'h4', error: 'This call cannot be helped here.' }] });
-      expect(alerts.slice(before)).toEqual([expect.stringMatching(/not marked internal.*zero data retention.*our own engine.*\[clinic_oak_vapi\]$/)]);
-    } finally { oak = { ...oak, demoClinic: { enabled: false, baselineAt: null } }; }
+    // the internal mark is the provisioning's demo-clinic setting, on; an ordinary location has none, or has it off
+    for (const [n, demoClinic] of [[1, undefined], [2, { enabled: false, baselineAt: null }]] as const) {
+      const before = alerts.length;
+      oak = { ...oak, demoClinic };
+      try {
+        const fresh = await post({ type: 'tool-calls', call: { id: `vapi-oak-not-internal-${n}`, type: 'inboundPhoneCall' }, toolCallList: [{ id: 'h4', function: { name: 'clinic_now', arguments: {} } }] }, LOCATION_SECRET, OAK);
+        expect(fresh.json()).toEqual({ results: [{ toolCallId: 'h4', error: 'This call cannot be helped here.' }] });
+        expect(alerts.slice(before)).toEqual([expect.stringMatching(/not marked internal.*zero data retention.*our own engine.*\[clinic_oak_vapi\]$/)]);
+      } finally { oak = { ...oak, demoClinic: { enabled: true, baselineAt: null } }; }
+    }
   });
 
   it('says the emergency script on the call at once and puts the caller through, through the call\'s control URL', async () => {
