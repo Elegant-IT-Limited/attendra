@@ -5,7 +5,7 @@
  *   deploy/compose.sh run --rm --no-deps -T -w /app/evals voice node --import tsx scripts/smoke-call.ts --clinic <id>
  * and on a laptop, against an in-process copy of the veterinary demo clinic, to measure it (needs OPENAI_API_KEY):
  *   pnpm --filter @attendra/evals exec tsx scripts/smoke-call.ts --local-demo
- * Options: --lang=en,es (default both), --clinic <id> (default the demo clinic). Prints one line per step (SMOKE PASS|FAIL),
+ * Options: --clinic <id> (required unless --local-demo: the deploy passes its demo clinic), --lang=en,es (default both). Prints one line per step (SMOKE PASS|FAIL),
  * the cost of each run (SMOKE COST), the call ids (SMOKE-CALLS), their time window (SMOKE-WINDOW) and last SMOKE-OK or
  * SMOKE-FAILED. Exit 0 all passed, 1 a step failed, 2 it could not start (nothing was called).
  */
@@ -18,9 +18,6 @@ import { playSmoke, type SmokeLang, type SmokeLine, smokeCostUsd, smokeReport, t
 import { cancelLeftovers, openSmokeCall, pickSmokeCaller, settingsFingerprint } from '../src/smoke-call';
 import { ToolsPathPlanner } from '../src/tools-voice';
 
-/** The demo clinic on production (Maple Vet Clinic): the one clinic in demo mode, reset to its baseline every night. */
-export const DEMO_CLINIC_ID = 'clinic_6a2b340b4ec7f95c';
-
 const args = process.argv.slice(2);
 const flag = (name: string) => { const i = args.indexOf(name); if (i >= 0) return args[i + 1]; return args.find((a) => a.startsWith(`${name}=`))?.slice(name.length + 1); };
 const local = args.includes('--local-demo');
@@ -28,6 +25,8 @@ const langs = (flag('--lang') ?? 'en,es').split(',').filter((l): l is SmokeLang 
 const model = process.env.ATTENDRA_REALTIME_MODEL || 'gpt-realtime-2.1';
 const stop = (why: string): never => { console.log(`SMOKE-FAILED could not start: ${why}`); process.exit(2); };
 
+// the deploy names the clinic it calls every time: this script holds no clinic of its own
+if (!local && !flag('--clinic')) stop('--clinic <id> is required (the demo clinic the deploy calls), or --local-demo');
 if (!process.env.OPENAI_API_KEY) stop('no OPENAI_API_KEY');
 if (!langs.length) stop('--lang takes en, es or en,es');
 const log = createLogger({ name: 'smoke', level: 'warn', destination: process.stderr });
@@ -45,7 +44,7 @@ if (local) {
   if (!process.env.DATABASE_URL || !process.env.ATTENDRA_DATA_KEY) stop('DATABASE_URL and ATTENDRA_DATA_KEY are needed (the voice service has both)');
   db = connect(process.env.DATABASE_URL!);
   cipher = createPhiCipher(process.env.ATTENDRA_DATA_KEY!);
-  clinicId = flag('--clinic') ?? DEMO_CLINIC_ID;
+  clinicId = flag('--clinic')!;
 }
 
 const before = await settingsFingerprint(db, clinicId);
