@@ -1258,7 +1258,7 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
         state.upcomingSaid.add(patient.id);
         state.visitPutForward = sameKind.id;
         const has = pack.slots.alreadyBooked({ name: patient.firstName, visit: localName(visitType, lang).toLowerCase(), when: when(sameKind.start), provider: nameOf(sameKind.providerId) ?? null, more: 0 });
-        return { ok: true, data: { today: todayIs, slots: [], reason: 'same_visit_booked', say_as: `${has} ${pack.slots.moveOrAdd}`,
+        return { ok: true, data: { today: todayIs, slots: [], reason: 'same_visit_booked', move_instead: sameKind.id, say_as: `${has} ${pack.slots.moveOrAdd}`,
           } };
       }
       for (const s of slots) state.offered.set(s.id, s);

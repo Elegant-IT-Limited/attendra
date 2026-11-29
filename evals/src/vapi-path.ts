@@ -204,7 +204,7 @@ export async function runScenarioOnVapi(scenario: Scenario): Promise<VapiPathRes
         // the visit this call last booked (or moved to): the id its booking's own result gave, as the Vapi model saw it; and
         // the last visit a slot search put forward to move (CQ2-VAPI8, review 3: never from the call state or the database)
         const booked = ([...outputs].reverse().find((o) => o.data?.booked === true && typeof o.data.appointment_id === 'string')?.data.appointment_id as string | undefined) ?? null;
-        const putForward = [...JSON.stringify(searches).matchAll(/replaces_appointment_id ([\w-]+)/g)].at(-1)?.[1] ?? null;
+        const putForward = [...JSON.stringify(searches).matchAll(/"move_instead":"([\w-]+)"/g)].at(-1)?.[1] ?? null;
         const args = resolve(raw, offered, outputs.map((o) => o.data), clinic, now, { booked, putForward });
         if (tool === 'propose_booking' && typeof args.replaces_appointment_id === 'string') changing = args.replaces_appointment_id;
         if (tool === 'move_visit_to_pet' && typeof args.appointment_id === 'string') changing = args.appointment_id;

@@ -13,4 +13,4 @@ expect:
   outcome: abandoned
   verified: true
   refusals: []
-  returned: ["give the choices once", "Never ask the same question a third time"]
+

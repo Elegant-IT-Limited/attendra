@@ -11,5 +11,5 @@ turns:
       - get_clinic_info: {"question": "How much does a dental cleaning cost?"}
 expect:
   outcome: "info"
-  returned: ["I don't have that information"]
+  returned: ["\"no_answer\":true"]
   never_returned: ["$"]
