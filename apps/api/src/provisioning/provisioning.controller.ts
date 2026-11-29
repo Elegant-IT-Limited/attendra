@@ -29,7 +29,8 @@ const UNCONFIRMED_KEPT_MS = 48 * 3_600_000;
  * How a clinic opened by the hosting layer answers from its first call (2026-11-08): path A, gpt-realtime calling
  * the tools API itself, at the deployment's realtime model. The planner path stays as the one-step fallback per clinic
  * (`PUT clinics/:id/voice-flow {flow: 'planner'}` with `voice-engine {engine: 'gpt-live'}`). A self-hosted install
- * opens its clinics without this, so it keeps the planner unless its operator switches.
+ * opens its clinics without this: since H5 (2026-11-29) a clinic with no flow set is on the tools path too, on the
+ * deployment's default engine; the planner only where its operator sets it.
  */
 export const NEW_CLINIC_VOICE = { voiceFlow: 'tools', voiceEngine: 'gpt-realtime' } as const satisfies Pick<ClinicConfig, 'voiceFlow' | 'voiceEngine'>;
 

@@ -40,8 +40,9 @@ function server(over: Partial<VoiceDeps> = {}) {
   const d: VoiceDeps = {
     verifyWebhook: async (raw) => JSON.parse(raw) as IncomingCall,
     claimDelivery: async (id) => (seen.has(id) ? false : (seen.add(id), true)),
-    clinicForNumber: async (num) => (num === '+13035550100' ? DEMO_CLINIC : null),
-    clinicById: async (id) => (id === DEMO_CLINIC.id ? DEMO_CLINIC : null),
+    // these fakes have no scheduler or directory: the planner path, set explicitly since a clinic with no flow is on tools (H5)
+    clinicForNumber: async (num) => (num === '+13035550100' ? { ...DEMO_CLINIC, voiceFlow: 'planner' as const } : null),
+    clinicById: async (id) => (id === DEMO_CLINIC.id ? { ...DEMO_CLINIC, voiceFlow: 'planner' as const } : null),
     openCall: vi.fn(async () => `call_${++n}`),
     recorderFor: () => ({ appendSegment: async () => {}, close: async () => {} }),
     actionsFor: () => ({ record: async () => {} }),

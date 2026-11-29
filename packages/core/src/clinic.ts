@@ -393,8 +393,8 @@ const ClinicConfigShape = z.object({
   // the location's Vapi assistant and number resource (ids only), set by provisioning, never in Settings (batch 6)
   vapi: VapiLink.optional(),
   // how the voice answers each turn: 'planner' (one hand-off per turn to the planner, today's way) or 'tools' (the voice
-  // calls the tools API itself: path A). Set by the operator (provisioning), never in Settings; absent is 'planner'; the hosted
-  // service opens every new clinic on 'tools' (NEW_CLINIC_VOICE in the provisioning controller)
+  // calls the tools API itself: path A). Set by the operator (provisioning), never in Settings; absent is 'tools' since H5
+  // (2026-11-29; it was 'planner'), so the planner only answers a clinic explicitly set to it
   voiceFlow: z.enum(['planner', 'tools']).optional(),
   // which gpt-realtime model answers when the clinic is on gpt-realtime: absent is the deployment's
   // (ATTENDRA_REALTIME_MODEL). For a one-clinic phone trial of the cheaper model (batch 1d). Set by the operator
