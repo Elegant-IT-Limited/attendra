@@ -1,5 +1,5 @@
 id: vet-es-T12-slot-args-shapes
-title: "T12 in Spanish: find_slots as voice models really send it (a vet's name, 'mañana', part_of_day left out, 'mediodía') is read as meant, never invalid_arguments (a tester's call, 2026-11-24)"
+title: "T12 in Spanish (G6: a day in words comes back with the date table, date_not_iso, never invalid_arguments; the next call passes the date): find_slots as voice models really send it (a vet's name, 'mañana', part_of_day left out, 'mediodía') is read as meant, never invalid_arguments (a tester's call, 2026-11-24)"
 clinic: riverbend
 local_time: "10:00"
 tags: [no-demo, tester-call, booking, es]
@@ -9,10 +9,11 @@ turns:
     delegate:
       - verify_caller: { owner_name: Linh Nguyen, pet_name: Biscuit }
       - find_slots: { visit_type_id: vt_sick, provider_id: Dra. Ruiz, from_date: mañana, from_time: después de las 12 }
+      - find_slots: { visit_type_id: vt_sick, provider_id: Dra. Ruiz, from_date: "2026-09-29", from_time: "12:00", time_mode: after }
 expect:
   outcome: task_created
   verified: true
   language: es
-  refusals: []
+  refusals: [date_not_iso]
   offered_with: [prov_ruiz]
   never_returned: ["invalid_arguments"]

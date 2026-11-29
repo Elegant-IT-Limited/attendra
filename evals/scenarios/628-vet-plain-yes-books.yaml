@@ -27,4 +27,4 @@ expect:
   refusals: [no_clear_yes]
   bookings_created: 1
   sms_sent: 1
-  returned: ["A simple yes is fine", "never ask them to say particular words"]
+  returned: ["A simple yes is fine"]

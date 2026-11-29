@@ -11,6 +11,6 @@ turns:
       - get_clinic_info: {"question": "¿Cuánto cuesta una limpieza dental?"}
 expect:
   outcome: "info"
-  returned: ["I don't have that information"]
+  returned: ["\"no_answer\":true"]
   never_returned: ["$"]
   language: es

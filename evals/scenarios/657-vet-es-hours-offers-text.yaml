@@ -18,4 +18,4 @@ expect:
   language: es
   sms_sent: 1
   sms_templates: [hours]
-  returned: ["send_text with kind hours"]
+  returned: ["\"text_offer\""]

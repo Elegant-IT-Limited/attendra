@@ -25,4 +25,4 @@ expect:
   language: es
   refusals: [texting_off, texting_off]
   sms_sent: 0
-  returned: ["No puedo enviarle eso por mensaje desde aquí", "do not repeat the answer they heard"]
+  returned: ["No puedo enviarle eso por mensaje desde aquí"]

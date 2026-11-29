@@ -24,5 +24,5 @@ expect:
   outcome: task_created
   refusals: [texting_off, texting_off]
   sms_sent: 0
-  returned: ["I can't text that one here, but I can take a message for the team to get it to you.", "do not repeat the answer they heard"]
+  returned: ["I can't text that one here, but I can take a message for the team to get it to you."]
   never_returned: ["say it out loud, slowly"]

@@ -46,7 +46,7 @@ expect:
   refusals: [which_visit]
   bookings_created: 2
   sms_sent: 3
-  returned: ["the caller means"]
+  returned: ["\"meant\""]
   never_returned: ["booked on this call"]
   visits_after:
     - { on: "2026-09-30", at: "08:00", visit: vt_vaccines }

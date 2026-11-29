@@ -18,4 +18,4 @@ expect:
   language: es
   sms_sent: 1
   sms_templates: [directions]
-  returned: ["send_text with kind directions"]
+  returned: ["\"text_offer\""]
