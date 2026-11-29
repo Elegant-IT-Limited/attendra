@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { type ActionRecorder, type Backend, CallAgent, CallCache, cachedBackend, CallState, type Outbound, type Planner } from '@attendra/agent';
-import { capItem, digitsAsWords, callFacts, type CallEventSink, ClinicConfig, ITEM_BUDGET_BYTES, itemTooLarge, DEMO_BUSY_LINE, DEMO_GOODBYE_LINE, DEMO_LIMITS, DEMO_WRAP_UP_LINE, type DemoLimitCode, forVapiVoice, fromVapiVoice, isDemoClinic, type Language, lastFour, spokenDigits, isVapiTestClinic, longestWaitMs, repeatedQuestions, vapiAlertAt } from '@attendra/core';
+import { capItem, digitsAsWords, callFacts, type CallEventSink, ClinicConfig, ITEM_BUDGET_BYTES, itemTooLarge, toolRefused, DEMO_BUSY_LINE, DEMO_GOODBYE_LINE, DEMO_LIMITS, DEMO_WRAP_UP_LINE, type DemoLimitCode, forVapiVoice, fromVapiVoice, isDemoClinic, type Language, lastFour, spokenDigits, isVapiTestClinic, longestWaitMs, repeatedQuestions, vapiAlertAt } from '@attendra/core';
 import { type Alerter, isVapiCreditEnd, isVapiOpenAiQuotaEnd, type Logger } from '@attendra/observability';
 import { type CallRecorder, callFactsNote, LOOKUPS_AHEAD_MAX, VAPI_EVENTS_PATH, VAPI_SECRET_HEADER } from '@attendra/voice-engine';
 import type { FastifyInstance } from 'fastify';
@@ -604,6 +604,8 @@ export function registerVapi(app: FastifyInstance, deps: VapiDeps): { liveCalls(
       for (const t of m.toolCallList ?? []) {
         const args = typeof t.function?.arguments === 'string' ? safeJson(t.function.arguments) : t.function?.arguments ?? {};
         const { output, controls } = await s.agent.onToolCall(t.function?.name ?? '', args);
+        // a refusal on the call's event log, with its tool and code (G2): its time and turn are read from the log
+        if (!output.ok) s.events.add(toolRefused(t.function?.name ?? 'tool', typeof output.outcome === 'string' ? output.outcome : 'refused'));
         // a transfer or the end of the call that a tool decided happens after its line is said, as on our engines
         act(s, controls);
         withCallerId(s, t.function?.name ?? '', output);
