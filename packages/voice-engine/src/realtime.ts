@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { voiceToolDefinitions } from '@attendra/agent';
-import { callFacts, type CallEventInput, capItem, FILLER_PREAMBLE_LIST, ITEM_BUDGET_BYTES, itemTooLarge, type ClinicConfig, DEFAULT_VOICE, fragmentKey, industryPack, type Language, languageAfterTurn, PACKS, providerEvent, REALTIME_VOICES, strayFragment, type VoiceFlow } from '@attendra/core';
+import { callFacts, type CallEventInput, capItem, FILLER_PREAMBLE_LIST, ITEM_BUDGET_BYTES, itemTooLarge, REPLY_TRIGGERS, type ClinicConfig, DEFAULT_VOICE, fragmentKey, industryPack, type Language, languageAfterTurn, PACKS, providerEvent, REALTIME_VOICES, strayFragment, type VoiceFlow } from '@attendra/core';
 
 /**
  * What a caller's line becomes when the transcriber wrote it in a script none of the clinic's languages is written in
@@ -192,7 +192,7 @@ export const TURN_NOTE_NO_ACK = `Reply now. A tool you need is called first, wit
  */
 export const ACK_LINE = 'Say only a short acknowledgement of one to three words in the caller\'s language, such as "Sure.", "Okay." or "Got it.", and nothing else: nothing about what is happening, and not the answer yet.';
 /** How long after a waiting turn ended the acknowledgement goes, if the reply has not started by then. */
-export const ACK_AFTER_MS = 600;
+export const ACK_AFTER_MS = REPLY_TRIGGERS.acknowledgement.ms;
 /**
  * The note before a turn's reply once its acknowledgement was said: the reply's own "One moment." after the
  * acknowledgement's was heard as "One moment. One moment." (T9, a tester's call 2026-11-24).
@@ -202,8 +202,8 @@ export const ACK_SAID_NOTE = 'You already said a short acknowledgement for this 
  * Tools whose results are slow: one hold line after this long, and a thank-you after the second (T4, a tester's call
  * 2026-11-24: 20 s of silence while replies waited for the tools; nothing was said until the 20 s wait ran out).
  */
-export const TOOLS_HOLD_AFTER_MS = 2500;
-export const TOOLS_HOLD_AGAIN_MS = 10_000;
+export const TOOLS_HOLD_AFTER_MS = REPLY_TRIGGERS.tool_hold_line.ms;
+export const TOOLS_HOLD_AGAIN_MS = REPLY_TRIGGERS.tool_hold_again.ms;
 /**
  * A tool's own words that end in a question ("Dr. Rahman and Dr. Khan do dental care. Shall I look with them?", a
  * read-back's "Shall I book it?"): the next reply says them as written, and nothing else, then waits for the caller.
@@ -242,9 +242,9 @@ export function toolReplyInstructions(question: string | null, line: string | nu
 
 /** How the greeting is said, with the short instructions of the first reply (the session's tone lines are not in them). */
 const GREETING_VOICE = 'Speak warmly and naturally, at an easy pace, like a friendly receptionist answering the phone.';
-export const GO_WAIT_MS = 1200;
+export const GO_WAIT_MS = REPLY_TRIGGERS.go.ms;
 /** How long a turn before the caller's first words waits for its transcript before it is answered anyway. */
-export const FIRST_WORDS_WAIT_MS = 2500;
+export const FIRST_WORDS_WAIT_MS = REPLY_TRIGGERS.first_words.ms;
 /**
  * Turn detection on the tools path: the engine starts each reply itself (at once, or after our go once replies are
  * manual), so nothing about the session changes mid-call. The caller talking over a reply still stops it. Auto
@@ -258,22 +258,25 @@ export const TOOLS_TURNS = { type: 'semantic_vad' as const, eagerness: 'auto' as
 export const NOISE_REDUCTION = { type: 'near_field' as const };
 
 /** A caller turn shorter than this is answered only once its words are in: it may be a voice in the room (Q5). */
-export const SHORT_TURN_MS = 2500;
+export const SHORT_TURN_MS = REPLY_TRIGGERS.short_turn_length.ms;
 /** The longest such a turn waits for its words before it is answered anyway. */
-export const SHORT_TURN_WAIT_MS = 1500;
+export const SHORT_TURN_WAIT_MS = REPLY_TRIGGERS.short_turn.ms;
 /**
- * A start of speech with no stop holds replies back this long at most: only a LOST stop event (no stop and no new start
- * for 15 s) ends the hold, and then the caller's latest words are answered. A reply held meanwhile is kept, never dropped
- * (T4, a tester's call 2026-11-24: dropped, its loss left 13 to 20 s silences). A caller who really talks for more than
- * 15 s non-stop could still be answered over: a manual check for the owner's repeat call.
+ * The caller-talking hold (H5, the reply-trigger table): while the caller speaks (a start of speech, no stop yet) no
+ * reply goes over them, however long they talk. Once their speech stops, their committed turn's own reply answers with
+ * everything; if no turn follows the stop, a reply held meanwhile goes CALLER_STOPPED_CAP_MS after it (it waited 15 s from
+ * the start of speech before, and a caller talking longer was answered over). CALLER_TALKING_MAX_MS is only
+ * for a LOST stop event: that long after the start of speech, the caller's latest words are answered. A reply held
+ * meanwhile is kept, never dropped (T4, a tester's call 2026-11-24: dropped, its loss left 13 to 20 s silences).
  */
-export const CALLER_TALKING_MAX_MS = 15_000;
+export const CALLER_TALKING_MAX_MS = REPLY_TRIGGERS.caller_talking.ms;
+export const CALLER_STOPPED_CAP_MS = REPLY_TRIGGERS.caller_talking.afterMs;
 /** The note for tool results that came while the caller was still talking (R3). */
 export const CALLER_WENT_ON_NOTE = 'The caller went on talking before these results could be said. When they finish, answer what they said, using these results only if they still fit: call the tool again with any detail they just added (a number, the last four digits, a name). Never say a lookup failed if they have since given more.';
 /** The longest a reply waits for the caller's words before it, when transcription is slow. */
-export const TRANSCRIPT_WAIT_MS = 3000;
+export const TRANSCRIPT_WAIT_MS = REPLY_TRIGGERS.transcript.ms;
 /** The longest replies wait for the tools' results before they go anyway (a tool that never answers never holds the call). */
-export const TOOL_RESULT_WAIT_MS = 20_000;
+export const TOOL_RESULT_WAIT_MS = REPLY_TRIGGERS.tools_out.ms;
 
 /**
  * What a reply request is, for the turn gate: the greeting (never merged), a reply that may call tools, a reply that
@@ -598,7 +601,7 @@ export class RealtimeEngine implements VoiceEngine {
     // The caller is speaking (speech started, not stopped yet): no reply goes out over them. Their turn's end answers
     // everything at once (call quality R3, 2026-11-19: "Emily Carter, my pet is Bella", a pause, then "and my number ends
     // 0101"; a reply went out 0.35 s into the second part, and its failed lookup was said over the caller). A start with
-    // no stop for 15 s no longer holds anything back.
+    // no stop for CALLER_TALKING_MAX_MS (a lost stop event) no longer holds anything back.
     let callerTalkingSince: number | null = null;
     // the VAD's own state: a start of speech with no stop yet is a caller still talking (input transcripts only come
     // after the turn is committed, so they say nothing mid-speech: reviewer, T4)
@@ -608,8 +611,9 @@ export class RealtimeEngine implements VoiceEngine {
     let ending = false;
     // A reply asked for while the caller seems to be talking waits here, never dropped (T4, a tester's call 2026-11-24):
     // dropped, it was lost when the "talking" was a noise that ended with no words, or a start with no stop, and the caller
-    // heard nothing until a nudge. It goes when that turn ends with no words, or at the cap; a reply the caller's turn asks
-    // for takes its place (it answers with everything).
+    // heard nothing until a nudge. It goes when that turn ends with no words, or at the cap (CALLER_STOPPED_CAP_MS after
+    // their speech stops; CALLER_TALKING_MAX_MS after it started only when no stop ever comes); a reply the caller's turn
+    // asks for takes its place (it answers with everything).
     let deferred: { e: Record<string, unknown>; kind: ReplyKind } | null = null;
     let talkCap: NodeJS.Timeout | null = null;
     const clearTalkCap = () => { if (talkCap) clearTimeout(talkCap); talkCap = null; };
@@ -735,6 +739,9 @@ export class RealtimeEngine implements VoiceEngine {
           return;
         case 'input_audio_buffer.speech_stopped':
           callerTalkingSince = null;
+          // their speech stopped: a reply held while they talked goes within the cap (H5), unless their committed turn's
+          // own reply takes it first (the commit clears this cap)
+          if (deferred) { clearTalkCap(); talkCap = setTimeout(() => { talkCap = null; releaseDeferred('cap'); }, CALLER_STOPPED_CAP_MS); }
           if (typeof e.item_id === 'string') { const at = spokenAt.get(e.item_id); spokenAt.set(e.item_id, { start: at?.start ?? ms(), end: ms() }); }
           // the runner times a wait for an answer from here (2026-11-11: timed from the transcript, which can come after
           // the answer, the nudge talked over a reply already given)

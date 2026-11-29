@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { addTokens, emergencyHandlingSummary, isSmallTalk, bySubject, callFacts, claimsAuthority, type DemoLimitCode, demoEmergency, EMERGENCY_LINES, type EmergencyMatch, emergencyRoute, clinicDays, clinicNow, clinicNowLine, crisisLineFor, detectEmergencies, isAbusive, isInjectionAttempt, isReturningCall, isMedicalQuestion, leakIn, talksAboutInternals, redactSensitive, languageAfterTurn, emergencyNumberFor, hospitalNow, industryPack, isPetEmergency, type Language, localDateOf, normalise, PACKS, resolveTransfer, textingOf, TRANSFER_KINDS, type ExcerptLine, type HandoffKind, type HandoffReason, type HandoffStep, type ToolName } from '@attendra/core';
+import { addTokens, emergencyHandlingSummary, isSmallTalk, bySubject, callFacts, claimsAuthority, type DemoLimitCode, demoEmergency, EMERGENCY_LINES, type EmergencyMatch, emergencyRoute, clinicDays, clinicNow, clinicNowLine, crisisLineFor, detectEmergencies, isAbusive, isInjectionAttempt, isReturningCall, isMedicalQuestion, leakIn, talksAboutInternals, redactSensitive, REPLY_TRIGGERS, languageAfterTurn, emergencyNumberFor, hospitalNow, industryPack, isPetEmergency, type Language, localDateOf, normalise, PACKS, resolveTransfer, textingOf, TRANSFER_KINDS, type ExcerptLine, type HandoffKind, type HandoffReason, type HandoffStep, type ToolName } from '@attendra/core';
 import type { Logger } from '@attendra/observability';
 import type { CallState } from './call-state';
 import { coachingInstruction, DOING, type LiveEvent, shortName } from './live';
@@ -53,8 +53,11 @@ const VIP_AFTER_MS = 6000;
 const PAUSED_HANGUP_AFTER_MS = 10_000;
 /** A demo line's fixed refusal is one short sentence: the hang-up follows it (the call is ended within 10 s of the answer in any case). */
 const DEMO_LIMIT_HANGUP_AFTER_MS = 5000;
-/** The turn budget: a request that runs past it has the caller hear, once, that it is still being worked on (7 s until 2026-11). */
-const HOLD_AFTER_MS = 5000;
+/**
+ * The turn budget: a request that runs past it has the caller hear, once, that it is still being worked on (7 s until
+ * 2026-11). Its one source is the reply-trigger table (core REPLY_TRIGGERS.turn_budget, H5).
+ */
+export const HOLD_AFTER_MS = REPLY_TRIGGERS.turn_budget.ms;
 /**
  * A wait that goes on hears a thank-you, never "still checking" again: that is said once per wait, and two of them in a
  * row (at 7 and 15 s) sounded like a machine stuck on a line (2026-11). A new pet's registration and first times can
