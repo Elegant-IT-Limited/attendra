@@ -22,7 +22,8 @@ describe('Vapi calling our tools', () => {
   let t: Awaited<ReturnType<typeof openTestDatabase>>;
   const app = Fastify();
   app.addContentTypeParser('application/json', { parseAs: 'string' }, (_r, body, done) => done(null, body));
-  let oak: ClinicConfig = ClinicConfig.parse({ ...DEMO_CLINIC, id: OAK, voiceEngine: 'vapi' });
+  // an internal test location (provisioning's demo-clinic setting, off): only those may use Vapi (H4)
+  let oak: ClinicConfig = ClinicConfig.parse({ ...DEMO_CLINIC, id: OAK, voiceEngine: 'vapi', demoClinic: { enabled: false, baselineAt: null } });
   const controls: { url: string; body: Record<string, unknown> }[] = [];
   const redirectModes: (string | undefined)[] = [];
   const alerts: string[] = [];
@@ -219,6 +220,17 @@ describe('Vapi calling our tools', () => {
     const rows = (await t.client.query(`select openai_session_id as s, close_reason as r from calls where openai_session_id in ('vapi_vapi-call-h3', 'vapi_vapi-call-h3-caller') order by openai_session_id`)).rows;
     expect(rows).toEqual([{ s: 'vapi_vapi-call-h3', r: 'provider_ended' }, { s: 'vapi_vapi-call-h3-caller', r: 'customer-ended-call' }]);
     expect(allAlerts.slice(before)).toEqual([expect.stringMatching(/^Vapi ended a live call itself \(pipeline-error-openai-llm-failed\).*\[/)]);
+  });
+
+  it('H4: a location not marked internal takes no Vapi call (zero data retention is a paid add-on): refused, said why, so it goes to our own engine', async () => {
+    // the internal mark is the provisioning's demo-clinic setting (on or off); an ordinary location has none
+    const before = alerts.length;
+    oak = { ...oak, demoClinic: undefined };
+    try {
+      const fresh = await post({ type: 'tool-calls', call: { id: 'vapi-oak-not-internal', type: 'inboundPhoneCall' }, toolCallList: [{ id: 'h4', function: { name: 'clinic_now', arguments: {} } }] }, LOCATION_SECRET, OAK);
+      expect(fresh.json()).toEqual({ results: [{ toolCallId: 'h4', error: 'This call cannot be helped here.' }] });
+      expect(alerts.slice(before)).toEqual([expect.stringMatching(/not marked internal.*zero data retention.*our own engine.*\[clinic_oak_vapi\]$/)]);
+    } finally { oak = { ...oak, demoClinic: { enabled: false, baselineAt: null } }; }
   });
 
   it('says the emergency script on the call at once and puts the caller through, through the call\'s control URL', async () => {

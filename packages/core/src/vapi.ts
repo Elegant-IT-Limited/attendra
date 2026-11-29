@@ -86,6 +86,17 @@ export const VAPI_CALL_STALE_MS = 2 * 3_600_000;
 export const isVapiTestClinic = (clinicId: string) => clinicId.startsWith('clinic_bakeoff') || clinicId.startsWith('clinic_demo');
 
 /**
+ * H4: which clinics may use the Vapi path. Vapi's zero data retention is a paid add-on (its HIPAA add-on, $2,000 a month),
+ * not part of our plan, so a caller's words would be kept at Vapi: only internal clinics may use it. Internal means a
+ * test clinic (above) or one the operator marked as an internal test clinic through provisioning (the demo-clinic
+ * setting, on or off, which the back office gives only to those). Every other clinic stays on our own engine (path A).
+ */
+export const vapiAllowed = (c: { id: string; demoClinic?: unknown }): boolean => isVapiTestClinic(c.id) || c.demoClinic !== undefined;
+
+/** Why a clinic is kept off Vapi, in the words a refusal, a log line and an alert carry (H4). */
+export const VAPI_INTERNAL_ONLY = 'Only internal clinics use the Vapi path: Vapi\'s zero data retention is a paid add-on, so every other clinic stays on Attendra\'s own engine.';
+
+/**
  * The voices a location on Vapi speaks with (note 46, items 1-3): ElevenLabs voices billed through Vapi, on
  * eleven_flash_v2_5, the fastest ElevenLabs model that speaks Spanish too. Three warm female front-desk voices and one
  * male voice, each a choice in Settings > Voice; a location that never chose one hears the male voice (the owner's

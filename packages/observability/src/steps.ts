@@ -29,6 +29,7 @@ const STEPS: Readonly<Record<string, string>> = {
   vapi_failed: 'open the location in the back office and save its Vapi set-up again; the Vapi dashboard shows the error.',
   vapi_control_failed: 'open the call; if a transfer failed, call the client back.',
   vapi_call_refused: 'the number still points at Vapi\'s trunk: move it back to the Attendra trunk in Twilio.',
+  vapi_not_internal: 'nothing for the call (it went to our own engine); switch the location back to Attendra in the back office, or mark it internal only if it is a test clinic.',
   vapi_concurrency: 'nothing now (calls over the limit go to our own engine); if it keeps happening, buy more Vapi concurrency.',
   // money: when it runs out, calls stop
   openai_quota: 'top up the OpenAI project (platform.openai.com > Billing), check auto-reload is on, then make one test call.',

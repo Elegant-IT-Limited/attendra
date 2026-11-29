@@ -4,7 +4,7 @@ import { TEST_DATA_KEY } from '@attendra/db/testing';
 import { type VapiClient, VapiError } from '@attendra/voice-engine';
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { startApi } from './helpers';
+import { OTHER, startApi } from './helpers';
 
 // A location's Vapi resources by provisioning (batch 6). Vapi is a stand-in that records what it was sent: nothing here
 // reaches Vapi. Made-up demo data only.
@@ -61,6 +61,18 @@ describe('Vapi per location (provisioning)', () => {
     const res = await api.request('PUT', `${P}/clinics/${C}/voice-engine`, { body: { engine: 'vapi' }, authorization: auth });
     expect(res.statusCode).toBe(409);
     expect(res.json()).toEqual({ error: 'vapi_not_provisioned' });
+  });
+
+  it('H4: a clinic not marked internal is neither set up at Vapi nor switched to it (zero data retention is a paid add-on), and the refusal says why', async () => {
+    const sent = vapi.sent.length;
+    for (const [path, body] of [[`${P}/clinics/${OTHER.id}/vapi`, {}], [`${P}/clinics/${OTHER.id}/voice-engine`, { engine: 'vapi' }]] as const) {
+      const res = await api.request('PUT', path, { body, authorization: auth });
+      expect(res.statusCode, path).toBe(409);
+      expect(res.json()).toEqual({ error: 'vapi_internal_only', message: expect.stringContaining('zero data retention') });
+    }
+    expect(vapi.sent.length).toBe(sent);
+    const engine = (await api.t.owner.execute(sql`select config->>'voiceEngine' as engine from clinics where id = ${OTHER.id}`)).rows[0] as { engine: string | null };
+    expect(engine.engine).not.toBe('vapi');
   });
 
   it('creates the assistant from the settings and the number on the trunk, keeping ids only and the secret apart', async () => {
