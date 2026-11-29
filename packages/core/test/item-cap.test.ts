@@ -39,3 +39,73 @@ describe('G1: capItem', () => {
     expect(itemTooLargeOf({ type: 'error', itemId: null, responseId: null })).toBeNull();
   });
 });
+
+// G1 (review): the cap's worst cases. Each finishes fast, keeps the say, and stays valid JSON. Made-up text only.
+describe('G1: capItem, worst cases', () => {
+  const BUDGET = ITEM_BUDGET_BYTES;
+  it('G1: a result whose data has thousands of small fields keeps its say, within budget, in under 50 ms (REVIEW-G1a)', () => {
+    const data: Record<string, string> = {};
+    for (let i = 0; i < 6000; i++) data[`faq_${i}`] = `answer number ${i}`;
+    const text = JSON.stringify({ ok: true, code: 'clinic_info', say: 'Answer from one of these facts.', data });
+    capItem(text); // the first call warms the code up; the time is the second one's
+    const t0 = performance.now();
+    const c = capItem(text);
+    const ms = performance.now() - t0;
+    expect(bytes(c.text)).toBeLessThanOrEqual(BUDGET);
+    const out = JSON.parse(c.text);
+    expect(out).toMatchObject({ ok: true, code: 'clinic_info', say: 'Answer from one of these facts.', truncated: true });
+    expect(Object.keys(out.data).length).toBeGreaterThan(0);
+    expect(ms).toBeLessThan(50);
+  });
+  it('G1: thousands of small top-level fields keep say, in under 50 ms (REVIEW-G1b)', () => {
+    const o: Record<string, unknown> = { ok: true, say: 'Keep me.' };
+    for (let i = 0; i < 6000; i++) o[`k${i}`] = `v${i}`;
+    const text = JSON.stringify(o);
+    capItem(text);
+    const t0 = performance.now();
+    const c = capItem(text);
+    const ms = performance.now() - t0;
+    expect(bytes(c.text)).toBeLessThanOrEqual(BUDGET);
+    expect(JSON.parse(c.text).say).toBe('Keep me.');
+    expect(ms).toBeLessThan(50);
+  });
+  it('G1: deeply nested JSON with a huge leaf stays valid JSON within budget (REVIEW-G1c)', () => {
+    let node: unknown = { text: 'x'.repeat(50_000) };
+    for (let i = 0; i < 300; i++) node = { level: i, child: node };
+    const c = capItem(JSON.stringify({ ok: true, say: 'Nested.', data: node }));
+    expect(bytes(c.text)).toBeLessThanOrEqual(BUDGET);
+    expect(JSON.parse(c.text).say).toBe('Nested.');
+  });
+  it('G1: a top-level JSON array is cut to valid JSON (REVIEW-G1d)', () => {
+    const arr = Array.from({ length: 2000 }, (_, i) => ({ q: `question ${i}`, a: 'an answer '.repeat(5) }));
+    const c = capItem(JSON.stringify(arr));
+    expect(c.cut).toBe(true);
+    expect(bytes(c.text)).toBeLessThanOrEqual(BUDGET);
+    const out = JSON.parse(c.text) as unknown[];
+    expect(Array.isArray(out) && out.length > 0).toBe(true);
+    expect(out[0]).toEqual(arr[0]);
+  });
+  it('G1: emoji and accents at the cut never split a character (REVIEW-G1e)', () => {
+    const say = 'Sí, señora 🐶 '.repeat(2000);
+    const c = capItem(JSON.stringify({ ok: true, say }));
+    expect(bytes(c.text)).toBeLessThanOrEqual(BUDGET);
+    const out = JSON.parse(c.text);
+    expect(out.say).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/);
+    expect(out.say.endsWith('…')).toBe(true);
+  });
+  it('G1: a large array of large FAQ objects keeps code, say and some answers (REVIEW-G1f)', () => {
+    const faqs = Array.from({ length: 60 }, (_, i) => ({ id: `f${i}`, question: `Question ${i}?`, answer: `Answer ${i}. `.repeat(200) }));
+    const c = capItem(JSON.stringify({ ok: true, code: 'clinic_info', say: 'Answer from these.', data: { faqs } }));
+    const out = JSON.parse(c.text);
+    expect(bytes(c.text)).toBeLessThanOrEqual(BUDGET);
+    expect(out).toMatchObject({ ok: true, code: 'clinic_info', say: 'Answer from these.', truncated: true });
+    expect(out.data.faqs.length).toBeGreaterThan(0);
+  });
+  it('G1: when even the kept fields are over, the say and code are what is left, cut to fit', () => {
+    const c = capItem(JSON.stringify({ ok: false, code: 'too_long', say: 'Lo siento. '.repeat(1500), spoken: 'b'.repeat(9000), data: { x: 'y'.repeat(9000) } }));
+    expect(bytes(c.text)).toBeLessThanOrEqual(BUDGET);
+    const out = JSON.parse(c.text);
+    expect(out).toMatchObject({ ok: false, code: 'too_long', truncated: true });
+    expect(out.say.startsWith('Lo siento.')).toBe(true);
+  });
+});
