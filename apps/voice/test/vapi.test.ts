@@ -370,6 +370,22 @@ describe('Vapi calling our tools', () => {
     expect(next.note ?? '').toContain('911');
     await post({ type: 'end-of-call-report', call: c, endedReason: 'customer-ended-call', durationSeconds: 5 }, LOCATION_SECRET, OAK);
   });
+
+  it('FND-1108-5: the assistant says "booked" with no booking: corrected over the voice as soon as Vapi has the words, never with the next tool result', async () => {
+    controls.length = 0;
+    const c = { id: 'vapi-oak-claim', type: 'inboundPhoneCall', customer: { number: '+13035550164' }, monitor: { controlUrl: CONTROL } };
+    await post({ type: 'tool-calls', call: c, toolCallList: [{ id: 'k1', function: { name: 'clinic_now', arguments: {} } }] }, LOCATION_SECRET, OAK);
+    controls.length = 0;
+    await post({ type: 'transcript', transcriptType: 'final', role: 'assistant', transcript: "Great, I've booked you in for Thursday at 9.", call: c }, LOCATION_SECRET, OAK);
+    const said = controls.find((x) => x.body.type === 'say');
+    expect(said?.body).toMatchObject({ interruptAssistantEnabled: true });
+    expect(String(said?.body.content)).toContain("Sorry, that isn't done yet.");
+    // the same line in the conversation later is not corrected a second time
+    controls.length = 0;
+    await post({ type: 'conversation-update', call: c, messages: [{ role: 'bot', message: "Great, I've booked you in for Thursday at 9.", secondsFromStart: 3, duration: 2000 }] }, LOCATION_SECRET, OAK);
+    expect(controls.filter((x) => x.body.type === 'say')).toEqual([]);
+    await post({ type: 'end-of-call-report', call: c, endedReason: 'customer-ended-call', durationSeconds: 5 }, LOCATION_SECRET, OAK);
+  });
 });
 
 /** A Vapi address carrying a user name (and password): built with URL, so the source holds no address-like text. */

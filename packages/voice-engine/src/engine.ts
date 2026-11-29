@@ -68,7 +68,13 @@ export interface Sideband {
  * The three append commands the agent uses, typed by the SDK, and on the tools path a tool's result for the engine to
  * hand back to whichever model called it (a Realtime function call, a GPT-Live delegated Responses call).
  */
-export type SidebandCommand = ThinkingAppendEvent | CommentaryAppendEvent | InstructionsAppendEvent | ToolResultCommand | ManualTurnsCommand | ToolInjectCommand | ReplyCommand | ContextNoteCommand | CallerContextCommand;
+export type SidebandCommand = ThinkingAppendEvent | CommentaryAppendEvent | InstructionsAppendEvent | ToolResultCommand | ManualTurnsCommand | ToolInjectCommand | ReplyCommand | ContextNoteCommand | CallerContextCommand | ReplyCutCommand;
+/**
+ * Cut off the reply being said, its audio too, at once (FND-1108-5: the voice claimed an action no tool did; the
+ * correction follows as instructions). gpt-realtime cancels the response and clears the line's audio; other engines
+ * ignore it (GPT-Live has no such command; Vapi's route says the correction over the voice instead).
+ */
+export interface ReplyCutCommand { type: 'reply.cut'; event_id: string }
 export interface ToolResultCommand { type: 'tool.result'; event_id: string; call_id: string; output: string }
 /**
  * The tools path, on an engine that can (gpt-realtime): whether the voice waits for our go before it replies to the
