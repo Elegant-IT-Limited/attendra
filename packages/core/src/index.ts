@@ -54,6 +54,7 @@ export * from './call-markers';
 export * from './call-events';
 export * from './item-cap';
 export * from './reply-triggers';
+export * from './provider-end';
 export * from './call-numbers';
 export * from './call-speed';
 export * from './qa-mask';

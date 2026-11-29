@@ -5,7 +5,7 @@ import {
   PostgresAuditLog, PostgresPatientDirectory, PostgresTaskQueue, throttledNotify, vapiCallEnded, vapiCallLive, vapiSecretHashOf, vapiSecretMatches,
   recordHandoff,
 } from '@attendra/db';
-import { callUsNumber, type KnowledgeBase, PACKS, readablePhone, speakSlot, VAPI_FREE_CONCURRENCY } from '@attendra/core';
+import { callUsNumber, isDropped, type KnowledgeBase, PACKS, readablePhone, speakSlot, VAPI_FREE_CONCURRENCY } from '@attendra/core';
 import type { Alerter, Logger } from '@attendra/observability';
 import { eventSink, type JobQueue, noJobs, SMS_STATUSES } from '@attendra/worker/queue';
 import { BuiltinScheduler } from '@attendra/scheduling';
@@ -138,7 +138,8 @@ function wire(rt: Omit<VoiceRuntime, 'openaiApiKey' | 'liveModel' | 'realtimeMod
       appendSegment: (s) => calls.appendSegment(clinicId, callId, s),
       close: async (c) => {
         // a call that dropped instead of ending is something to look at
-        if (c.reason === 'connection_lost' || c.reason === 'error' || c.reason.startsWith('socket closed')) rt.alerts?.alert('call_dropped', `A call dropped before it ended (${c.reason}).`, { clinicId, callId });
+        // (core isDropped, the one rule the daily digest uses too)
+        if (isDropped(c.reason)) rt.alerts?.alert('call_dropped', `A call dropped before it ended (${c.reason}).`, { clinicId, callId });
         await calls.close(clinicId, callId, c);
         // the call record stands whatever happens to the queue; the summary can be redone
         await (rt.jobs ?? noJobs).callCompleted({ clinicId, callId }).catch((err: unknown) =>

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { type ActionRecorder, type Backend, CallAgent, CallCache, cachedBackend, CallState, type Outbound, type Planner } from '@attendra/agent';
-import { capItem, digitsAsWords, callFacts, type CallEventSink, ClinicConfig, ITEM_BUDGET_BYTES, itemTooLarge, toolRefused, DEMO_BUSY_LINE, DEMO_GOODBYE_LINE, DEMO_LIMITS, DEMO_WRAP_UP_LINE, type DemoLimitCode, forVapiVoice, fromVapiVoice, isDemoClinic, type Language, lastFour, spokenDigits, isVapiTestClinic, longestWaitMs, repeatedQuestions, vapiAlertAt } from '@attendra/core';
+import { capItem, digitsAsWords, callFacts, type CallEventSink, ClinicConfig, ITEM_BUDGET_BYTES, itemTooLarge, PROVIDER_ENDED, toolRefused, vapiEndedTheCall, DEMO_BUSY_LINE, DEMO_GOODBYE_LINE, DEMO_LIMITS, DEMO_WRAP_UP_LINE, type DemoLimitCode, forVapiVoice, fromVapiVoice, isDemoClinic, type Language, lastFour, spokenDigits, isVapiTestClinic, longestWaitMs, repeatedQuestions, vapiAlertAt } from '@attendra/core';
 import { type Alerter, isVapiCreditEnd, isVapiOpenAiQuotaEnd, type Logger } from '@attendra/observability';
 import { type CallRecorder, callFactsNote, LOOKUPS_AHEAD_MAX, VAPI_EVENTS_PATH, VAPI_SECRET_HEADER } from '@attendra/voice-engine';
 import type { FastifyInstance } from 'fastify';
@@ -644,7 +644,14 @@ export function registerVapi(app: FastifyInstance, deps: VapiDeps): { liveCalls(
       // the longest wait from each piece of speech, as on our own engines (T4)
       const pieces = lines.some(spoken) ? record : s.agent.state.speech;
       for (const line of record) await recorder.appendSegment(line);
-      await recorder.close({ reason: m.endedReason ?? 'ended', voiceSeconds: typeof m.durationSeconds === 'number' ? m.durationSeconds : null, outcome: s.agent.state.outcome, emergency: !!s.agent.state.emergency, emergencyResult: s.agent.state.emergencyResult, language: s.agent.state.language, quality: { firstAudioMs: vapiFirstAudioMs(lines), stalls: 0, answerTimeouts: 0, maxGapMs: longestWaitMs(pieces), repeatedQuestions: repeatedQuestions(record).length }, usage: { models: s.agent.state.modelTokens, ...(typeof m.cost === 'number' && m.cost >= 0 ? { engineUsd: m.cost } : {}) } });
+      // Vapi (or a provider behind it) ended the live call itself: recorded as the provider's end and paged (H3, N50)
+      const byProvider = vapiEndedTheCall(m.endedReason);
+      if (byProvider) {
+        deps.log.warn({ call_id: s.callId, reason: m.endedReason }, 'vapi: the provider ended the call itself');
+        s.events.add({ type: 'call.provider_ended', itemId: m.endedReason ?? null });
+        deps.alerts?.alert('provider_ended_call', `Vapi ended a live call itself (${m.endedReason}), not the caller: they were cut off.`, { clinicId: s.clinicId, callId: s.callId });
+      }
+      await recorder.close({ reason: byProvider ? PROVIDER_ENDED : m.endedReason ?? 'ended', voiceSeconds: typeof m.durationSeconds === 'number' ? m.durationSeconds : null, outcome: s.agent.state.outcome, emergency: !!s.agent.state.emergency, emergencyResult: s.agent.state.emergencyResult, language: s.agent.state.language, quality: { firstAudioMs: vapiFirstAudioMs(lines), stalls: 0, answerTimeouts: 0, maxGapMs: longestWaitMs(pieces), repeatedQuestions: repeatedQuestions(record).length }, usage: { models: s.agent.state.modelTokens, ...(typeof m.cost === 'number' && m.cost >= 0 ? { engineUsd: m.cost } : {}) } });
       sessions.delete(vapiId!);
       // the call's turns on Vapi's own clock, then the rest of the log written
       for (const e of vapiTurnEvents(lines)) s.events.add(e);

@@ -14,6 +14,7 @@ const STEPS: Readonly<Record<string, string>> = {
   slow_answer: 'open the call and look at the slow turn; if it keeps happening, check status.openai.com.',
   answer_timeout: 'the caller was offered a callback: make sure the callback request is on Today, then open the call for the slow turn.',
   call_rejected: 'check the dialled number belongs to a clinic (back office) and is on the right Twilio trunk, then make one test call.',
+  provider_ended_call: 'open the call and call the caller back; check status.openai.com (or the Vapi dashboard for a Vapi call) and follow the runbook if it repeats.',
   voice_error: 'read the voice logs around this time (docker compose logs voice); if it repeats, it needs a fix.',
   // texts
   text_failed: 'look up the Twilio error code (Console > Monitor > Messaging); 30007 or 30034 usually means the A2P registration.',
