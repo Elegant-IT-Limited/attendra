@@ -68,6 +68,8 @@ export const VAPI_PATH_SCENARIOS = [
   'vet-T8-swap-wrong-vet', 'vet-es-T8-swap-wrong-vet',
   // the team changed the visit between a move's read-back and the yes (G8, REV-4)
   'vet-G8-team-moved-visit', 'vet-es-G8-team-moved-visit', 'vet-G8-team-cancelled-visit', 'vet-es-G8-team-cancelled-visit',
+  // ...or gave it to another vet at the same time (G8 review)
+  'vet-G8-team-gave-visit-to-another-vet', 'vet-es-G8-team-gave-visit-to-another-vet',
   // G5: the pending-question state, on both paths: a bare yes to several times, a change left waiting when the caller turns
   // to another pet (REV-3), a yes to a newer question
   'vet-G5-bare-yes-to-three-times', 'vet-es-G5-bare-yes-to-three-times', 'vet-REV-3-switch-pet-settles-change', 'vet-es-REV-3-switch-pet-settles-change', 'vet-G5-yes-to-newer-question', 'vet-es-G5-yes-to-newer-question',

@@ -39,13 +39,15 @@ export class BuiltinScheduler implements SchedulerAdapter {
    * who already has a visit then, with any provider, is refused as the front desk
    * refuses them: "patient_busy".
    */
-  async book(clinicId: string, input: { patientId: string; slot: Slot; callId: string; idempotencyKey: string; replacesAppointmentId?: string | null; replacesPatientId?: string | null; expectedStartsAt?: Date | null; note?: string | null }): Promise<BookingResult> {
+  async book(clinicId: string, input: { patientId: string; slot: Slot; callId: string; idempotencyKey: string; replacesAppointmentId?: string | null; replacesPatientId?: string | null; expectedStartsAt?: Date | null; expectedProviderId?: string | null; note?: string | null }): Promise<BookingResult> {
     const existing = await byKey(this.db, clinicId, input.idempotencyKey);
     if (existing) return { status: 'already_done', appointment: summary(existing) };
-    // G8: the visit being replaced must still be booked at the time the caller heard read back (the team may have moved or
-    // cancelled it since): checked here first, and again inside the transaction that cancels it
+    // G8: the visit being replaced must still be booked at the time, and with the vet, the caller heard read back (the team
+    // may have moved it, given it to another vet or cancelled it since): checked here first, and again inside the
+    // transaction that cancels it
     const expected = input.replacesAppointmentId && input.expectedStartsAt ? input.expectedStartsAt : null;
-    if (expected && !(await this.stillAsReadBack(clinicId, input.replacesAppointmentId!, input.replacesPatientId ?? input.patientId, expected))) return { status: 'visit_changed' };
+    const expectedVet = expected ? input.expectedProviderId ?? null : null;
+    if (expected && !(await this.stillAsReadBack(clinicId, input.replacesAppointmentId!, input.replacesPatientId ?? input.patientId, expected, expectedVet))) return { status: 'visit_changed' };
     const busy = await withClinic(this.db, clinicId, async (tx) => (await tx.select({ id: appointments.id }).from(appointments).where(and(
       eq(appointments.clinicId, clinicId), eq(appointments.patientId, input.patientId), inArray(appointments.status, [...HOLDS_TIME]),
       lt(appointments.startsAt, input.slot.end), gt(appointments.endsAt, input.slot.start),
@@ -64,7 +66,7 @@ export class BuiltinScheduler implements SchedulerAdapter {
         noteEnc: input.note?.trim() && this.cipher ? this.cipher.encrypt(input.note.trim(), phiContext(clinicId, 'appointments.note')) : null,
       }, { actor: this.actor, action: 'appointment.booked', callId: input.callId }, replaces ? async (tx) => {
         const done = await tx.update(appointments).set({ status: 'cancelled', cancelKey: `replaced:${input.idempotencyKey}`, cancelledByCallId: input.callId, updatedAt: new Date(), cancelledAt: new Date() })
-          .where(and(eq(appointments.clinicId, clinicId), eq(appointments.id, replaces), eq(appointments.patientId, input.replacesPatientId ?? input.patientId), eq(appointments.status, 'booked'), expected ? eq(appointments.startsAt, expected) : undefined))
+          .where(and(eq(appointments.clinicId, clinicId), eq(appointments.id, replaces), eq(appointments.patientId, input.replacesPatientId ?? input.patientId), eq(appointments.status, 'booked'), expected ? eq(appointments.startsAt, expected) : undefined, expectedVet ? eq(appointments.providerId, expectedVet) : undefined))
           .returning({ id: appointments.id });
         // changed between the check above and now: the whole booking is undone
         if (expected && !done.length) throw new VisitChanged();
@@ -79,10 +81,11 @@ export class BuiltinScheduler implements SchedulerAdapter {
     return result.status === 'booked' ? { status: 'booked', appointment: summary(result.row), ...(replaced ? { replaced } : {}) } : { status: result.status, appointment: summary(result.row) };
   }
 
-  /** Whether a visit is still booked for this patient at the time it was read back (G8). */
-  private async stillAsReadBack(clinicId: string, appointmentId: string, patientId: string, startsAt: Date): Promise<boolean> {
+  /** Whether a visit is still booked for this patient at the time, and with the vet, it was read back (G8). */
+  private async stillAsReadBack(clinicId: string, appointmentId: string, patientId: string, startsAt: Date, providerId: string | null): Promise<boolean> {
     return withClinic(this.db, clinicId, async (tx) => (await tx.select({ id: appointments.id }).from(appointments).where(and(
       eq(appointments.clinicId, clinicId), eq(appointments.id, appointmentId), eq(appointments.patientId, patientId), eq(appointments.status, 'booked'), eq(appointments.startsAt, startsAt),
+      providerId ? eq(appointments.providerId, providerId) : undefined,
     )).limit(1)).length > 0);
   }
 
