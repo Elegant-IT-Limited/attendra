@@ -78,7 +78,7 @@ export function ListEditor({ clinicId, name, id, title, description, values, usa
         <Input maxLength={40} className="flex-1" value={adding} placeholder={placeholder} disabled={disabled || rows.length >= 60} aria-label={`Add to ${title}`} onChange={(e) => setAdding(e.target.value)} />
         <Button type="submit" variant="outline" disabled={disabled || !adding.trim()}><Plus /> Add</Button>
       </form>
-      {!rows.length && <EmptyNote>Nothing on this list yet.</EmptyNote>}
+      {!rows.length && <EmptyNote>Nothing on this list yet. Type a value below and add it: it is offered wherever this list is used.</EmptyNote>}
       {rows.length > 0 && (
         <Sortable as="ul" items={rows} keyOf={(r) => r.id} label={(r) => r.value} disabled={disabled} onMove={(f, t) => setRows(moved(rows, f, t))}
           className="divide-y divide-border rounded-lg border border-border bg-surface" itemClassName="flex items-center gap-2 px-2 py-2">

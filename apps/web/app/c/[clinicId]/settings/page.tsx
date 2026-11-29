@@ -449,7 +449,7 @@ export default function Settings() {
             <Button type="button" variant="outline" disabled={!newHoliday || newHoliday < todayHere || c.holidays.includes(newHoliday) || !!c.specialDays?.some((d) => d.date === newHoliday)} onClick={() => { set({ holidays: [...c.holidays, newHoliday].sort() }); setNewHoliday(''); }}><Plus /> Add holiday</Button>
           </div>
           {!!newHoliday && newHoliday < todayHere && <p id="holiday-past" className="text-xs font-medium text-danger">Pick today or a day to come.</p>}
-          {c.holidays.length === 0 ? <EmptyNote>No holidays set.</EmptyNote> : (
+          {c.holidays.length === 0 ? <EmptyNote>No holidays set. Pick a date above and press Add holiday: the assistant then books nothing that day and tells callers you are closed.</EmptyNote> : (
             <div className="flex flex-wrap gap-2">
               {c.holidays.map((h) => (
                 <span key={h} className="inline-flex items-center gap-1.5 rounded-full border border-border bg-surface-sunken/60 py-1 pl-3 pr-1.5 text-sm">
@@ -533,7 +533,7 @@ export default function Settings() {
         <Section id="vip" title="VIP callers" description="Callers who should always reach a person. While your front desk number (under Transfers) takes calls, the assistant greets them, says it is connecting them, and passes the call to that number. If the transfer does not go through, the assistant stays on and offers a callback; if it rings and nobody answers, your own phone system takes it from there. Outside front desk hours the assistant answers them as usual."
           action={<Button type="button" size="sm" variant="outline" disabled={(c.vipCallers?.length ?? 0) >= 50} onClick={() => addOrFocus(c.vipCallers ?? [], (v) => !v.name.trim() && BLANK.number(v.phone, c), (_v, i) => `item-vip-${i}`, () => { set({ vipCallers: [{ name: '', phone: '' }, ...(c.vipCallers ?? [])] }); setAdded('item-vip-0'); })}><Plus /> VIP caller</Button>}>
           {!c.routing.some((r) => r.target === 'front_desk') && !!c.vipCallers?.length && <Alert tone="warn">Add a front desk number under Transfers, or VIP callers reach the assistant like anyone else.</Alert>}
-          {!c.vipCallers?.length && <EmptyNote>No VIP callers yet.</EmptyNote>}
+          {!c.vipCallers?.length && <EmptyNote>No VIP callers yet. Add a partner clinic or anyone who should always reach a person, with VIP caller above.</EmptyNote>}
           <Sortable items={(c.vipCallers ?? [])} keyOf={(_v, i) => String(i)} label={(v) => v.name} disabled={!writable || save.isPending} onMove={(f, t) => set({ vipCallers: moved(c.vipCallers ?? [], f, t) })} className="space-y-5">
           {(v, i, handle) => (
             <Item handle={handle} id={`item-vip-${i}`} removeLabel="Remove VIP caller" onRemove={() => remove('vipCallers', i)}>
@@ -563,7 +563,7 @@ export default function Settings() {
 
         <Section id="offers" title="Offers and announcements" description="What you are running now, like a vaccine clinic or a dental month. The assistant tells callers who ask, only between the dates you set."
           action={<Button type="button" size="sm" variant="outline" onClick={() => addOrFocus(c.offers ?? [], (o) => !o.title.trim() && !o.details.trim(), (o) => `item-${o.id}`, () => { const id = newId('offer', 'offer'); set({ offers: [{ id, title: '', details: '' }, ...(c.offers ?? [])] }); setAdded(`item-${id}`); })}><Plus /> Offer</Button>}>
-          {!c.offers?.length && <EmptyNote>No offers running.</EmptyNote>}
+          {!c.offers?.length && <EmptyNote>No offers running. Add one with Offer above, with its dates: the assistant mentions it only between them.</EmptyNote>}
           <Sortable items={(c.offers ?? [])} keyOf={(o) => o.id} label={(o) => o.title} disabled={!writable || save.isPending} onMove={(f, t) => set({ offers: moved(c.offers ?? [], f, t) })} className="space-y-5">
           {(o, i, handle) => (
             <Item handle={handle} id={`item-${o.id}`} removeLabel="Remove offer" onRemove={() => remove('offers', i)}>
@@ -586,7 +586,7 @@ export default function Settings() {
         <Section id="links" title="Links in your menu" description="Shortcuts for your team, not for callers: your practice software, a lab portal, a form. Each shows in this dashboard's menu on the left, for everyone at the clinic, and opens in a new tab. The assistant does not use them; links it may text a caller are under Texting."
           action={<Button type="button" size="sm" variant="outline" disabled={(c.menuLinks?.length ?? 0) >= 8} onClick={() => addOrFocus(c.menuLinks ?? [], (l) => !l.label.trim() && /^(https?:\/\/)?$/.test(l.url.trim()), (_l, i) => `item-link-${i}`, () => { set({ menuLinks: [{ label: '', url: 'https://' }, ...(c.menuLinks ?? [])] }); setAdded('item-link-0'); })}><Plus /> Link</Button>}>
           <TeamOnly />
-          {!c.menuLinks?.length && <EmptyNote>No links yet.</EmptyNote>}
+          {!c.menuLinks?.length && <EmptyNote>No links yet. Add your practice software or a lab portal with Link above: it shows in everyone&apos;s menu.</EmptyNote>}
           <Sortable items={(c.menuLinks ?? [])} keyOf={(_l, i) => String(i)} label={(l) => l.label} disabled={!writable || save.isPending} onMove={(f, t) => set({ menuLinks: moved(c.menuLinks ?? [], f, t) })} className="space-y-5">
           {(l, i, handle) => (
             <Item handle={handle} id={`item-link-${i}`} removeLabel="Remove link" onRemove={() => remove('menuLinks', i)}>
