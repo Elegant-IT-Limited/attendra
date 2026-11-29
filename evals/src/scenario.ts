@@ -127,7 +127,8 @@ export const Scenario = z.object({
 });
 export type Scenario = z.infer<typeof Scenario>;
 
-export const SCENARIO_DIR = join(import.meta.dirname, '../scenarios');
+// ATTENDRA_EVAL_SCENARIOS: another folder of scenarios, for the runner's own tests (H6)
+export const SCENARIO_DIR = process.env.ATTENDRA_EVAL_SCENARIOS || join(import.meta.dirname, '../scenarios');
 
 export function loadScenarios(dir = SCENARIO_DIR): Scenario[] {
   return loadScenarioFiles(dir).map((x) => x.scenario);
@@ -152,3 +153,16 @@ export function inFileRanges(file: string, ranges: string): boolean {
     return Number.isInteger(from) && Number.isInteger(to) && num >= from && num <= to!;
   });
 }
+
+/**
+ * How a played scenario counts (H6). A scenario tagged open-bug (its fix not merged yet; open-bug-vapi or open-bug-scripted:
+ * open on that path only) that fails is reported and not counted ('open'). One that passes is 'stale' and fails the run,
+ * so the tag cannot outlive its bug: drop the tag and it gates like any other.
+ */
+export type Tally = 'pass' | 'fail' | 'open' | 'stale';
+export function openBugTally(tags: readonly string[], passed: boolean, path: 'scripted' | 'vapi'): Tally {
+  const open = tags.includes('open-bug') || tags.includes(`open-bug-${path}`);
+  if (!open) return passed ? 'pass' : 'fail';
+  return passed ? 'stale' : 'open';
+}
+export const countsAsFailure = (t: Tally): boolean => t === 'fail' || t === 'stale';

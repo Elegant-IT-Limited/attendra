@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { readdirSync, readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { parse } from 'yaml';
+import { parse, stringify } from 'yaml';
 import { emptyKnown } from '../src/anonymise';
 import { type ExportCall, replayDraft } from '../src/replay';
-import { inFileRanges, loadScenarioFiles, Scenario, SCENARIO_DIR } from '../src/scenario';
+import { countsAsFailure, inFileRanges, loadScenarioFiles, openBugTally, Scenario, SCENARIO_DIR } from '../src/scenario';
 
 // A made-up export call: every name, number and date here is invented, and none of it may survive.
 const CALL: ExportCall = {
@@ -46,7 +48,7 @@ describe('H6: replay scenarios from reviewed calls', () => {
       const s = Scenario.parse(parse(readFileSync(join(SCENARIO_DIR, f), 'utf8')));
       expect(s.id, f).toMatch(new RegExp(`^replay-${f.slice(0, 4)}-`));
       expect(s.tags, f).toContain('replay');
-      expect(s.tags.filter((t) => t !== 'replay' && t !== 'open-bug' && t !== 'es' && t !== 'no-demo' && t !== 'reconstructed').length, f).toBeGreaterThan(0);
+      expect(s.tags.filter((t) => t !== 'replay' && t !== 'open-bug' && t !== 'open-bug-vapi' && t !== 'open-bug-scripted' && t !== 'es' && t !== 'no-demo' && t !== 'reconstructed').length, f).toBeGreaterThan(0);
     }
     const ids = files.map((f) => Scenario.parse(parse(readFileSync(join(SCENARIO_DIR, f), 'utf8'))));
     expect(ids.some((s) => s.tags.includes('es')), 'a Spanish replay').toBe(true);
@@ -59,5 +61,51 @@ describe('H6: replay scenarios from reviewed calls', () => {
     expect(inFileRanges('01-booking-happy-path.yaml', '900-941')).toBe(false);
     const picked = loadScenarioFiles().filter((x) => inFileRanges(x.file, '900-941'));
     expect(picked).toHaveLength(42);
+  });
+});
+
+// H6 (review): the open-bug tag must not outlive its bug. A tagged scenario that fails is reported and not counted; one
+// that passes fails the run until the tag is dropped. open-bug-vapi / open-bug-scripted: open on that path only.
+describe('H6: open-bug scenarios', () => {
+  const EVALS = new URL('..', import.meta.url).pathname;
+  const base = parse(readFileSync(join(SCENARIO_DIR, '01-booking-happy-path.yaml'), 'utf8')) as { id: string; tags?: string[]; expect: { outcome: string } };
+  function runWith(docs: Record<string, unknown>[], args: string[]) {
+    const dir = mkdtempSync(join(tmpdir(), 'h6-open-bug-'));
+    try {
+      docs.forEach((d, i) => writeFileSync(join(dir, `${String(i + 1).padStart(2, '0')}-${String(d.id)}.yaml`), stringify(d)));
+      const r = spawnSync(process.execPath, ['--import', 'tsx', 'src/run.ts', ...args], { cwd: EVALS, env: { ...process.env, ATTENDRA_EVAL_SCENARIOS: dir, FORCE_COLOR: '0' }, encoding: 'utf8', timeout: 120_000 });
+      return { status: r.status, out: `${r.stdout}${r.stderr}` };
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+  const passing = { ...base, id: 'h6-open-bug-passes', tags: ['open-bug', 'h6'] };
+  const failing = { ...base, id: 'h6-open-bug-fails', tags: ['open-bug', 'h6'], expect: { ...base.expect, outcome: 'abandoned' } };
+
+  it('H6: an open-bug scenario that passes fails the run ("open-bug passes now: drop the tag"), on both paths', () => {
+    const scripted = runWith([passing], ['--only=h6-open-bug-passes']);
+    expect(scripted.out).toMatch(/h6-open-bug-passes.*open-bug passes now: drop the tag/);
+    expect(scripted.status).toBe(1);
+    const vapi = runWith([passing], ['--vapi', '--only=h6-open-bug-passes']);
+    expect(vapi.out).toMatch(/h6-open-bug-passes.*open-bug passes now: drop the tag/);
+    expect(vapi.status).toBe(1);
+  }, 240_000);
+
+  it('H6: a failing open-bug scenario is reported, not counted', () => {
+    const r = runWith([failing], ['--only=h6-open-bug-fails']);
+    expect(r.out).toMatch(/open\s+h6-open-bug-fails.*not counted/);
+    expect(r.status).toBe(0);
+  }, 240_000);
+
+  it('H6: open-bug-vapi and open-bug-scripted are open on that path only', () => {
+    expect(openBugTally(['open-bug'], true, 'scripted')).toBe('stale');
+    expect(openBugTally(['open-bug'], false, 'vapi')).toBe('open');
+    expect(openBugTally(['open-bug-vapi'], true, 'scripted')).toBe('pass');
+    expect(openBugTally(['open-bug-vapi'], false, 'scripted')).toBe('fail');
+    expect(openBugTally(['open-bug-vapi'], false, 'vapi')).toBe('open');
+    expect(openBugTally(['open-bug-vapi'], true, 'vapi')).toBe('stale');
+    expect(openBugTally(['open-bug-scripted'], true, 'vapi')).toBe('pass');
+    expect(openBugTally([], false, 'scripted')).toBe('fail');
+    expect(['pass', 'fail', 'open', 'stale'].filter((t) => countsAsFailure(t as 'pass'))).toEqual(['fail', 'stale']);
   });
 });

@@ -5,7 +5,7 @@ title: "Replay (T11, T1): Spanish fragments ('Es Clover.', 'Perdón', 'Sí, eso.
 clinic: riverbend
 local_time: "14:42"
 caller_number: "+17205550161"
-tags: [replay, t11, t1, es, open-bug, no-demo]
+tags: [replay, t11, t1, es, open-bug-vapi, no-demo]
 turns:
   - caller: "Can you book another pet name in my phone number?"
     reply: "Sure. What's the new pet's name?"
