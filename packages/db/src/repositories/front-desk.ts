@@ -1132,14 +1132,24 @@ export class FrontDeskRepository {
    * read from the request itself, so every row names it as the team does ("Request R-5"): only the row that created it
    * stored the number, and views, claims and changes read as a bare "Request".
    */
-  async auditTrail(clinicId: string, opts: { beforeId?: number; limit: number; actions?: string[] }) {
+  async auditTrail(clinicId: string, opts: { beforeId?: number; limit: number; actions?: string[]; any?: { actions: string[]; actors: string[]; entities: string[]; text: string } }) {
+    // a search (D4): any of the codes the page found for the words, or the words themselves in the codes; R-12 by its number
+    const like = opts.any ? `%${opts.any.text.toLowerCase().replace(/[\\%_]/g, (c) => `\\${c}`)}%` : '';
+    const request = opts.any ? /^r-?(\d{1,9})$/i.exec(opts.any.text.replace(/\s+/g, '')) : null;
+    const anyOf = opts.any ? or(
+      opts.any.actions.length ? inArray(auditLogs.action, opts.any.actions) : undefined,
+      opts.any.actors.length ? inArray(auditLogs.actor, opts.any.actors) : undefined,
+      opts.any.entities.length ? inArray(auditLogs.entity, opts.any.entities) : undefined,
+      sql`lower(${auditLogs.action}) like ${like}`, sql`lower(${auditLogs.entity}) like ${like}`,
+      request ? sql`(${auditLogs.entity} = 'task' and (${auditLogs.counts}->>'number' = ${request[1]} or ${auditLogs.entityId} in (select t.id::text from tasks t where t.clinic_id = ${clinicId} and t.number = ${Number(request[1])})))` : undefined,
+    ) : undefined;
     return withClinic(this.db, clinicId, async (tx) => {
       const rows = await tx.select({
         id: auditLogs.id, at: auditLogs.at, actor: auditLogs.actor, action: auditLogs.action,
         entity: auditLogs.entity, entityId: auditLogs.entityId, callId: auditLogs.callId, counts: auditLogs.counts,
       }).from(auditLogs)
         .where(and(eq(auditLogs.clinicId, clinicId), opts.beforeId ? lt(auditLogs.id, opts.beforeId) : undefined,
-          opts.actions?.length ? inArray(auditLogs.action, opts.actions) : undefined))
+          opts.actions?.length ? inArray(auditLogs.action, opts.actions) : undefined, anyOf))
         .orderBy(desc(auditLogs.id)).limit(opts.limit);
       const ids = [...new Set(rows.filter((r) => r.entity === 'task' && r.counts?.number === undefined && r.entityId && UUID.test(r.entityId)).map((r) => r.entityId!))];
       const numbers = new Map(ids.length

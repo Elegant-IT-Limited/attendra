@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { and, asc, desc, eq, gt, inArray, lt, ne } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, lt, ne, sql } from 'drizzle-orm';
 import type { VisitStatus } from '@attendra/core';
 import { type Database, withClinic } from '../client';
 import { type PhiCipher, phiContext } from '../crypto';
@@ -85,6 +85,25 @@ export class ScheduleRepository {
    * to be or by when it was cancelled, at most `limit`. `match` narrows by the patient's
    * name, after decrypting, so it reads more first. Audited as one view of the list.
    */
+  /**
+   * The Schedule's search (batch G, D4): visits between `from` and `to`, booked or cancelled, whose patient's name `match`
+   * takes, or with this visit number (V-56). Names are encrypted, so up to CANCELLED_SCAN visits are read and matched in
+   * memory, nearest to `around` first. Audited as one search, for the patients shown.
+   */
+  async search(clinicId: string, q: { from: Date; to: Date; around: Date; match?: (patientName: string) => boolean; number?: number }, userId: string, limit = 20): Promise<{ entries: ScheduleEntry[]; truncated: boolean }> {
+    const rows = await withClinic(this.db, clinicId, (tx) => tx.select({ a: appointments, firstNameEnc: patients.firstNameEnc, lastNameEnc: patients.lastNameEnc })
+      .from(appointments).innerJoin(patients, eq(patients.id, appointments.patientId))
+      .where(and(eq(appointments.clinicId, clinicId), lt(appointments.startsAt, q.to), gt(appointments.endsAt, q.from),
+        q.number !== undefined && !q.match ? eq(appointments.number, q.number) : undefined))
+      .orderBy(sql`abs(extract(epoch from ${appointments.startsAt} - ${q.around.toISOString()}::timestamptz))`, asc(appointments.id))
+      .limit(CANCELLED_SCAN));
+    const all = await this.entries(clinicId, rows);
+    const kept = all.filter((e) => (q.number !== undefined && e.number === q.number) || (q.match ? q.match(e.patientName) : false));
+    const shown = kept.slice(0, limit).sort((x, y) => x.startsAt.getTime() - y.startsAt.getTime());
+    await withClinic(this.db, clinicId, (tx) => recordView(tx, { clinicId, actor: actorOf(userId), action: 'schedule.searched', entity: 'schedule', entityId: `matches:${shown.length};${patientSetKey(shown.map((e) => e.patientId))}` }, 5));
+    return { entries: shown, truncated: kept.length > limit || rows.length >= CANCELLED_SCAN };
+  }
+
   async cancelled(clinicId: string, q: { from: Date; to: Date; providerId?: string | null; sort: 'visit' | 'cancelled'; order: 'newest' | 'oldest'; match?: (patientName: string) => boolean; label: string }, userId: string, limit = 200): Promise<{ entries: (ScheduleEntry & { cancelledAt: Date })[]; truncated: boolean }> {
     // by when it was cancelled, not its last change (a later edit of a cancelled row must not reorder the history)
     const column = q.sort === 'visit' ? appointments.startsAt : appointments.cancelledAt;
