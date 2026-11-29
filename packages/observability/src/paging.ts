@@ -12,7 +12,7 @@
 export interface PageRule {
   /** How many of this kind within one alert window before someone is paged. */
   after: number;
-  /** The runbook's name: `<ATTENDRA_RUNBOOK_URL>/<runbook>.md` says what to do. */
+  /** The runbook's name: `<ATTENDRA_RUNBOOK_URL>/<runbook>.md`, or its section `<page>.md#<runbook>` on one page, says what to do. */
   runbook: string;
   /**
    * 'checker': a state, not an event (a balance under its line). Quiet for a window is not "back to normal": the check
@@ -133,5 +133,9 @@ export function runbookLink(base: string | undefined, kind: string): string | un
   // trailing slashes dropped by hand: a regex anchored after `/+` is slow on a long run of them (CodeQL js/polynomial-redos)
   let root = base?.trim();
   while (root?.endsWith('/')) root = root.slice(0, -1);
-  return rule && root && /^https:\/\//.test(root) ? `${root}/${rule.runbook}.md` : undefined;
+  if (!rule || !root || !/^https:\/\//.test(root)) return undefined;
+  // one page of runbooks (H3: the engine's docs/runbook.md): the alert's section on it, by its stable anchor
+  const page = root.split('#')[0]!;
+  if (page.endsWith('.md')) return `${page}#${rule.runbook}`;
+  return `${root}/${rule.runbook}.md`;
 }
