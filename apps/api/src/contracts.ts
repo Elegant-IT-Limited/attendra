@@ -67,6 +67,15 @@ export const Me = z.object({
     accountLinks: z.array(z.object({ label: z.string(), href: z.string() })) })),
 });
 
+/** An opaque cursor for request pages (REV-2): the last row's place in the list's order. */
+const TaskCursorShape = z.object({ status: z.enum(['open', 'done']), urgent: z.boolean(), createdAt: z.iso.datetime(), doneAt: z.iso.datetime().nullable(), id: z.uuid() });
+export const taskCursor = {
+  encode: (c: z.infer<typeof TaskCursorShape>) => Buffer.from(JSON.stringify(c)).toString('base64url'),
+  decode: (s: string) => {
+    try { const r = TaskCursorShape.safeParse(JSON.parse(Buffer.from(s, 'base64url').toString())); return r.success ? r.data : null; } catch { return null; }
+  },
+};
+
 /** An opaque cursor: the last call's exact start time and id, so equal timestamps page correctly. */
 export const callCursor = {
   encode: (c: { cursor: string; id: string }) => Buffer.from(`${c.cursor}|${c.id}`).toString('base64url'),
@@ -403,6 +412,13 @@ export const TaskSearch = TaskQuery.extend({
   status: z.enum(['open', 'done', 'all']).default('open'),
   /** Words or digits to find: the request's number (R-1042 or 1042), the pet's or owner's name, a phone number, its details, its notes or its type. Matched as typed, from the first character. */
   q: z.string().trim().max(SEARCH_MAX).default(''),
+  /** The next page (REV-2): the `next` of the page before, as it came. */
+  after: z.string().max(400).optional().transform((v, ctx) => {
+    if (v === undefined) return undefined;
+    const c = taskCursor.decode(v);
+    if (!c) { ctx.addIssue({ code: 'custom', message: 'not a cursor from this API' }); return z.NEVER; }
+    return c;
+  }),
 });
 /** Texts about one thing: exactly one of a call, a request, a pet or patient, or a visit. */
 /**
@@ -549,7 +565,11 @@ export const Task = z.object({
   /** One of the clinic's own kinds of request, by name, when the request is one; null for a built-in kind. Sent where the details are not (a viewer); with the details it is their `topic`. */
   kind: z.string().nullable().optional(),
 });
-export const TaskList = z.object({ tasks: z.array(Task) });
+export const TaskList = z.object({
+  tasks: z.array(Task),
+  /** More match than this page holds: send it back as `after` for the next page (REV-2). */
+  next: z.string().nullable().optional(),
+});
 /**
  * What was done to one request, oldest first (REQ-3): created, claimed, handed over, urgency or due day changed, a note
  * added, closed, reopened. `by` is who did it: the assistant, a teammate by name and role (null name for someone no

@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { addDays, asE164, ClinicConfig, type EventSink, readCustomValues, zonedInstant } from '@attendra/core';
-import { approvesRefills, type Database, type FrontDeskRepository, type PhiCipher, PostgresTaskQueue, requestAssignees, staffPeople, staffRole, taskFacts } from '@attendra/db';
+import { approvesRefills, type Database, type FrontDeskRepository, type PhiCipher, PostgresTaskQueue, requestAssignees, staffPeople, staffRole, taskCursorOf, taskFacts } from '@attendra/db';
 import { Body, ConflictException, Controller, ForbiddenException, Get, HttpCode, Inject, NotFoundException, Param, Post, Put, Query, UnprocessableEntityException } from '@nestjs/common';
 import { ApiBody, ApiConflictResponse, ApiCookieAuth, ApiNoContentResponse, ApiOkResponse, ApiOperation, ApiParam, ApiTags } from '@nestjs/swagger';
 import { z } from 'zod';
-import { CustomFieldValues, NewTask, TaskAssign, TaskAssignees, TaskCount, TaskDone, TaskList, TaskNoteInput, TaskHistory, TaskPlan, TaskQuery, TaskSearch, TextProblems, WaitingTasks } from '../contracts';
+import { CustomFieldValues, NewTask, TaskAssign, TaskAssignees, TaskCount, TaskDone, TaskList, TaskNoteInput, TaskHistory, TaskPlan, TaskQuery, TaskSearch, taskCursor, TextProblems, WaitingTasks } from '../contracts';
 import { can } from '../access';
 import { schemaOf } from '../http/openapi';
 import { CurrentStaff, Requires, type Staff } from '../http/staff.guard';
@@ -61,7 +61,7 @@ export class TasksController {
   @ApiOkResponse({ schema: schemaOf(TaskList) })
   async list(@Param('clinicId') clinicId: string, @Query(new ZodPipe(TaskQuery)) q: z.infer<typeof TaskQuery>, @CurrentStaff() staff: Staff): Promise<TaskList> {
     if (!can(staff.role!, 'tasks:read')) return this.withoutNames(clinicId, q);
-    return this.find(clinicId, { ...q, q: '' }, staff);
+    return this.find(clinicId, { ...q, q: '', after: undefined }, staff);
   }
 
   /** The queue for a viewer: the request itself, never the patient, the details or the notes. */
@@ -90,13 +90,16 @@ export class TasksController {
 
   private async find(clinicId: string, q: z.infer<typeof TaskSearch>, staff: Staff): Promise<TaskList> {
     const assignee = q.assignee === 'me' ? { userId: staff.userId } : q.assignee;
+    const limit = q.status === 'all' ? 200 : 100;
     // the days are the clinic's own, whatever zone the server or the browser is in
     const tz = q.from || q.to ? ClinicConfig.parse(await this.desk.settings(clinicId)).timezone : null;
+    let more = false;
     const tasks = await this.desk.listTasks(clinicId, {
-      status: q.status, type: q.type, assignee, limit: q.status === 'all' ? 200 : 100, q: q.q || undefined,
+      // one more than the page, to know whether there is a next one (REV-2)
+      status: q.status, type: q.type, assignee, limit, peek: true, q: q.q || undefined, after: q.after,
       from: q.from && tz ? zonedInstant(q.from, '00:00', tz) : undefined,
       to: q.to && tz ? zonedInstant(addDays(q.to, 1), '00:00', tz) : undefined,
-    }, staff.userId);
+    }, staff.userId).then((all) => { more = all.length > limit; return all.slice(0, limit); });
     // only people still on the team: a former member's name, role and picture are gone alike
     const people = await staffPeople(this.db, clinicId, tasks.flatMap((t) => [t.assigneeUserId, t.doneByUserId, t.createdByUserId, ...t.notes.map((n) => n.authorUserId)].filter((x): x is string => !!x)));
     const nameOf = (id: string | null) => (id ? people.get(id)?.name ?? null : null);
@@ -110,6 +113,7 @@ export class TasksController {
         notes: notes.map((n) => ({ id: n.id, author: nameOf(n.authorUserId), authorAvatarUrl: pictureOf(n.authorUserId), at: n.at.toISOString(), body: n.body })),
         textProblem: t.textProblem ? { ...t.textProblem, at: t.textProblem.at.toISOString() } : null,
       })),
+      next: more && tasks.length ? taskCursor.encode(taskCursorOf(tasks.at(-1)!)) : null,
     };
   }
 

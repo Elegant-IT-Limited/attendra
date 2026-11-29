@@ -84,6 +84,14 @@ export type SettingsChange<T> = { save: { name: string; timezone: string }; resu
  * candidates are read up to the same number.
  */
 export const TASK_SEARCH_SCAN = 2000;
+
+/**
+ * Where a page of requests ended (REV-2, batch G D6): the last row's place in the list's own order (open first, urgent
+ * first, newest first; done by when they were done), so the next page starts right after it and no row comes twice.
+ */
+export interface TaskCursor { status: 'open' | 'done'; urgent: boolean; createdAt: string; doneAt: string | null; id: string }
+export const taskCursorOf = (t: { status: 'open' | 'done'; urgent: boolean; createdAt: Date; doneAt: Date | null; id: string }): TaskCursor =>
+  ({ status: t.status, urgent: t.urgent, createdAt: t.createdAt.toISOString(), doneAt: t.doneAt?.toISOString() ?? null, id: t.id });
 /** The most history rows one request shows: a request handed back and forth all week still fits. */
 export const TASK_HISTORY_LIMIT = 200;
 /** The newest calls whose numbers a search by a few digits decrypts and compares, when ATTENDRA_SEARCH_SCAN turns the old scan back on for this release. */
@@ -467,19 +475,29 @@ export class FrontDeskRepository {
    * status 'all' (a search only: the Cmd-K palette, RPT-batch-11-07-3-2) is open and done requests in one search with one
    * audit row: the open ones first, as the open queue sorts, then the done ones, newest closed first.
    */
-  async listTasks(clinicId: string, opts: { status: 'open' | 'done' | 'all'; limit: number; type?: TaskType; assignee?: { userId: string } | 'unassigned'; q?: string; from?: Date; to?: Date }, viewer: string | { apiKeyId: string }) {
+  async listTasks(clinicId: string, opts: { status: 'open' | 'done' | 'all'; limit: number; type?: TaskType; assignee?: { userId: string } | 'unassigned'; q?: string; from?: Date; to?: Date; after?: TaskCursor; peek?: boolean }, viewer: string | { apiKeyId: string }) {
+    const c = opts.after;
+    // peek: one row past the page is read, to tell whether there is a next page; it is returned, never audited as seen
+    const read1 = opts.peek ? opts.limit + 1 : opts.limit;
+    // times to the millisecond, as a cursor carries them (a Date): the order and the next page agree to the row
+    const ms = (col: typeof tasks.createdAt | typeof tasks.doneAt) => sql`date_trunc('milliseconds', ${col})`;
+    // the next page, without words: the rows after the cursor in the order read (keyset, REV-2)
+    const afterCursor = !c || opts.q ? undefined
+      : opts.status === 'open' ? sql`(${tasks.urgent}::int, ${ms(tasks.createdAt)}, ${tasks.id}) < (${c.urgent ? 1 : 0}, ${c.createdAt}::timestamptz, ${c.id}::uuid)`
+        : opts.status === 'done' ? sql`(${ms(tasks.doneAt)}, ${tasks.id}) < (${c.doneAt ?? c.createdAt}::timestamptz, ${c.id}::uuid)`
+          : sql`(${ms(tasks.createdAt)}, ${tasks.id}) < (${c.createdAt}::timestamptz, ${c.id}::uuid)`;
     return withClinic(this.db, clinicId, async (tx) => {
       const filters = and(eq(tasks.clinicId, clinicId), opts.status === 'all' ? undefined : eq(tasks.status, opts.status), opts.type ? eq(tasks.type, opts.type) : undefined,
         opts.assignee === 'unassigned' ? isNull(tasks.assigneeUserId) : opts.assignee ? eq(tasks.assigneeUserId, opts.assignee.userId) : undefined,
-        opts.from ? sql`${tasks.createdAt} >= ${opts.from}` : undefined, opts.to ? lt(tasks.createdAt, opts.to) : undefined);
+        opts.from ? sql`${tasks.createdAt} >= ${opts.from}` : undefined, opts.to ? lt(tasks.createdAt, opts.to) : undefined, afterCursor);
       const read = (where: SQL | undefined, limit: number) => tx.select({ task: tasks, firstNameEnc: patients.firstNameEnc, lastNameEnc: patients.lastNameEnc, guardianNameEnc: patients.guardianNameEnc, phoneEnc: patients.phoneEnc, summary: callSummaries })
         .from(tasks).leftJoin(patients, eq(patients.id, tasks.patientId)).leftJoin(callSummaries, eq(callSummaries.callId, tasks.callId))
         .where(where)
         // the newest first: what just came in is what the front desk looks for
         // urgent ones lead the open queue
-        .orderBy(...(opts.status === 'open' ? [desc(tasks.urgent), desc(tasks.createdAt)] : opts.status === 'done' ? [desc(tasks.doneAt)] : [desc(tasks.createdAt)]), desc(tasks.id))
+        .orderBy(...(opts.status === 'open' ? [desc(tasks.urgent), desc(ms(tasks.createdAt))] : opts.status === 'done' ? [desc(ms(tasks.doneAt))] : [desc(ms(tasks.createdAt))]), desc(tasks.id))
         .limit(limit);
-      if (!opts.q) return this.taskViews(tx, clinicId, await read(filters, opts.limit), viewer);
+      if (!opts.q) return this.taskViews(tx, clinicId, await read(filters, read1), viewer, opts.limit);
       // a search reads the newest TASK_SEARCH_SCAN and decrypts them, for words in the details and notes, which have no keys
       // (decision 7); a name, a phone's digits, the type or the number are found past that by their keys
       const keyed = this.taskKeys(tx, clinicId, opts.q);
@@ -487,9 +505,13 @@ export class FrontDeskRepository {
       const scan = opts.status === 'all' ? 2 * TASK_SEARCH_SCAN : TASK_SEARCH_SCAN;
       const openFirst = (a: { task: typeof tasks.$inferSelect }, b: { task: typeof tasks.$inferSelect }) => Number(b.task.urgent) - Number(a.task.urgent) || b.task.createdAt.getTime() - a.task.createdAt.getTime() || (b.task.id > a.task.id ? 1 : -1);
       const doneFirst = (a: { task: typeof tasks.$inferSelect }, b: { task: typeof tasks.$inferSelect }) => (b.task.doneAt?.getTime() ?? Infinity) - (a.task.doneAt?.getTime() ?? Infinity) || (b.task.id > a.task.id ? 1 : -1);
+      const order = opts.status === 'open' ? openFirst : opts.status === 'done' ? doneFirst
+        : (a: { task: typeof tasks.$inferSelect }, b: { task: typeof tasks.$inferSelect }) => Number(a.task.status === 'done') - Number(b.task.status === 'done') || (a.task.status === 'open' ? openFirst(a, b) : doneFirst(a, b));
+      // the next page of a search: the rows after the cursor in the same order (REV-2)
+      const mark = c ? { task: { ...({} as typeof tasks.$inferSelect), status: c.status, urgent: c.urgent, createdAt: new Date(c.createdAt), doneAt: c.doneAt ? new Date(c.doneAt) : null, id: c.id } } : null;
       const rows = [...new Map([...await read(filters, Math.max(opts.limit, scan)), ...(keyed ? await read(and(filters, keyed), scan) : [])].map((r) => [r.task.id, r])).values()]
-        .sort(opts.status === 'open' ? openFirst : opts.status === 'done' ? doneFirst
-          : (a, b) => Number(a.task.status === 'done') - Number(b.task.status === 'done') || (a.task.status === 'open' ? openFirst(a, b) : doneFirst(a, b)));
+        .filter((r) => !mark || (r.task.id !== mark.task.id && order(mark, r) < 0))
+        .sort(order);
       const ctxOf = (col: string) => phiContext(clinicId, col);
       // a search also reads the notes of the rows it reads: what the team wrote on a request is something they search by
       const scannedNotes = rows.length
@@ -507,7 +529,7 @@ export class FrontDeskRepository {
       // one row per search, with how many matched; each request shown is its own task.viewed below
       const actor = typeof viewer === 'string' ? actorOf(viewer) : `api_key:${viewer.apiKeyId}`;
       await tx.insert(auditLogs).values({ clinicId, actor, action: 'tasks.searched', entity: 'task', entityId: `matches:${matching.length}` });
-      return this.taskViews(tx, clinicId, matching.slice(0, opts.limit), viewer);
+      return this.taskViews(tx, clinicId, matching.slice(0, read1), viewer, opts.limit);
     });
   }
 
@@ -535,13 +557,13 @@ export class FrontDeskRepository {
   }
 
   /** Requests as staff see them: details and notes decrypted, one audit row per request shown. */
-  private async taskViews(tx: Tx, clinicId: string, rows: { task: typeof tasks.$inferSelect; firstNameEnc: string | null; lastNameEnc: string | null; guardianNameEnc?: string | null; phoneEnc?: string | null; summary: typeof callSummaries.$inferSelect | null }[], viewer: string | { apiKeyId: string }) {
+  private async taskViews(tx: Tx, clinicId: string, rows: { task: typeof tasks.$inferSelect; firstNameEnc: string | null; lastNameEnc: string | null; guardianNameEnc?: string | null; phoneEnc?: string | null; summary: typeof callSummaries.$inferSelect | null }[], viewer: string | { apiKeyId: string }, shown = rows.length) {
     const actor = typeof viewer === 'string' ? actorOf(viewer) : `api_key:${viewer.apiKeyId}`;
     const notes = rows.length
       ? await tx.select().from(taskNotes).where(and(eq(taskNotes.clinicId, clinicId), inArray(taskNotes.taskId, rows.map((r) => r.task.id)))).orderBy(taskNotes.createdAt, taskNotes.id)
       : [];
     // the Requests page reads again on every change to a request (and every 2 minutes): one row per person and request per five minutes
-    for (const { task } of rows) await recordView(tx, { clinicId, actor, action: 'task.viewed', entity: 'task', entityId: task.id, callId: task.callId }, 5);
+    for (const { task } of rows.slice(0, shown)) await recordView(tx, { clinicId, actor, action: 'task.viewed', entity: 'task', entityId: task.id, callId: task.callId }, 5);
     const ctx = (col: string) => phiContext(clinicId, col);
     const failed = rows.length ? await lastTextFailures(tx, clinicId, rows.map((r) => r.task.id)) : new Map<string, TextFailure>();
     return rows.map(({ task, firstNameEnc, lastNameEnc, summary }) => ({

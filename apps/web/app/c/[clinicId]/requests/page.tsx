@@ -6,7 +6,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 import { AlertTriangle, ChevronDown, ChevronRight, Flag, Hand, History, Info, MessageSquareWarning, Phone, PhoneCall, Pill, Plus, RotateCcw, Search, Siren, SlidersHorizontal, UserCheck, Voicemail, X } from 'lucide-react';
 import Link from 'next/link';
 import { useParams, usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { Suspense, useEffect, useState } from 'react';
+import { Suspense, useEffect, useMemo, useState } from 'react';
 import { PageHeader } from '@/components/shell';
 import { TextStatus } from '@/components/calls/text-status';
 import { CustomFieldInputs, CustomFieldsForm, shownValue } from '@/components/patients/custom-fields';
@@ -107,9 +107,29 @@ function Requests() {
     refetchInterval: SAFETY_POLL_MS,
     placeholderData: keepPreviousData,
   });
-  const openTask = (id: string) => { setHeld(tasks.data?.tasks.find((x) => x.id === id) ?? null); setOpenId(id); };
+  // pages past the first (REV-2, D6): fetched on Show more with the cursor the last page gave; a new search starts over
+  const searchKey = JSON.stringify(filters);
+  const [more, setMore] = useState<{ key: string; tasks: Task[]; next: string | null; loading: boolean; failed: boolean }>({ key: '', tasks: [], next: null, loading: false, failed: false });
+  const extra = more.key === searchKey ? more : { key: searchKey, tasks: [], next: null, loading: false, failed: false };
+  const nextCursor = extra.tasks.length ? extra.next : tasks.data?.next ?? null;
+  const showMore = async () => {
+    if (!nextCursor) return;
+    setMore({ ...extra, loading: true, failed: false });
+    try {
+      const page = await api<TaskList>(`/clinics/${clinicId}/tasks/search`, { method: 'POST', body: JSON.stringify({ ...filters, after: nextCursor }) });
+      setMore({ key: searchKey, tasks: [...extra.tasks, ...page.tasks], next: page.next ?? null, loading: false, failed: false });
+    } catch {
+      setMore({ ...extra, loading: false, failed: true });
+    }
+  };
+  const allTasks = useMemo(() => {
+    const first = tasks.data?.tasks ?? [];
+    const seen = new Set(first.map((t) => t.id));
+    return [...first, ...extra.tasks.filter((t) => !seen.has(t.id))];
+  }, [tasks.data, extra.tasks]);
+  const openTask = (id: string) => { setHeld(allTasks.find((x) => x.id === id) ?? null); setOpenId(id); };
   // what the list has for the open request is the truth while it is there; `held` keeps the last of it after
-  const current = openId ? tasks.data?.tasks.find((x) => x.id === openId) : undefined;
+  const current = openId ? allTasks.find((x) => x.id === openId) : undefined;
   useEffect(() => { if (current) setHeld(current); }, [current]);
   // the people a manager can hand a request to: everyone who works requests, the manager included
   const team = useQuery({ queryKey: ['assignees', clinicId], queryFn: () => api<TaskAssignees>(`/clinics/${clinicId}/tasks/assignees`), enabled: can('tasks:reassign') });
@@ -205,7 +225,7 @@ function Requests() {
   }
   const teammates = team.data?.people ?? [];
   // the clinic's own field, filtered here: the values are already on the cards
-  const shown = (tasks.data?.tasks ?? []).filter((t) => (!filterField || !fieldFilter.value
+  const shown = allTasks.filter((t) => (!filterField || !fieldFilter.value
     || (filterField.kind === 'multi' ? multiValues(t.custom[filterField.id]).includes(fieldFilter.value) : t.custom[filterField.id] === fieldFilter.value))
     && (!topic || t.details.topic === topic)
     // "Callback" is the built-in kind: a request of one of the clinic's own kinds is stored as a callback, and listed under its own name
@@ -307,7 +327,16 @@ function Requests() {
           {filtered ? `Nothing matches. Search by the request's number (R-1042), the ${terms.patient}'s or owner's name, a phone number, the kind of request or a note.` : status === 'open' ? `New refill and callback requests, and new ${terms.patients} to check, appear here as calls come in.` : 'Requests you mark done appear here, with what came of them.'}
         </Empty></Card>
       ) : (
-        <RequestList tasks={listed} status={status} patientWord={terms.patient} tz={tz} today={localDateOf(new Date(), tz)} meId={me?.user.id} openId={openId} onOpen={openTask} />
+        <>
+          <RequestList tasks={listed} status={status} patientWord={terms.patient} tz={tz} today={localDateOf(new Date(), tz)} meId={me?.user.id} openId={openId} onOpen={openTask} />
+          {/* more match than one page: the next one, after the last row shown, never the same row twice (REV-2) */}
+          {nextCursor && (
+            <div className="mt-3 flex flex-col items-center gap-1" data-testid="requests-more">
+              <Button variant="outline" onClick={() => void showMore()} loading={extra.loading}>Show more requests</Button>
+              {extra.failed && <p className="text-sm text-danger" role="alert">The next requests did not load. Check your connection and press Show more again.</p>}
+            </div>
+          )}
+        </>
       )}
       </div>
       {/* one request at a time, on the right: its details, notes and actions, and what else came from the same call */}
