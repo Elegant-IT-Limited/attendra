@@ -29,7 +29,7 @@ turns:
     reply: "Con la doctora Khan tengo {offered.0}."
     delegate:
       - find_slots: { visit_type_id: vt_dental, provider_id: prov_khan, from_date: "2026-10-02", part_of_day: any, from_time: null }
-  - caller: "Esa me sirve."
+  - caller: "La primera me sirve."
     reply: "{readback}"
     delegate:
       - propose_booking: { slot_id: "$offered[0]", replaces_appointment_id: null }

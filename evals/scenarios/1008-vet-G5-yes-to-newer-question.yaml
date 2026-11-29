@@ -23,7 +23,7 @@ turns:
     delegate:
       - find_slots: { visit_type_id: vt_sick, provider_id: null, from_date: "2026-10-02", part_of_day: any }
   - caller: "Yes."
-    reply: "Just to confirm: shall I book the Thursday time?"
+    reply: "Just to confirm: shall I book {offered.0} with Dr. Elena Ruiz?"
     delegate:
       - commit_pending: {}
   - caller: "Yes, Thursday."
