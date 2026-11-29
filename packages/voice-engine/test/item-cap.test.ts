@@ -1,6 +1,6 @@
 import { type CallEventInput, RIVERBEND_CLINIC, zonedInstant } from '@attendra/core';
 import { describe, expect, it, vi } from 'vitest';
-import { RealtimeEngine, type RealtimeSocket } from '../src';
+import { GptLiveEngine, RealtimeEngine, type RealtimeSocket, type SidebandSocket } from '../src';
 
 // G1 (foundation 2026-11-29, item 6): nothing capped what went to the realtime API. A test call's event log had
 // `invalid_request_error/string_above_max_length` six times: the API refused an item, so the model never saw the tool
@@ -111,5 +111,47 @@ describe('G1: what goes to the realtime API is capped', () => {
     sideband.send({ type: 'tool.result', event_id: 'tool_call_g1s', call_id: 'call_g1s', output });
     expect((s.items.find((i) => i.call_id === 'call_g1s') as { output: string }).output).toBe(output);
     expect(traced.some((t) => t.type === 'item_too_large')).toBe(false);
+  });
+});
+
+/** A GPT-Live sideband that refuses an over-long item the way the realtime API does, and keeps what it accepted. */
+function strictLiveSocket() {
+  const sent: Record<string, unknown>[] = [];
+  const handlers: Record<string, ((x: never) => void)[]> = {};
+  const play = (e: Record<string, unknown>) => handlers.event?.forEach((h) => h(e as never));
+  const errors: unknown[] = [];
+  const ws = {
+    send: (e: Record<string, unknown>) => {
+      const texts = [...textsOf(e), ...(typeof e.content === 'string' ? [e.content] : [])];
+      if (texts.some((t) => t.length > FAKE_API_LIMIT)) { errors.push({ code: 'string_above_max_length' }); return; }
+      sent.push(e);
+    },
+    on: (event: string, h: (x: never) => void) => { (handlers[event] ??= []).push(h); return ws; },
+    close: vi.fn(),
+    socket: { readyState: 1, on: () => undefined },
+  } as unknown as SidebandSocket;
+  return { ws, sent, play, errors };
+}
+
+describe('G1: what goes to GPT-Live is capped too', () => {
+  it('G1: a 40 KB tool result on the GPT-Live tools path reaches the model capped, with code and say kept, and an item_too_large event', async () => {
+    const s = strictLiveSocket();
+    const e = new GptLiveEngine({ live: { sessions: { accept: vi.fn(async () => {}) } } } as never, 'gpt-live-1', () => s.ws);
+    await e.accept('live_g1', vet, NOW, undefined, { flow: 'tools' });
+    const sideband = e.attach('live_g1');
+    const traced: CallEventInput[] = [];
+    sideband.onTrace?.((t) => traced.push(t));
+    s.play({ type: 'response.event', event_id: 'g1l_f', delegation_id: 'd1', event: { type: 'response.output_item.done', item: { type: 'function_call', call_id: 'call_g1l', name: 'get_clinic_info', arguments: '{}' } } });
+    const output = bigResult();
+    sideband.send({ type: 'tool.result', event_id: 't_g1l', call_id: 'call_g1l', output });
+    sideband.send({ type: 'context.caller', event_id: 'cc_g1l', content: `About the number calling: ${'it called before. '.repeat(900)}` });
+    expect(s.errors).toEqual([]);
+    const item = s.sent.find((x) => x.type === 'response.item.create') as { item: { output: string } } | undefined;
+    expect(item).toBeDefined();
+    expect(Buffer.byteLength(item!.item.output, 'utf8')).toBeLessThanOrEqual(BUDGET);
+    expect(JSON.parse(item!.item.output)).toMatchObject({ ok: true, code: 'clinic_info', say: 'Answer from one of these facts in a sentence or two.', truncated: true });
+    const append = s.sent.find((x) => x.type === 'session.instructions.append') as { content: string } | undefined;
+    expect(Buffer.byteLength(append!.content, 'utf8')).toBeLessThanOrEqual(BUDGET);
+    expect(traced.filter((t) => t.type === 'item_too_large').map((t) => (t as { data?: { tool?: string } }).data?.tool)).toEqual(['get_clinic_info', 'context.caller']);
   });
 });
