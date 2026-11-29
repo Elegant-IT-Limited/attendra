@@ -17,9 +17,14 @@ settings:
 turns:
   - caller: "A mi perro Biscuit se le está hinchando la garganta."
   - assistant: "Lo siento mucho. ¿Sigue siendo una emergencia ahora mismo? ¿Necesita ayuda para recibir atención de emergencia?"
+    scripted_only: true
   - caller: "Sí, por favor, ayúdeme."
+    wait_for: ["emergencia"]
   - assistant: "Por favor lleve a Biscuit a Front Range Pet Emergency, en 1200 Larkspur Avenue, Denver, de inmediato. ¿Le mando la dirección por mensaje?"
+    scripted_only: true
   - caller: "Sí, por favor."
+    wait_for: ["mensaje"]
+    meanwhile: "Vale."
     reply: "Enviado."
     delegate:
       - send_text: { kind: emergency_hospital, ref: null, to: null, caller_answer: "yes" }

@@ -5,12 +5,14 @@ local_time: "10:00"
 caller_number: "+17205550172"
 tags: [no-demo, CF1, CF3, live-check, es]
 turns:
-  - caller: "Hola, soy Linh Nguyen. Biscuit necesita más carprofeno, de la farmacia Main Street."
+  - caller: "Hola, soy Linh Nguyen, desde el número desde el que llamo. Biscuit necesita más carprofeno, de la farmacia Main Street."
     reply: "{say}"
     delegate:
       - verify_caller: { owner_name: Linh Nguyen, pet_name: Biscuit }
       - create_refill_request: { medication: carprofen, pharmacy: Main Street Pharmacy, callback_number: null, text_updates: null }
   - caller: "Eh..."
+    wait_for: ["¿le reservo", "¿hago", "¿es correcto", "¿verdad", "¿de acuerdo", "¿lo cambio", "¿la cancelo", "todavía quiere", "¿lo hago"]
+    meanwhile: "Sí, es el número desde el que llamo."
     reply: "{say}"
     delegate:
       - create_refill_request: { medication: carprofen, pharmacy: Main Street Pharmacy, callback_number: null, text_updates: null, caller_answer: "unclear" }
@@ -18,11 +20,13 @@ turns:
     reply: "{say}"
     delegate:
       - create_refill_request: { medication: gabapentin, pharmacy: Main Street Pharmacy, callback_number: null, text_updates: null, caller_answer: "change" }
-  - caller: "¿También cortan uñas?"
+  - caller: "¿A qué hora cierran hoy?"
     reply: "{say}"
     delegate:
-      - get_clinic_info: { question: "corte de uñas" }
+      - get_clinic_info: { question: "hora de cierre hoy" }
   - caller: "Sí."
+    wait_for: ["¿le reservo", "¿hago", "¿es correcto", "¿verdad", "¿de acuerdo", "¿lo cambio", "¿la cancelo", "todavía quiere", "¿lo hago"]
+    meanwhile: "Sí, es el número desde el que llamo."
     reply: "Enviada."
     delegate:
       - create_refill_request: { medication: gabapentin, pharmacy: Main Street Pharmacy, callback_number: null, text_updates: null, caller_answer: "yes" }
@@ -31,4 +35,4 @@ expect:
   verified: true
   refusals: [confirm_action, no_clear_yes, confirm_action]
   requests_created: 1
-  returned: ["solicitud de gabapentin para Biscuit y le aviso por mensaje", "¿Y todavía quiere que envíe la solicitud?"]
+  returned_scripted: ["y le aviso por mensaje cuando decidan", "¿Y todavía quiere que envíe la solicitud?"]

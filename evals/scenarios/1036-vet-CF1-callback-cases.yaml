@@ -10,6 +10,7 @@ turns:
     delegate:
       - create_callback: { reason: "Boarding question for next month", callback_number: null, topic: null }
   - caller: "Hmm, I mean..."
+    wait_for: ["shall i", "is that right", "right?", "okay?", "still want", "go ahead?"]
     reply: "{say}"
     delegate:
       - create_callback: { reason: "Boarding question for next month", callback_number: null, topic: null, caller_answer: "unclear" }
@@ -23,6 +24,8 @@ turns:
     delegate:
       - get_clinic_info: { question: "Sunday hours" }
   - caller: "Yes please."
+    wait_for: ["shall i", "is that right", "right?", "okay?", "still want", "go ahead?"]
+    meanwhile: "Okay."
     reply: "Okay, the team will call you back."
     delegate:
       - create_callback: { reason: "Grooming question", callback_number: null, topic: null, caller_answer: "yes" }
@@ -30,4 +33,4 @@ expect:
   outcome: task_created
   refusals: [confirm_action, no_clear_yes, wants_change, confirm_action]
   requests_created: 1
-  returned: ["call you back at this number", "And do you still want the team to call you back?"]
+  returned_scripted: ["call you back at this number", "And do you still want the team to call you back?"]

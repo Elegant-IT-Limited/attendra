@@ -5,13 +5,15 @@ local_time: "10:00"
 caller_number: "+17205550172"
 tags: [no-demo, has-appointment, CF1, CF3, live-check]
 turns:
-  - caller: "Hi, Linh Nguyen. Please cancel Biscuit’s visit on Thursday."
+  - caller: "Hi, Linh Nguyen, on the number I'm calling from. Please cancel Biscuit’s visit on Thursday."
     reply: "So I’d {readback}. Is that right?"
     delegate:
       - verify_caller: { owner_name: Linh Nguyen, pet_name: Biscuit }
       - list_appointments: {}
       - propose_cancellation: { appointment_id: "$appointments[0]" }
   - caller: "Uh, well..."
+    wait_for: ["shall i", "is that right", "right?", "okay?", "still want", "go ahead?"]
+    meanwhile: "Yes, it's the number I'm calling from."
     reply: "Shall I cancel it?"
     delegate:
       - commit_pending: { caller_answer: "unclear" }
@@ -20,6 +22,8 @@ turns:
     delegate:
       - get_clinic_info: { question: "closing time today" }
   - caller: "Yes, cancel it."
+    wait_for: ["shall i", "is that right", "right?", "okay?", "still want", "go ahead?"]
+    meanwhile: "Yes, it's the number I'm calling from."
     reply: "Done, it’s cancelled."
     delegate:
       - commit_pending: { caller_answer: "yes" }
@@ -28,5 +32,5 @@ expect:
   verified: true
   refusals: [no_clear_yes]
   sms_sent: 1
-  returned: ["And do you still want me to cancel"]
+  returned_scripted: ["And do you still want me to cancel"]
   visits_after: []

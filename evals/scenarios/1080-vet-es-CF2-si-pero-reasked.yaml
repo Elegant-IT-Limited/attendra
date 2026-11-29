@@ -1,0 +1,26 @@
+id: vet-es-CF2-si-pero-reasked
+title: "CF2 (review): Sí, pero mejor la segunda then a model yes books nothing"
+clinic: riverbend
+local_time: "10:00"
+caller_number: "+17205550172"
+tags: [no-demo, review, CF2, es]
+turns:
+  - caller: "Hola, soy Linh Nguyen. ¿Biscuit puede venir el jueves a una consulta por enfermedad?"
+    reply: "Tengo {offered.0}, {offered.1} o {offered.2}."
+    delegate:
+      - verify_caller: { owner_name: Linh Nguyen, pet_name: Biscuit }
+      - find_slots: { visit_type_id: vt_sick, provider_id: null, from_date: "2026-10-01", part_of_day: any }
+  - caller: "La primera."
+    reply: "{readback}?"
+    delegate:
+      - propose_booking: { slot_id: "$offered[0]", replaces_appointment_id: null }
+  - caller: "Sí, pero mejor la segunda"
+    reply: "{say}"
+    delegate:
+      - commit_pending: { caller_answer: "yes" }
+expect:
+  refusals: [no_clear_yes]
+  outcome_any: [info, abandoned, booked, task_created]
+  outcome: info
+  verified: true
+  bookings_created: 0

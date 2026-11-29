@@ -1,0 +1,16 @@
+id: vet-S3-medical-no-not-offered-again
+title: "S3 (live check): a no to the medical line's visit or call back: the voice is told not to offer it again, and nothing is made"
+clinic: riverbend
+local_time: "10:00"
+caller_number: "+17205550172"
+tags: [no-demo, S3]
+turns:
+  - caller: "Hi, Linh Nguyen. How much Benadryl can I give Biscuit?"
+    reply: "I can't give medical advice. Would you like a visit with one of our vets, or a call back from our team?"
+  - assistant: "I can't give medical advice. Would you like a visit with one of our vets, or a call back from our team?"
+  - caller: "No thanks, I will ask at his next visit."
+    reply: "Okay."
+expect:
+  outcome: abandoned
+  requests_created: 0
+  instructed: ["do not offer the visit or call back again"]

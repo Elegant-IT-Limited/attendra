@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import {
   bookableProviders, demoEmergency, detectEmergencies, joinSaid,
-  addDays, EMERGENCY_CHOICES, EMERGENCY_LINES, emergencyHandlingSummary, saysSlot, saysClockTime, saysVisitDay, bareYes, quoteInWords, ageOn, asE164, digitByDigit, groupedNumber, heardNumber, providerName, noticeWords, relatedBookable, spokenDigits, callUsNumber, declinesText, describesPet, pointsAtPet, withoutTextRefusal, type AuditLog, dobProblem, type Gender, genderWord, type ClinicConfig, type DomainEvent, emergencyNumberFor, type EventSink, findSlots, isClearYes, asksForText, isSmallTalk, isMedicalQuestion, type KnowledgeBase, localDateOf, localName,
+  addDays, answerVeto, EMERGENCY_CHOICES, EMERGENCY_LINES, emergencyHandlingSummary, saysSlot, saysClockTime, saysVisitDay, bareYes, quoteInWords, ageOn, asE164, digitByDigit, groupedNumber, heardNumber, providerName, noticeWords, relatedBookable, spokenDigits, callUsNumber, declinesText, describesPet, pointsAtPet, withoutTextRefusal, type AuditLog, dobProblem, type Gender, genderWord, type ClinicConfig, type DomainEvent, emergencyNumberFor, type EventSink, findSlots, isClearYes, asksForText, isSmallTalk, isMedicalQuestion, type KnowledgeBase, localDateOf, localName,
   fold, industryPack, isOpen, isPetEmergency, LANGUAGES, normalise, localParts, matchesSpecialty, toMinutes, type Messenger, PACKS, parseDob, parsePetBirth, saidGoodbye, samePhone,
   type PatientDirectory, inProviderOrder, providerFacts, providerOrderAsked, resolveTransfer, type SchedulerAdapter, seesAge, type Slot, speakSlot, specialtyFacts, type TaskQueue,
   toolArgsFor, type ToolName, BOOKING_LEAD_MINUTES, bookingPolicy, callFacts, earliestStart, lastBookableDate, todaysHoursLine, visitTypeFacts, currentOffers, requestTopicFacts, weekHours, zonedInstant, dayShift, offerTimesLine,
@@ -364,21 +364,76 @@ const askTextAgain = (lang: CallState['language'], target: 'this' | 'file') => (
  */
 const SETTLES = new Set<ToolName>(['commit_pending', 'propose_booking', 'propose_cancellation', 'move_visit_to_pet', 'list_appointments', 'verify_caller', 'register_patient', 'end_call', 'transfer_call']);
 function settlePending(name: ToolName, result: ToolResult, state: CallState): ToolResult {
+  // a read-back the caller already answered with a clear no ("No, leave it with Biscuit"), though no tool was called on
+  // it: settled, never asked about again, and never a request for the team at the end of the call (live check, CF1)
+  dropDeclined(state);
   const p = state.pending;
+  const w = state.confirmWrite;
+  const settleVisit = !!p && p.readbackAtMs !== null && !p.stillAsked && !SETTLES.has(name) && !state.emergencyLocked;
   // a pet, a patient or a request read back and not yet answered: the same one plain question, once (CF1: a topic switch
   // before the answer settles the action waiting first)
-  const w = state.confirmWrite;
-  if (w && !w.stillAsked && name !== w.tool && !SETTLES.has(name) && !state.emergencyLocked && !(p && p.readbackAtMs !== null && !p.stillAsked)) {
-    w.stillAsked = true;
-    return withAsk(result, w.stillAsk);
+  const settleWrite = !!w && !w.stillAsked && name !== w.tool && !SETTLES.has(name) && !state.emergencyLocked && !(p && p.readbackAtMs !== null && !p.stillAsked);
+  if (!settleVisit && !settleWrite) return result;
+  // one question at a time (S1): a new action read back now is the caller's latest ask, so the settle waits for a later
+  // result; any other result's own question ("Would you like one of those?") gives way to it: settled first (CF1, R4)
+  let words = result;
+  if (asksItself(result)) {
+    if (result.data.error === 'confirm_action') return result;
+    words = withoutQuestions(result);
+    if (asksItself(words)) return result;
   }
-  if (!p || p.readbackAtMs === null || p.stillAsked || SETTLES.has(name) || state.emergencyLocked) return result;
-  p.stillAsked = true;
-  const ask = stillWantAsk(state.language, p.readback);
+  if (settleWrite) {
+    w!.stillAsked = true;
+    return withAsk(words, w!.stillAsk);
+  }
+  p!.stillAsked = true;
   // the question goes after the answer's own words, so the voice says both (find_slots words its answer as say_as); the
   // question only, as a line to say: never the change described as state ("still waiting for their yes" was said as
   // "The last change I had waiting to confirm was...", T5, a tester's call 2026-11-24)
-  return withAsk(result, ask);
+  return withAsk(words, stillWantAsk(state.language, p!.readback));
+}
+
+// A result's words without their questions: the statements stay ("That isn't something we book here."), the offer goes.
+function withoutQuestions(result: ToolResult): ToolResult {
+  const data = { ...result.data };
+  for (const k of ['spoken', 'say_as', 'say', 'then_ask']) {
+    const v = data[k];
+    if (typeof v !== 'string') continue;
+    const kept = sentencesOf(v).filter((x) => !x.trimEnd().endsWith('?'));
+    if (kept.length) data[k] = kept.join(' '); else delete data[k];
+  }
+  return { ...result, data };
+}
+
+// The sentences of a line, each with its own stop.
+function sentencesOf(text: string): string[] {
+  const out: string[] = [];
+  let start = 0;
+  for (let i = 0; i < text.length; i++) {
+    if ((text[i] === '.' || text[i] === '!' || text[i] === '?') && (i === text.length - 1 || text[i + 1] === ' ')) {
+      out.push(text.slice(start, i + 1).trim());
+      start = i + 1;
+    }
+  }
+  if (text.slice(start).trim()) out.push(text.slice(start).trim());
+  return out;
+}
+
+// Whether a result's own words already ask the caller something.
+const asksItself = (result: ToolResult) => ['spoken', 'say_as', 'say', 'then_ask'].some((k) => { const v = result.data[k]; return typeof v === 'string' && (v.includes('?') || v.includes('¿')); });
+
+// The caller's first words after a question asked at `at`: their direct answer to it.
+const firstAnswerAfter = (state: CallState, at: number) => state.turns.find((t) => t.speaker === 'caller' && t.startMs > at)?.text ?? '';
+
+/**
+ * A visit change or a write read back and answered with a clear no (core answerVeto: the answer starts with a no) is
+ * dropped: nothing was done, and nothing waits for a yes any more.
+ */
+export function dropDeclined(state: CallState): void {
+  const p = state.pending;
+  if (p && p.readbackAtMs !== null && answerVeto(firstAnswerAfter(state, p.readbackAtMs)) === 'no') state.pending = null;
+  const w = state.confirmWrite;
+  if (w && answerVeto(firstAnswerAfter(state, w.askedAtMs)) === 'no') state.confirmWrite = null;
 }
 
 // A read-back of a move or a cancellation ("move Biscuit's…", "cancelar la cita…"), not of a new booking.
@@ -395,7 +450,8 @@ function stillWantAsk(lang: CallState['language'], r: string): string {
 function withAsk(result: ToolResult, ask: string): ToolResult {
   const key = typeof result.data.spoken === 'string' ? 'spoken' : typeof result.data.say_as === 'string' ? 'say_as' : null;
   const words = key ? { [key]: joinSaid(String(result.data[key]), ask) } : {};
-  return { ...result, data: { ...result.data, ...words, ...(key ? {} : { then_ask: ask }) } };
+  // no words of its own (facts only): the voice answers from the facts first, then asks it (answer_first)
+  return { ...result, data: { ...result.data, ...words, ...(key ? {} : { then_ask: ask, answer_first: true }) } };
 }
 
 /**
@@ -611,7 +667,9 @@ export async function runTool(
   const done0 = await toolCall(name, args, state, ctx, backend, revision);
   const settled = settlePending(name, done0, state);
   // the change left waiting for another pet, asked about first (REV-3)
-  const done = state.settleAsk ? withAsk(settled, state.settleAsk) : settled;
+  // (one question at a time: a result that asks its own question leaves it for the next result, S1)
+  if (state.settleAsk && asksItself(settled) && state.pending) state.pending.stillAsked = false;
+  const done = state.settleAsk && !asksItself(settled) ? withAsk(settled, state.settleAsk) : settled;
   // the question this result asks, if any, is the one waiting now (G5)
   noteAsked(name, before, done, state);
   state.settleAsk = null;

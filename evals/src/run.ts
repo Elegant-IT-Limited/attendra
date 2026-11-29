@@ -12,7 +12,7 @@ import OpenAI from 'openai';
 import { modelFollowUp } from './follow-up';
 import { Judge, judgeReport, type Verdict } from './judge';
 import { countsAsFailure, inFileRanges, loadScenarioFiles, loadScenarios, openBugTally, type Scenario, type Tally } from './scenario';
-import { runScenario, type ScenarioResult, S1_MAX_MEDIAN_WORDS, shortReplies } from './simulator';
+import { runScenarioSafely, type ScenarioResult, S1_MAX_MEDIAN_WORDS, shortReplies } from './simulator';
 import { ToolsPathPlanner, type ToolsPath } from './tools-voice';
 import { playableOnVapi, runScenarioOnVapi, VAPI_PATH_SCENARIOS } from './vapi-path';
 
@@ -74,7 +74,7 @@ const all: ScenarioResult[] = [];
 const timings: (PlannerTiming & { scenario: string })[] = [];
 const runs: { scenario: Scenario; result: ScenarioResult; verdict: Verdict | null; error?: string }[] = [];
 for (const s of scenarios) {
-  const r = await runScenario(s, planner, followUp);
+  const r = await runScenarioSafely(s, planner, followUp);
   const t = openBugTally(s.tags, r.passed, 'scripted');
   all.push(r);
   if (countsAsFailure(t)) failed++;

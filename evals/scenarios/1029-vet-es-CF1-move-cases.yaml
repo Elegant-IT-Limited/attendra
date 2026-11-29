@@ -5,17 +5,21 @@ local_time: "10:00"
 caller_number: "+17205550172"
 tags: [no-demo, has-appointment, CF1, CF3, live-check, es]
 turns:
-  - caller: "Hola, soy Linh Nguyen. Necesito cambiar la cita de Biscuit del jueves al viernes."
+  - caller: "Hola, soy Linh Nguyen, desde el número desde el que llamo. Necesito cambiar la cita de Biscuit del jueves al viernes."
     reply: "Tengo {offered.0} o {offered.1}."
     delegate:
       - verify_caller: { owner_name: Linh Nguyen, pet_name: Biscuit }
       - list_appointments: {}
       - find_slots: { visit_type_id: vt_wellness, provider_id: prov_ruiz, from_date: "2026-10-02", part_of_day: any }
   - caller: "La primera."
+    wait_for: ["8:", "9:", "10:", "de la mañana", "qué hora", "cuál prefiere"]
+    meanwhile: "Sí, es el número desde el que llamo."
     reply: "¿{readback}?"
     delegate:
       - propose_booking: { slot_id: "$offered[0]", replaces_appointment_id: "$appointments[0]" }
   - caller: "Mmm."
+    wait_for: ["¿le reservo", "¿hago", "¿es correcto", "¿verdad", "¿de acuerdo", "¿lo cambio", "¿la cancelo", "todavía quiere", "¿lo hago"]
+    meanwhile: "La primera, por favor."
     reply: "¿Lo cambio?"
     delegate:
       - commit_pending: { caller_answer: "unclear" }
@@ -29,6 +33,8 @@ turns:
       - commit_pending: { caller_answer: "change" }
       - propose_booking: { slot_id: "$offered[1]", replaces_appointment_id: "$appointments[0]" }
   - caller: "Sí, adelante."
+    wait_for: ["¿le reservo", "¿hago", "¿es correcto", "¿verdad", "¿de acuerdo", "¿lo cambio", "¿la cancelo", "todavía quiere", "¿lo hago"]
+    meanwhile: "La segunda, por favor."
     reply: "Listo, quedó cambiada."
     delegate:
       - commit_pending: { caller_answer: "yes" }
@@ -39,4 +45,4 @@ expect:
   bookings_created: 1
   booked_on: "2026-10-02"
   sms_sent: 1
-  returned: ["Y todavía quiere cambiar"]
+  returned_scripted: ["Y todavía quiere cambiar"]

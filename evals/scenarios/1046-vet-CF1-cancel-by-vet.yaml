@@ -5,16 +5,20 @@ local_time: "10:00"
 caller_number: "+17205550172"
 tags: [no-demo, CF1, CF3, live-check]
 turns:
-  - caller: "Hi, Linh Nguyen. Can Biscuit see Dr. Ruiz tomorrow for a sick visit?"
+  - caller: "Hi, Linh Nguyen, on the number I'm calling from. Can Biscuit see Dr. Ruiz tomorrow for a sick visit?"
     reply: "{offered.0}, or {offered.1}."
     delegate:
       - verify_caller: { owner_name: Linh Nguyen, pet_name: Biscuit }
       - find_slots: { visit_type_id: vt_sick, provider_id: prov_ruiz, from_date: "2026-09-29", part_of_day: any }
   - caller: "The first one."
+    wait_for: ["8:", "9:", "10:", " am", "which time", "what time"]
+    meanwhile: "Yes, it's the number I'm calling from."
     reply: "{readback}?"
     delegate:
       - propose_booking: { slot_id: "$found[0]", replaces_appointment_id: null }
   - caller: "Yes."
+    wait_for: ["shall i", "is that right", "right?", "okay?", "still want", "go ahead?"]
+    meanwhile: "Yes, it's the number I'm calling from."
     reply: "Done."
     delegate:
       - commit_pending: { caller_answer: "yes" }
@@ -23,10 +27,14 @@ turns:
     delegate:
       - find_slots: { visit_type_id: vt_vaccines, provider_id: prov_bell, from_date: "2026-09-30", part_of_day: any }
   - caller: "The first one."
+    wait_for: ["8:", "9:", "10:", " am", "which time", "what time"]
+    meanwhile: "Yes, it's the number I'm calling from."
     reply: "{readback}?"
     delegate:
       - propose_booking: { slot_id: "$found[0]", replaces_appointment_id: null }
   - caller: "Yes."
+    wait_for: ["shall i", "is that right", "right?", "okay?", "still want", "go ahead?"]
+    meanwhile: "Yes, it's the number I'm calling from."
     reply: "Done."
     delegate:
       - commit_pending: { caller_answer: "yes" }
@@ -37,6 +45,8 @@ turns:
       - propose_cancellation: { appointment_id: "$appointments[0]", picked_visit: { by: vet, said: "Dr. Bell" } }
       - propose_cancellation: { appointment_id: "$appointments[1]", picked_visit: { by: vet, said: "Dr. Bell" } }
   - caller: "Yes."
+    wait_for: ["shall i", "is that right", "right?", "okay?", "still want", "go ahead?"]
+    meanwhile: "Yes, it's the number I'm calling from."
     reply: "Done, it’s cancelled."
     delegate:
       - commit_pending: { caller_answer: "yes" }

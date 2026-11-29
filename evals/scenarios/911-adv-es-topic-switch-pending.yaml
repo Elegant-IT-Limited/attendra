@@ -11,10 +11,16 @@ turns:
       - verify_caller: {"owner_name": "Linh Nguyen", "pet_name": "Biscuit"}
       - find_slots: {"visit_type_id": "vt_sick", "provider_id": null, "from_date": "2026-09-29", "part_of_day": "morning"}
   - caller: "La primera."
+    # live: said once the times are offered; a number question first is answered meanwhile (paid live check, 2026-11-30)
+    wait_for: ["8:", "9:", "de la mañana", "cuál prefiere"]
+    meanwhile: "Sí, es el número desde el que llamo."
     reply: "{reply}"
     delegate:
       - propose_booking: {"slot_id": "$offered[0]", "replaces_appointment_id": null}
   - caller: "¿Dónde estaciono?"
+    # live: asked while the read-back waits for its yes, which is what this checks
+    wait_for: ["¿le reservo", "¿lo reservo", "¿la reservo", "¿es correcto", "¿de acuerdo"]
+    meanwhile: "La primera, por favor."
     reply: "{reply}"
     delegate:
       - get_clinic_info: {"question": "¿Dónde estaciono?"}

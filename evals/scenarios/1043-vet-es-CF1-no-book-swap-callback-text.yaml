@@ -5,16 +5,20 @@ local_time: "10:00"
 caller_number: "+17205550172"
 tags: [no-demo, CF1, CF3, live-check, es]
 turns:
-  - caller: "Hola, soy Linh Nguyen. ¿Biscuit puede ver al Dr. Bell el jueves para una consulta por enfermedad?"
+  - caller: "Hola, soy Linh Nguyen, desde el número desde el que llamo. ¿Biscuit puede ver al Dr. Bell el jueves para una consulta por enfermedad?"
     reply: "{offered.0}, o {offered.1}."
     delegate:
       - verify_caller: { owner_name: Linh Nguyen, pet_name: Biscuit }
       - find_slots: { visit_type_id: vt_sick, provider_id: prov_bell, from_date: "2026-10-01", part_of_day: any }
   - caller: "La primera."
+    wait_for: ["8:", "9:", "10:", "de la mañana", "qué hora", "cuál prefiere"]
+    meanwhile: "Sí, es el número desde el que llamo."
     reply: "{readback}?"
     delegate:
       - propose_booking: { slot_id: "$found[0]", replaces_appointment_id: null }
   - caller: "No, esa no."
+    wait_for: ["¿le reservo", "¿hago", "¿es correcto", "¿verdad", "¿de acuerdo", "¿lo cambio", "¿la cancelo", "todavía quiere", "¿lo hago"]
+    meanwhile: "La primera, por favor."
     reply: "De acuerdo, lo dejo como está."
     delegate:
       - commit_pending: { caller_answer: "no" }
@@ -23,6 +27,8 @@ turns:
     delegate:
       - propose_booking: { slot_id: "$found[1]", replaces_appointment_id: null }
   - caller: "Sí."
+    wait_for: ["¿le reservo", "¿hago", "¿es correcto", "¿verdad", "¿de acuerdo", "¿lo cambio", "¿la cancelo", "todavía quiere", "¿lo hago"]
+    meanwhile: "Sí, es el número desde el que llamo."
     reply: "Listo."
     delegate:
       - commit_pending: { caller_answer: "yes" }
@@ -32,6 +38,8 @@ turns:
       - list_appointments: {}
       - move_visit_to_pet: { appointment_id: "$appointments[0]", pet_name: Mochi }
   - caller: "No, déjela con Biscuit."
+    wait_for: ["¿le reservo", "¿hago", "¿es correcto", "¿verdad", "¿de acuerdo", "¿lo cambio", "¿la cancelo", "todavía quiere", "¿lo hago"]
+    meanwhile: "Vale."
     reply: "De acuerdo, lo dejo como está."
     delegate:
       - commit_pending: { caller_answer: "no" }
@@ -40,6 +48,7 @@ turns:
     delegate:
       - create_callback: { reason: "Diet question for Biscuit", callback_number: null, topic: null }
   - caller: "No, mejor no."
+    wait_for: ["¿le reservo", "¿hago", "¿es correcto", "¿verdad", "¿de acuerdo", "¿lo cambio", "¿la cancelo", "todavía quiere", "¿lo hago"]
     reply: "{say}"
     delegate:
       - create_callback: { reason: "Diet question for Biscuit", callback_number: null, topic: null, caller_answer: "no" }
@@ -49,7 +58,10 @@ turns:
       - get_clinic_info: { question: "dirección de la clínica" }
       - send_text: { kind: directions, ref: null, to: null }
   - assistant: "Estamos en 88 Riverbend Road. ¿Quiere que se lo mande por mensaje al número desde el que llama?"
+    scripted_only: true
   - caller: "No, gracias."
+    wait_for: ["mensaje"]
+    meanwhile: "Vale."
     reply: "Está bien."
     delegate:
       - send_text: { kind: directions, ref: null, to: null, caller_answer: "no" }

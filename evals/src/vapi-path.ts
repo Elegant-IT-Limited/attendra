@@ -99,6 +99,10 @@ export const VAPI_PATH_SCENARIOS = [
   // CF1-CF3, S1-S3: every action read back and done only on a clear yes (fragment, no, change, topic switch, two steps at
   // once), the visit to cancel picked by vet, time, pet or owner, the exceptions, short replies, no unasked request
   'vet-CF1-book-cases', 'vet-es-CF1-book-cases', 'vet-CF1-move-cases', 'vet-es-CF1-move-cases', 'vet-CF1-cancel-cases', 'vet-es-CF1-cancel-cases', 'vet-CF1-swap-cases', 'vet-es-CF1-swap-cases', 'vet-CF1-register-cases', 'vet-es-CF1-register-cases', 'vet-CF1-callback-cases', 'vet-es-CF1-callback-cases', 'vet-CF1-refill-two-at-once', 'vet-es-CF1-refill-two-at-once', 'vet-CF1-text-cases', 'vet-es-CF1-text-cases', 'vet-CF1-no-book-swap-callback-text', 'vet-es-CF1-no-book-swap-callback-text', 'vet-CF1-no-cancel-move-register-refill', 'vet-es-CF1-no-cancel-move-register-refill', 'vet-CF1-cancel-by-vet', 'vet-es-CF1-cancel-by-vet', 'vet-CF1-cancel-by-time', 'vet-es-CF1-cancel-by-time', 'vet-CF1-cancel-by-pet', 'vet-es-CF1-cancel-by-pet', 'vet-CF1-cancel-by-owner', 'vet-es-CF1-cancel-by-owner', 'vet-CF1-emergency-no-confirm', 'vet-es-CF1-emergency-no-confirm', 'vet-CF1-questions-no-confirm', 'vet-es-CF1-questions-no-confirm', 'vet-S1-short-replies-booking', 'vet-es-S1-short-replies-booking', 'vet-S3-no-unasked-request', 'vet-es-S3-no-unasked-request',
+  // the paid live check's product failures (2026-11-30), as scripted calls on both paths
+  'vet-S1-settle-first-one-question', 'vet-es-S1-settle-first-one-question', 'vet-CF1-no-to-swap-settles-it', 'vet-es-CF1-no-to-swap-settles-it', 'vet-S1-clinic-question-no-number-question', 'vet-es-S1-clinic-question-no-number-question', 'vet-S2-age-in-words', 'vet-es-S2-age-in-words', 'vet-S3-medical-no-not-offered-again', 'vet-es-S3-medical-no-not-offered-again',
+  // review pass 2 of the confirm rule (2026-11-30): fragments, common yeses, a goodbye, writes in the turn they are asked
+  'vet-S3-goodbye-is-no-yes', 'vet-CF2-refill-same-turn', 'vet-CF2-text-unasked', 'vet-CF2-callback-first-yes', 'vet-CF2-fragment-mm', 'vet-CF2-fragment-um', 'vet-es-CF2-fragment-perdon', 'vet-CF2-yes-but-reasked', 'vet-es-CF2-si-pero-reasked', 'vet-CF2-yes-no-problem', 'vet-es-CF2-si-no-hay-problema', 'vet-CF2-sure-why-not', 'vet-CF2-propose-commit-same-turn', 'vet-CF2-old-readback', 'vet-es-S3-goodbye-is-no-yes',
 ] as const;
 
 export interface VapiPathResult { id: string; passed: boolean; failures: string[]; outcome: string; ms: number }
@@ -278,7 +282,7 @@ export async function runScenarioOnVapi(scenario: Scenario): Promise<VapiPathRes
     // a phrase in the words Vapi's voice gets (forVapiVoice: "Dr. Vance" is "Doctor Vance" there), so a check means the same
     // (a phrase written in lower case, "dr. elena ruiz", is the title in full too)
     const vapiWords = (p: string) => forVapiVoice(p).toLowerCase().replace(/\bdra\. /g, 'doctora ').replace(/\bdr\. /g, 'doctor ');
-    for (const phrase of e.returned) check(handed.includes(vapiWords(phrase)), `no tool result gave "${phrase}"`);
+    for (const phrase of [...e.returned, ...e.returned_scripted]) check(handed.includes(vapiWords(phrase)), `no tool result gave "${phrase}"`);
     for (const phrase of e.never_returned) check(!handed.includes(vapiWords(phrase)), `a tool result gave "${phrase}", which it must not`);
     for (const phrase of e.vapi_returned) check(handed.includes(phrase.toLowerCase()), `no tool result gave "${phrase}" on the Vapi path`);
     for (const phrase of e.vapi_never_returned) check(!handed.includes(phrase.toLowerCase()), `a tool result gave "${phrase}" on the Vapi path, which it must not`);
