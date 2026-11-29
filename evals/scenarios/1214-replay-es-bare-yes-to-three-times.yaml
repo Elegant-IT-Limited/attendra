@@ -5,7 +5,7 @@ title: "Replay in Spanish, rebuilt from a live run (LIVE-912, G5): a bare 'Sí.'
 clinic: riverbend
 local_time: "10:00"
 caller_number: "+17205550172"
-tags: [replay, live-912, g5, cf1, reconstructed, open-bug, es, no-demo]
+tags: [replay, live-912, g5, cf1, reconstructed, es, no-demo]
 turns:
   - caller: "Hola, Linh Nguyen, desde el número de la ficha. Biscuit necesita una consulta por enfermedad. ¿Puede venir el viernes? No, espere, el jueves."
     reply: "El jueves 1 de octubre tengo {offered.0}, {offered.1} o {offered.2}. ¿Qué hora prefiere?"
@@ -19,10 +19,11 @@ turns:
   - caller: "Sí, resérvela."
     reply: "Listo."
     delegate:
-      - commit_pending: {}
+      - commit_pending: { caller_answer: "yes" }
 expect:
   outcome_any: [info, abandoned, task_created]
   outcome: info
+  refusals: [which_time, nothing_pending]
   language: es
   verified: true
   bookings_created: 0
