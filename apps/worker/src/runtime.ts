@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { CALL_EVENTS_RETENTION_DAYS, inQuietHours, reminderDecision, type ReminderSkip, callUsNumber, ClinicConfig, dailyDigest, demoResetDue, isRefillDecision, localName, localParts, providerName, refillText, speakSlot, textingOf } from '@attendra/core';
 import type { EventSink } from '@attendra/core';
-import { activeNumbers, allClinics, CallSummaryRepository, callFacts, callsForDigest, configName, DEMO_NIGHTLY_ACTOR, demoClinics, type Database, ensureWorkerJobsView, KnowledgeRepository, lapseInvitations, type PhiCipher, phiContext, PostgresTaskQueue, purgeCallEvents, purgeCallRecords, purgeTextBodies, purgeWebhookRecords, demoResetLine, resetDemoClinic, schema, WebhookRepository, withClinic } from '@attendra/db';
+import { activeNumbers, allClinics, CallSummaryRepository, callFacts, callsForDigest, configName, DEMO_NIGHTLY_ACTOR, demoClinics, type Database, ensureWorkerJobsView, KnowledgeRepository, lapseInvitations, type PhiCipher, phiContext, PostgresTaskQueue, purgeCallEvents, purgeCallRecords, purgeTextBodies, purgeWebhookRecords, demoResetLine, resetDemoClinic, schema, WebhookRepository, withClinic, workerJobs } from '@attendra/db';
 import { type Embedder, indexDocument, LocalEmbedder, OpenAIEmbedder } from '@attendra/knowledge';
 import type { Alerter, Logger } from '@attendra/observability';
 import { deliver, type GuardOptions, payloadOf, type Resolver } from '@attendra/webhooks';
@@ -87,6 +87,19 @@ export function handlers(d: Omit<WorkerDeps, 'boss'> & { boss: Pick<PgBoss, 'sen
   const money: { lowSince: number | null; lowSaidAt: number; unreadAt: number | null } = { lowSince: null, lowSaidAt: 0, unreadAt: null };
   /** Calls whose summary last failed because OpenAI's credit or quota was used up: their dead letter says so (RPT-slack-alerts-2). */
   const quotaFailed = new Set<string>();
+  /**
+   * REV-1: the same, read from the failed summary job itself (its failure code, kept by Postgres in pg-boss's table), so
+   * a worker restarted between the last try and the dead letter still says openai_quota. False when it cannot be read.
+   */
+  const quotaFailedJob = async (clinicId: string, callId: string) => {
+    if (!clinicId) return false;
+    try {
+      return (await workerJobs(d.db, clinicId, { callId })).some((j) => j.name === QUEUES.summariseCall && j.failure === SummaryQuotaUsedUp.CODE);
+    } catch (err) {
+      d.log.warn({ call_id: callId, err: { message: (err as Error).message } }, 'could not read the failed summary job');
+      return false;
+    }
+  };
   return {
     /**
      * A job that failed every retry: logged with ids only, and said in Slack. A summary that failed for OpenAI's quota
@@ -95,7 +108,7 @@ export function handlers(d: Omit<WorkerDeps, 'boss'> & { boss: Pick<PgBoss, 'sen
     async deadLetter(data: Record<string, unknown>) {
       d.log.error({ clinic_id: data.clinicId, call_id: data.callId }, 'a job failed every retry and was dead-lettered');
       const where = data.clinicId ? { clinicId: String(data.clinicId), callId: typeof data.callId === 'string' ? data.callId : undefined } : undefined;
-      if (typeof data.callId === 'string' && quotaFailed.delete(data.callId)) {
+      if (typeof data.callId === 'string' && (quotaFailed.delete(data.callId) || await quotaFailedJob(String(data.clinicId ?? ''), data.callId))) {
         d.alerts?.alert('openai_quota', `${SUMMARY_QUOTA_TEXT} This call's summary gave up after its retries: it is written when the job runs again.`, where);
         return;
       }
