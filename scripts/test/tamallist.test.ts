@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
@@ -87,4 +87,39 @@ describe('H6: pnpm tamallist', () => {
     expect(steps[0]).toMatch(/^STEP bug-id tests: .*vitest\.mjs run --maxWorkers=1 .*-t .* packages\/a\/test\/slow\.test\.ts$/);
     expect(() => execFileSync('node', ['scripts/tamallist.mjs', '--plan', '--file=../etc/passwd'], { cwd: ROOT, encoding: 'utf8', stdio: 'pipe' })).toThrow();
   });
+
+  it('H6: an unhandled error, or a failed run with no failed test to show for it, is an error line, never only a timeout', async () => {
+    // @ts-expect-error a plain .mjs script, with no types of its own
+    const { failuresOf } = await import('../tamallist.mjs') as { failuresOf: (report: unknown, root: string, unhandled?: { message?: string }[]) => { kind: string; file: string; name: string }[] };
+    const timedOut = { name: '/app/packages/a/test/slow.test.ts', status: 'failed', message: '', assertionResults: [{ fullName: 'G1: slow', status: 'failed', failureMessages: ['Error: Test timed out in 5000ms.'] }] };
+    const passed = { name: '/app/packages/b/test/ok.test.ts', status: 'passed', message: '', assertionResults: [{ fullName: 'G2: ok', status: 'passed', failureMessages: [] }] };
+    // a timeout, and an unhandled rejection the report has no row for
+    expect(failuresOf({ success: false, numFailedTests: 1, testResults: [timedOut, passed] }, '/app/', [{ message: 'real bug: unhandled' }])).toEqual([
+      { kind: 'timeout', file: 'packages/a/test/slow.test.ts', name: 'G1: slow' },
+      { kind: 'error', file: 'unhandled', name: 'real bug: unhandled' },
+    ]);
+    // a failed run that names no failed test at all
+    expect(failuresOf({ success: false, numFailedTests: 0, testResults: [passed] }, '/app/')).toEqual([{ kind: 'error', file: 'unhandled', name: '(the run failed with no failed test)' }]);
+    // more failed tests counted than the report shows
+    expect(failuresOf({ success: false, numFailedTests: 2, testResults: [timedOut] }, '/app/')).toContainEqual({ kind: 'error', file: 'unhandled', name: '(2 failed tests counted, 1 shown)' });
+  });
+
+  it('H6: on a real run, a timeout next to an unhandled rejection elsewhere prints an error line, so the deploy gate never reruns it away', async () => {
+    // @ts-expect-error a plain .mjs script, with no types of its own
+    const { runSteps } = await import('../tamallist.mjs') as { runSteps: (steps: unknown[], spawn?: unknown, log?: (l: string) => void) => string[] };
+    const tag = `${process.pid}-${Date.now()}`;
+    const files = [`scripts/test/zz-h6-timeout-${tag}.test.ts`, `scripts/test/zz-h6-unhandled-${tag}.test.ts`];
+    writeFileSync(join(ROOT, files[0]!), "import { it } from 'vitest';\nit('waits too long', async () => { await new Promise((r) => setTimeout(r, 3000)); }, 200);\n");
+    writeFileSync(join(ROOT, files[1]!), "import { expect, it } from 'vitest';\nit('passes but leaves an unhandled rejection', async () => { setTimeout(() => { void Promise.reject(new Error('made-up unhandled error')); }, 5); await new Promise((r) => setTimeout(r, 50)); expect(1).toBe(1); });\n");
+    try {
+      const lines: string[] = [];
+      const failed = runSteps([{ name: 'bug-id tests', cwd: ROOT, cmd: 'node', report: true, args: ['node_modules/vitest/vitest.mjs', 'run', '--maxWorkers=1', ...files] }], undefined, (l) => lines.push(l));
+      expect(failed).toEqual(['bug-id tests']);
+      const tests = lines.filter((l) => l.startsWith('TAMALLIST-TEST-FAILED\t'));
+      expect(tests).toContainEqual(`TAMALLIST-TEST-FAILED\ttimeout\t${files[0]}\twaits too long`);
+      expect(tests.some((l) => /^TAMALLIST-TEST-FAILED\terror\tunhandled\t.*made-up unhandled error/.test(l))).toBe(true);
+    } finally {
+      for (const f of files) rmSync(join(ROOT, f), { force: true });
+    }
+  }, 120_000);
 });
