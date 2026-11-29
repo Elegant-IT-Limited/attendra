@@ -1,5 +1,5 @@
 id: vet-es-REV-3-switch-pet-settles-change
-title: "REV-3 in Spanish: a time read back for Biscuit, then Mochi: the result asks whether they still want Biscuit's booking, and a no leaves nothing booked"
+title: "REV-3 in Spanish: a time read back for Biscuit, then Mochi: the result asks whether they still want Biscuit's booking, and a no (caller_answer, G6) settles it with nothing booked and nothing left waiting"
 clinic: riverbend
 local_time: "10:00"
 caller_number: "+17205550172"
@@ -19,14 +19,13 @@ turns:
     delegate:
       - verify_caller: { owner_name: Linh Nguyen, pet_name: Mochi }
   - caller: "No, mejor no."
-    reply: "De acuerdo, no la reservo."
+    reply: "De acuerdo, lo dejo como está."
     delegate:
-      - commit_pending: {}
+      - commit_pending: { caller_answer: "no" }
 expect:
   outcome: info
   outcome_any: [info, abandoned]
   language: es
   verified: true
-  refusals: [no_clear_yes]
   bookings_created: 0
   returned: ["¿Y todavía quiere"]

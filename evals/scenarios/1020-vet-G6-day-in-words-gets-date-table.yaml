@@ -1,0 +1,28 @@
+id: vet-G6-day-in-words-gets-date-table
+title: "G6 (T12): from_date 'tomorrow morning' is never read from words: it comes back with the date table (date_not_iso, never invalid_arguments), and the date given next finds tomorrow morning and books"
+clinic: riverbend
+local_time: "10:00"
+caller_number: "+17205550172"
+tags: [no-demo, G6, t12]
+turns:
+  - caller: "Hi, Linh Nguyen. Can Biscuit come in tomorrow morning for a sick visit?"
+    reply: "I have {offered.0}, {offered.1} or {offered.2}."
+    delegate:
+      - verify_caller: { owner_name: Linh Nguyen, pet_name: Biscuit }
+      - find_slots: { visit_type_id: vt_sick, provider_id: null, from_date: "tomorrow morning", part_of_day: morning }
+      - find_slots: { visit_type_id: vt_sick, provider_id: null, from_date: "2026-09-29", part_of_day: morning }
+  - caller: "The first one."
+    reply: "{readback}?"
+    delegate:
+      - propose_booking: { slot_id: "$offered[0]", replaces_appointment_id: null }
+  - caller: "Yes."
+    reply: "All set."
+    delegate:
+      - commit_pending: { caller_answer: "yes" }
+expect:
+  outcome: booked
+  verified: true
+  refusals: [date_not_iso]
+  bookings_created: 1
+  booked_on: "2026-09-29"
+  sms_sent: 1

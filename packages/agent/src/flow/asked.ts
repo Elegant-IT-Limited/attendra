@@ -92,7 +92,8 @@ export function noteAsked(name: string, before: AskedBefore, result: { ok: boole
   if (code && ASKING_CODES[code]) {
     const kind = ASKING_CODES[code]!;
     // asked again about the same times: the times on offer are still the choices
-    const options = kind === 'slot_offer' ? m.asked?.options ?? [...state.offered.keys()] : kind === 'which_pet' ? [...m.pets] : [];
+    const options = kind === 'slot_offer' ? m.asked?.options ?? [...state.offered.keys()] : kind === 'which_pet' ? [...m.pets]
+      : kind === 'confirm_name' && typeof result.data.name === 'string' ? [result.data.name] : [];
     m.asked = ask(state, kind, name, options, kind === 'request_offer' ? { tool: 'create_callback', kind: 'request' } : kind === 'text_offer' ? { tool: 'send_text', kind: 'text' } : null);
     return;
   }
