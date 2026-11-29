@@ -75,6 +75,19 @@ describe('Vapi per location (provisioning)', () => {
     expect(engine.engine).not.toBe('vapi');
   });
 
+  it('H4: a clinic whose demo-clinic setting is there but off is not internal either', async () => {
+    await api.t.owner.execute(sql`update clinics set config = jsonb_set(config, '{demoClinic}', '{"enabled": false, "baselineAt": null}'::jsonb) where id = ${OTHER.id}`);
+    try {
+      const sent = vapi.sent.length;
+      const res = await api.request('PUT', `${P}/clinics/${OTHER.id}/vapi`, { body: {}, authorization: auth });
+      expect(res.statusCode).toBe(409);
+      expect(res.json()).toMatchObject({ error: 'vapi_internal_only' });
+      expect(vapi.sent.length).toBe(sent);
+    } finally {
+      await api.t.owner.execute(sql`update clinics set config = config - 'demoClinic' where id = ${OTHER.id}`);
+    }
+  });
+
   it('creates the assistant from the settings and the number on the trunk, keeping ids only and the secret apart', async () => {
     const res = await api.request('PUT', `${P}/clinics/${C}/vapi`, { body: {}, authorization: auth });
     expect(res.statusCode).toBe(200);
