@@ -42,7 +42,7 @@ export function ScheduleSearch({ clinicId, clinic, onOpen }: { clinicId: string;
     <div ref={box} className="relative w-full sm:w-72">
       <Label htmlFor={`${id}-q`} className="sr-only">Find a visit</Label>
       <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-text-muted" aria-hidden />
-      <Input id={`${id}-q`} type="search" className="h-8 pl-8 pr-8" maxLength={SEARCH_MAX} placeholder="Find a visit: name or V-number" value={text}
+      <Input id={`${id}-q`} type="search" className="h-8 pl-8 pr-8 [&::-webkit-search-cancel-button]:hidden" maxLength={SEARCH_MAX} placeholder="Find a visit: name or V-number" value={text}
         aria-describedby={`${id}-hint`} aria-expanded={open && !!text.trim()} aria-controls={`${id}-results`}
         onChange={(e) => { setText(e.target.value); setOpen(true); }} onFocus={() => setOpen(true)}
         onKeyDown={(e) => { if (e.key === 'Escape') { setOpen(false); } }} />
@@ -53,7 +53,7 @@ export function ScheduleSearch({ clinicId, clinic, onOpen }: { clinicId: string;
       )}
       <p id={`${id}-hint`} className="sr-only">Searches a month back and four months ahead.</p>
       {open && text.trim() && (
-        <div id={`${id}-results`} className="absolute left-0 right-0 top-full z-20 mt-1 max-h-80 overflow-y-auto rounded-md border border-border bg-surface shadow-lg sm:w-96" data-testid="schedule-search-results">
+        <div id={`${id}-results`} className="absolute left-0 right-0 top-full z-40 mt-1 max-h-80 overflow-y-auto rounded-md border border-border bg-surface shadow-lg sm:w-96" data-testid="schedule-search-results">
           {found.isError ? (
             <p className="px-3 py-2 text-sm text-danger" role="alert">The search did not run. Check your connection and type again.</p>
           ) : settling && !list.length ? (
