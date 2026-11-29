@@ -57,7 +57,7 @@ async function ask(situation: TextSituation, language: 'en' | 'es', kind: (typeo
   expect(offer).toBe(PACKS[language].textOffer({ target: 'this' }));
   c.assistant(offer);
   c.caller(YES[language]);
-  const second = await c.delegate([{ tool: 'send_text', args: { kind, ref: null, to: null } }]);
+  const second = await c.delegate([{ tool: 'send_text', args: { kind, ref: null, to: null, caller_answer: 'yes' } }]);
   expect(second.errors).toEqual([null]);
   expect(sent.length).toBe(before + 1);
   const m = sent.at(-1)!;

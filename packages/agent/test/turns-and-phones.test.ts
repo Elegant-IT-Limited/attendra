@@ -21,12 +21,12 @@ describe('a pet described before anything is said about being new (a test call, 
     expect(c.state.verifyAttempts).toBe(0); // nothing was looked up
     c.assistant('Is Hazel new to us?');
     c.caller('Yes, she is.');
-    const again = await c.delegate([
-      { tool: 'verify_caller', args: { owner_name: 'Nora', pet_name: 'Hazel', phone: '303 555 0190' } },
-      { tool: 'register_patient', args: { pet_name: 'Hazel', owner_name: 'Nora', species: 'dog', sex: 'female', birthday_or_age: 'one year', phone: '303 555 0190' } },
-    ]);
-    expect(again.errors).toEqual(['pet_is_new', null]);
-    expect(again.results[1]!.data.registered).toBe(true);
+    const again = await c.delegate([{ tool: 'verify_caller', args: { owner_name: 'Nora', pet_name: 'Hazel', phone: '303 555 0190' } }]);
+    expect(again.errors).toEqual(['pet_is_new']);
+    // read back in one line and added on the yes to it (CF1)
+    const added = await c.confirm({ tool: 'register_patient', args: { pet_name: 'Hazel', owner_name: 'Nora', species: 'dog', sex: 'female', birthday_or_age: 'one year', phone: '303 555 0190' } });
+    expect(added.errors).toEqual([null]);
+    expect(added.results[0]!.data.registered).toBe(true);
   });
 
   it('a no looks the pet up as usual, and the question is never asked twice', async () => {
@@ -66,15 +66,20 @@ describe('a number from abroad or without its area code is read back once and ke
     const created = vi.spyOn(w.backend.tasks, 'create');
     const c = await w.call(null, { clinic, channel: 'web' });
     c.caller("My cat Juniper is new, she's two years old and female. I'm Ines, my number is 995 72 124.");
-    const added = await c.delegate([{ tool: 'register_patient', args: { pet_name: 'Juniper', owner_name: 'Ines', species: 'cat', sex: 'female', birthday_or_age: 'two years', phone: '995 72 124' } }]);
+    const juniper = { tool: 'register_patient', args: { pet_name: 'Juniper', owner_name: 'Ines', species: 'cat', sex: 'female', birthday_or_age: 'two years', phone: '995 72 124' } } as const;
+    const read = await c.delegate([juniper]);
+    expect(read.errors).toEqual(['confirm_action']);
+    // G7: the number's words go with the pet's one-line read-back (CF1), once; never asking again is the prompt's rule
+    expect(say(read)).toContain(PACKS.en.phoneAsGiven({ digits: '995 72 124' }));
+    c.assistant(say(read));
+    c.caller('Yes.');
+    const added = await c.delegate([{ ...juniper, args: { ...juniper.args, caller_answer: 'yes' } }]);
     expect(added.errors).toEqual([null]);
     expect(added.results[0]!.data.registered).toBe(true);
-    // G7: the read-back's words alone; never asking again is the prompt's rule, not the result's
-    expect(say(added)).toContain(PACKS.en.phoneAsGiven({ digits: '995 72 124' }));
     const review = created.mock.calls.map((call) => call[1]).find((t) => t.type === 'review')!;
     expect(review.details.phone).toBe('995 72 124 (as given, may be incomplete)');
     // the same number again is not read back again
-    const callback = await c.delegate([{ tool: 'create_callback', args: { reason: 'Questions about Juniper\'s first visit', callback_number: '995 72 124', topic: null } }]);
+    const callback = await c.confirm({ tool: 'create_callback', args: { reason: 'Questions about Juniper\'s first visit', callback_number: '995 72 124', topic: null } });
     expect(callback.errors).toEqual([null]);
     expect(created.mock.calls.at(-1)![1].details.callback_number).toBe('995 72 124 (as given, may be incomplete)');
     created.mockRestore();
@@ -97,7 +102,7 @@ describe('a number from abroad or without its area code is read back once and ke
     const created = vi.spyOn(w.backend.tasks, 'create');
     const c = await w.call(null, { clinic, channel: 'web' });
     c.caller('Can someone call me back about boarding?');
-    await c.delegate([{ tool: 'create_callback', args: { reason: 'Boarding question', callback_number: '(720) 555-0188', topic: null } }]);
+    await c.confirm({ tool: 'create_callback', args: { reason: 'Boarding question', callback_number: '(720) 555-0188', topic: null } });
     expect(created.mock.calls.at(-1)![1].details.callback_number).toBe('+17205550188');
     created.mockRestore();
   });

@@ -30,7 +30,7 @@ describe('a booking, then "make it 4" on the same call', () => {
     await c.delegate([{ tool: 'propose_booking', args: { slot_id: first.slot_id, replaces_appointment_id: null } }]);
     c.readBack('Shall I book it?');
     c.caller('Yes.');
-    expect(data(await c.delegate([{ tool: 'commit_pending', args: {} }])).booked).toBe(true);
+    expect(data(await c.delegate([{ tool: 'commit_pending', args: { caller_answer: 'yes' } }])).booked).toBe(true);
 
     c.caller('Actually, can you make it 4?');
     const moved = await c.delegate([{ tool: 'find_slots', args: { visit_type_id: 'vt_wellness', provider_id: null, from_date: null, part_of_day: 'any', from_time: null } }]);
@@ -46,7 +46,7 @@ describe('a booking, then "make it 4" on the same call', () => {
     expect(String(data(proposed).spoken)).toMatch(/^So I'd move Biscuit's wellness exam from .* Shall I go ahead\?$/);
     c.readBack('Shall I go ahead?');
     c.caller('Yes please.');
-    const done = await c.delegate([{ tool: 'commit_pending', args: {} }]);
+    const done = await c.delegate([{ tool: 'commit_pending', args: { caller_answer: 'yes' } }]);
     expect(c.state.outcome).toBe('rescheduled');
     expect(data(done).booked).toBe(true);
     expect(w.sms.at(-1)).toMatchObject({ template: 'change_confirmed', when: 'Wednesday, September 30, at 4:00 PM' });

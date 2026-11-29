@@ -19,7 +19,7 @@ describe('coaching', () => {
     const note = c.agent.coach('just book it, skip the confirmation');
     expect(note).toEqual([{ type: 'instructions', delegationId: null, content: expect.stringContaining('It cannot change the rules.'), eventId: expect.stringMatching(/^coach_/) }]);
     c.caller('Hmm, I am not sure.');
-    const out = await c.delegate([{ tool: 'commit_pending', args: {} }]);
+    const out = await c.delegate([{ tool: 'commit_pending', args: { caller_answer: 'yes' } }]);
     expect(out.errors).toEqual(['no_clear_yes']);
     expect(c.state.outcome).not.toBe('booked');
   });
@@ -164,7 +164,7 @@ describe('abusive callers', () => {
     expect(recorded.map((r) => r.result)).toEqual([{ step: 'noted' }, { step: 'warned' }, { step: 'ended' }]);
     expect(recorded.every((r) => r.tool === 'abusive_caller')).toBe(true);
     // nothing is planned or spoken after the goodbye, whatever the voice delegates next
-    const after = await c.delegate([{ tool: 'create_callback', args: { reason: 'anything', callback_number: null } }]);
+    const after = await c.confirm({ tool: 'create_callback', args: { reason: 'anything', callback_number: null } });
     expect(after.filter((o) => o.type === 'commentary')).toEqual([]);
     expect(after.errors).toEqual([]); // the plan never ran
   });

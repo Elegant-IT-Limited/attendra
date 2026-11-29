@@ -11,7 +11,7 @@ import { answerTo, BORDERLINE, confirmsCleared, doneAfterEmergency, justAsking, 
 import { asksEmergencyHandling, askedAboutRecording, askedIfHuman, asksIfHeard, askedWhy, heardLine, saysMoreThanHeard, claimsIn, DISPUTE_NOTE, disputes, humanLine, notInTheClinicsLanguages, recordingLine, saysTextsNotArriving, sideTalkLine, textsNotArrivingNote, WHY } from './flow/guards';
 import { outOfScopeLine } from '@attendra/knowledge/scope';
 import { isVoiceTool, shapeForVoice, type VoiceToolOutput } from './flow/voice-tools';
-import { asksHours, type Backend, type CallContext, runTool, textOfferAfter, type ToolResult } from './tools';
+import { asksHours, type Backend, type CallContext, readbackQuestion, runTool, textOfferAfter, type ToolResult } from './tools';
 
 
 /**
@@ -33,9 +33,13 @@ export function promisesCallback(agentText: string): boolean {
 }
 
 /** What the voice engine should send or do. The engine owns the socket; the agent owns the decisions. */
+// Claims of an action done (FND-1108-5): with no tool behind them they are cut off and corrected as they are heard.
+const ACTION_CLAIMS = new Set<string>(['booked', 'moved', 'cancelled', 'registered', 'requested']);
+
 export type Outbound =
   | { type: 'thinking' | 'commentary'; delegationId: string; content: string }
-  | { type: 'instructions'; delegationId: null; content: string; eventId?: string; /** Context only (caller ID): never a reason to speak now (Q11). */ context?: true }
+  // cut: the reply is cut now, its audio too, before this is said (FND-1108-5: an action claimed with no tool behind it)
+  | { type: 'instructions'; delegationId: null; content: string; eventId?: string; /** Context only (caller ID): never a reason to speak now (Q11). */ context?: true; cut?: true }
   | { type: 'transfer'; uri: string; afterMs?: number; quiet?: boolean }
   | { type: 'hangup'; afterMs?: number };
 
@@ -795,6 +799,8 @@ export class CallAgent {
   onPromiseCheck(): Outbound[] {
     const s = this.state;
     if (s.requestMade || s.ending || s.emergencyLocked || s.promiseNudges >= 2) return [];
+    // a request read back or offered, waiting for the caller's yes: the promise is that question, never a second one (CF1)
+    if (s.confirmWrite || s.memory.asked?.kind === 'request_offer' || s.memory.asked?.pendingAction?.kind === 'request') return [];
     let i = s.turns.length - 1;
     while (i >= 0 && s.turns[i]!.speaker !== 'agent') i--;
     if (i < 0 || i === this.promiseChecked) return [];
@@ -1004,10 +1010,11 @@ export class CallAgent {
    * The assistant said a result no tool returned (booked, moved, cancelled, not found): corrected once, and logged for
    * the team that runs Attendra (11-16: "I didn't find a pet file under that number", when no search had run).
    */
-  private checkClaims(): Outbound[] {
+  private checkClaims(said?: string): Outbound[] {
     const s = this.state;
-    const turn = s.turns.at(-1);
-    if (!turn || turn.speaker !== 'agent') return [];
+    const last = s.turns.at(-1);
+    const turn = said !== undefined ? { text: said } : last?.speaker === 'agent' ? last : null;
+    if (!turn) return [];
     const committed = s.toolLog.some((t) => t.name === 'commit_pending' && t.ok);
     const backed: Record<ReturnType<typeof claimsIn>[number], boolean> = {
       booked: committed || s.outcome === 'booked' || s.outcome === 'rescheduled',
@@ -1025,6 +1032,9 @@ export class CallAgent {
       // a visit only the team books, just refused as such, is one to send them to the team for, whatever else is on offer:
       // the correction knows the clinic's team-booked visits (REV-11)
       sent_elsewhere: (!s.pending && !(s.offered.size > 0 && !!s.verifiedPatient)) || s.toolLog.at(-1)?.error === 'staff_books',
+      // a pet or patient added (or found: then it is on file), a request for the team made (CF1)
+      registered: !!s.verifiedPatient,
+      requested: s.requestMade,
     };
     const out: Outbound[] = [];
     // internal state said out loud ("the tentative change won't be used"): corrected once a call (master prompt, step 4)
@@ -1037,6 +1047,12 @@ export class CallAgent {
       if (backed[claim] || s.guardsSaid.has(`claim:${claim}`)) continue;
       s.guardsSaid.add(`claim:${claim}`);
       this.log.warn({ call_id: this.ctx.callId, claim }, 'claim without a tool: the assistant said a result no tool returned');
+      // an action said to be done that no tool did: the reply is cut at once, its audio too, and the caller hears it is not
+      // done yet, with the question for the action waiting, if any (FND-1108-5: corrected as it is heard, never after)
+      if (ACTION_CLAIMS.has(claim)) {
+        out.push({ type: 'instructions', delegationId: null, cut: true, content: `Say exactly: "${PACKS[s.language].tool.notDoneYet({ readback: readbackQuestion(s) })}" Then wait for their answer.` });
+        continue;
+      }
       out.push({ type: 'instructions', delegationId: null, content: claim === 'sent_elsewhere'
         ? (s.pending ? `That was wrong: this time can be booked on this call. Correct it in a few words, never explaining why, and ask for their yes to: ${s.pending.readback}.` : 'That was wrong: the times you offered can be booked on this call. Correct it in a few words, never explaining why, and ask which time suits them.')
         : claim === 'texted' || claim === 'text_arrived'
@@ -1044,6 +1060,14 @@ export class CallAgent {
         : `You just said something no tool returned (${claim.replace('_', ' ')}). Correct it now, in a few words: say what is really happening ("Let me look that up now", or what the last tool said), and call the tool if it is still needed. Never state a result a tool did not give you.` });
     }
     return out;
+  }
+
+  /**
+   * Words the voice is saying, checked before they reach the call's record (Vapi's transcript of the assistant, as soon as
+   * it has it): an action claimed with no tool behind it is corrected at once (FND-1108-5).
+   */
+  claimsIn(said: string): Outbound[] {
+    return this.checkClaims(said);
   }
 
   private checkAbuse(): Outbound[] {
@@ -1105,7 +1129,7 @@ export class CallAgent {
     const code = typeof result.data.error === 'string' ? result.data.error : null;
     this.emit({ type: 'tool', tool: name, status: code ? 'refused' : 'ok', code });
     // the patient this call is about, as staff watching it see them: it changes when a parent moves on to the next child
-    if ((name === 'create_callback' || name === 'create_refill_request') && result.ok) this.state.requestMade = true;
+    if ((name === 'create_callback' || name === 'create_refill_request') && result.ok && result.data.created !== false) this.state.requestMade = true;
     if ((name === 'verify_caller' || name === 'register_patient') && result.data.verified !== false && (result.data.verified === true || result.data.registered === true)) {
       const a = (args ?? {}) as { full_name?: unknown; first_name?: unknown; last_name?: unknown; pet_name?: unknown };
       // a pet is shown by its own name

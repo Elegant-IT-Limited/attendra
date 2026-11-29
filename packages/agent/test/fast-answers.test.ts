@@ -60,7 +60,7 @@ describe('the sentences the tools write', () => {
     // the yes
     c.assistant(proposed.spoken);
     c.caller('Yes please.');
-    const booked = await c.delegate([{ tool: 'commit_pending', args: {} }]);
+    const booked = await c.delegate([{ tool: 'commit_pending', args: { caller_answer: 'yes' } }]);
     // a text handed to the carrier is not one delivered: the caller hears it will come, never that it was sent (2026-11-16)
     expect(booked.results[0]!.data).toMatchObject({ booked: true });
     expect((booked.results[0]!.data as { spoken: string }).spoken).toMatch(/^All set, that's booked\. I'll text a confirmation to the number (on file|you're calling from)\. Is there anything else I can help you with\?$/);
@@ -92,11 +92,11 @@ describe('the sentences the tools write', () => {
   it('a callback says which number the team will call, and asks what else', async () => {
     const c = await w.call('+13035550147');
     c.caller('Can someone call me back about my bill?');
-    const mine = await c.delegate([{ tool: 'create_callback', args: { reason: 'Billing question', callback_number: null, topic: null } }]);
+    const mine = await c.confirm({ tool: 'create_callback', args: { reason: 'Billing question', callback_number: null, topic: null } });
     expect(mine.results[0]!.data).toMatchObject({ spoken: 'Okay, I\'ve passed that on to the team, and someone will call you back at this number. Is there anything else I can help you with?' });
     const other = await w.call('+13035550147');
     other.caller('Call me back on 303 555 0199 please.');
-    const given = await other.delegate([{ tool: 'create_callback', args: { reason: 'Billing question', callback_number: '303 555 0199', topic: null } }]);
+    const given = await other.confirm({ tool: 'create_callback', args: { reason: 'Billing question', callback_number: '303 555 0199', topic: null } });
     expect((given.results[0]!.data as { spoken: string }).spoken).toContain('at the number you gave me');
   });
 
@@ -108,7 +108,7 @@ describe('the sentences the tools write', () => {
     expect(proposed.spoken).toMatch(/^Tengo .+\. Le enviaré una confirmación por mensaje de texto al número (de su ficha|desde el que llama), si le parece bien\. ¿Le reservo la cita\?$/);
     c.assistant(proposed.spoken);
     c.caller('Sí, por favor.');
-    const booked = await c.delegate([{ tool: 'commit_pending', args: {} }]);
+    const booked = await c.delegate([{ tool: 'commit_pending', args: { caller_answer: 'yes' } }]);
     expect((booked.results[0]!.data as { spoken: string }).spoken).toMatch(/^Listo, la cita queda reservada\. Le enviaré una confirmación por mensaje al número (de su ficha|desde el que llama)\. ¿Hay algo más en lo que le pueda ayudar\?$/);
     c.assistant('¿Hay algo más en lo que le pueda ayudar?');
     c.caller('No, eso es todo. Adiós.');

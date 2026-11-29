@@ -77,7 +77,7 @@ describe('a booking on the tools path', () => {
     c.assistant(proposed.say!);
     c.caller('Yes please.');
     c.state.addTranscript('caller', ' Are you still there?', 200_000, 200_400);
-    const booked = await tool('commit_pending');
+    const booked = await tool('commit_pending', { caller_answer: 'yes' });
     expect(booked).toMatchObject({ ok: true, code: 'booked', stage: 'done' });
     expect(booked.say).toMatch(/That's booked|All set/);
     expect(c.state.outcome).toBe('booked');

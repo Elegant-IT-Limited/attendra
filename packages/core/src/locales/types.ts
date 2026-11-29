@@ -376,6 +376,26 @@ export interface ToolLines {
   callbackNoted: string;
   petAdded: (v: { pet: string }) => string;
   oldVisitStillOn: string;
+  /**
+   * The read-back before an action that changes something (CF1), one short line folded into a question: a new pet in one
+   * line (S2: "Bella, a cat, 3 years old, right?", never three questions), a new patient, a callback, a refill request.
+   * `age`: the caller's words for the age, or `years` when they gave a bare number.
+   */
+  registerPetReadback: (v: { pet: string; species: string; age: string | null; years: number | null; owner: string | null }) => string;
+  registerPatientReadback: (v: { name: string; born: string }) => string;
+  callbackReadback: (v: { number: string | null }) => string;
+  refillReadback: (v: { pet: string | null; medication: string; texts: boolean }) => string;
+  // "And do you still want me to …?" for a write read back when the call turned to something else (R4).
+  stillRegister: (v: { pet: string }) => string;
+  stillCallback: string;
+  stillRefill: string;
+  // A no to a request read back: nothing is sent.
+  requestNotSent: string;
+  /**
+   * FND-1108-5: said over the voice when it claimed an action no tool did ("booked", "sent"): it isn't done, and the
+   * read-back waiting is asked, when there is one.
+   */
+  notDoneYet: (v: { readback: string | null }) => string;
 }
 
 export interface Clock { hour: number; minute: number }

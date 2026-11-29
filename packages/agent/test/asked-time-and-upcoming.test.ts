@@ -59,7 +59,7 @@ describe('a pet that already has a visit booked (note 45)', () => {
     await first.delegate([{ tool: 'propose_booking', args: { slot_id: ten.slot_id, replaces_appointment_id: null } }]);
     first.readBack('Shall I book it?');
     first.caller('Yes.');
-    expect((await first.delegate([{ tool: 'commit_pending', args: {} }])).results[0]!.data.booked).toBe(true);
+    expect((await first.delegate([{ tool: 'commit_pending', args: { caller_answer: 'yes' } }])).results[0]!.data.booked).toBe(true);
     // a visit booked on this same call is not "already booked" when they ask for another
     const more = await first.delegate([{ tool: 'find_slots', args: { visit_type_id: 'vt_sick', provider_id: null, from_date: null, part_of_day: 'any', from_time: null } }]);
     expect(String(more.results[0]!.data.say_as)).not.toContain('already has a visit booked');
@@ -95,7 +95,7 @@ describe('a pet that already has a visit booked (note 45)', () => {
     expect(String(proposed.results[0]!.data.spoken)).not.toContain('already has');
     c.readBack('Shall I go ahead?');
     c.caller('Yes please.');
-    expect((await c.delegate([{ tool: 'commit_pending', args: {} }])).results[0]!.data.booked).toBe(true);
+    expect((await c.delegate([{ tool: 'commit_pending', args: { caller_answer: 'yes' } }])).results[0]!.data.booked).toBe(true);
     expect(c.state.outcome).toBe('rescheduled');
 
     // the caller's words say nothing about moving, but the visit was just read out by list_appointments: not said again
