@@ -24,7 +24,9 @@ export class SummaryCutOff extends JobError {
  * a call the voice service could not start, and the job is still retried, so it is done once there is credit again.
  */
 export class SummaryQuotaUsedUp extends JobError {
-  constructor() { super('openai_quota'); this.name = 'SummaryQuotaUsedUp'; }
+  /** The code the job fails with, which its dead letter reads back (REV-1). */
+  static readonly CODE = 'openai_quota';
+  constructor() { super(SummaryQuotaUsedUp.CODE); this.name = 'SummaryQuotaUsedUp'; }
 }
 
 /** What the model must return. The shape is checked again here, whatever the model says it did. */
