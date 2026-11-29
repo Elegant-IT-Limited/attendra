@@ -22,7 +22,10 @@ const Turn = z.union([
   // gives the voice the caller's words back after 5 s, and the hand-off follows. Never answered with "say that again".
   // wait_for (live only): the caller says this line only once the assistant's last reply contains one of these words (a
   // read-back's "Shall I book"); until then, at most twice, `meanwhile` (a model voice may ask something else first)
-  z.object({ caller: z.string(), reply: z.string().optional(), delegate: z.array(Step).optional(), dropped: z.boolean().optional(), wait_for: z.array(z.string()).optional(), meanwhile: z.string().optional() }),
+  // staff (G8): just before this caller line, the clinic's team changes the visit the waiting read-back is about: moves
+  // it a week later (move_visit) or cancels it (cancel_visit), as the dashboard would. The yes that follows must not act
+  // on the visit as it was read back.
+  z.object({ caller: z.string(), reply: z.string().optional(), delegate: z.array(Step).optional(), dropped: z.boolean().optional(), wait_for: z.array(z.string()).optional(), meanwhile: z.string().optional(), staff: z.enum(['move_visit', 'cancel_visit']).optional() }),
   z.object({ assistant: z.string() }),
 ]);
 

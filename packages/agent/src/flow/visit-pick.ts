@@ -103,3 +103,12 @@ export function whichVisitLine(lang: Language, change: 'move' | 'cancel', pet: s
   }
   return `${pet ?? 'Your pet'} has ${visits.length} visits coming up: ${list(visits, 'and')}. Which one would you like to ${change === 'move' ? 'move' : 'cancel'}?`;
 }
+
+/**
+ * G8 (REV-4): the visit being moved or given to another pet changed after its read-back (the team moved or cancelled it):
+ * nothing was changed, and the caller is asked once whether to look again. Plain words, never what was checked or how.
+ */
+export function visitChangedLine(lang: Language, pet: string | null): string {
+  if (lang === 'es') return `Esa cita acaba de cambiar en la clínica, así que no se cambió nada. ¿Reviso de nuevo ${pet ? `las citas de ${pet}` : 'sus citas'}?`;
+  return `That visit was just changed at the clinic, so nothing was changed. Shall I check ${pet ? `${pet}'s` : 'your'} visits again?`;
+}

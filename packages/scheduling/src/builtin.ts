@@ -9,6 +9,9 @@ const { appointments, auditLogs } = schema;
 const summary = (r: typeof appointments.$inferSelect): AppointmentSummary =>
   ({ id: r.id, providerId: r.providerId, visitTypeId: r.visitTypeId, start: r.startsAt, end: r.endsAt });
 
+/** Thrown inside a booking's transaction to undo it: the visit it replaces changed after its read-back (G8). */
+class VisitChanged extends Error {}
+
 /**
  * The scheduler that ships in the box: appointments in Attendra's own Postgres.
  * EHR adapters (NexHealth first, FHIR later) implement the same SchedulerAdapter,
@@ -36,9 +39,13 @@ export class BuiltinScheduler implements SchedulerAdapter {
    * who already has a visit then, with any provider, is refused as the front desk
    * refuses them: "patient_busy".
    */
-  async book(clinicId: string, input: { patientId: string; slot: Slot; callId: string; idempotencyKey: string; replacesAppointmentId?: string | null; replacesPatientId?: string | null; note?: string | null }): Promise<BookingResult> {
+  async book(clinicId: string, input: { patientId: string; slot: Slot; callId: string; idempotencyKey: string; replacesAppointmentId?: string | null; replacesPatientId?: string | null; expectedStartsAt?: Date | null; note?: string | null }): Promise<BookingResult> {
     const existing = await byKey(this.db, clinicId, input.idempotencyKey);
     if (existing) return { status: 'already_done', appointment: summary(existing) };
+    // G8: the visit being replaced must still be booked at the time the caller heard read back (the team may have moved or
+    // cancelled it since): checked here first, and again inside the transaction that cancels it
+    const expected = input.replacesAppointmentId && input.expectedStartsAt ? input.expectedStartsAt : null;
+    if (expected && !(await this.stillAsReadBack(clinicId, input.replacesAppointmentId!, input.replacesPatientId ?? input.patientId, expected))) return { status: 'visit_changed' };
     const busy = await withClinic(this.db, clinicId, async (tx) => (await tx.select({ id: appointments.id }).from(appointments).where(and(
       eq(appointments.clinicId, clinicId), eq(appointments.patientId, input.patientId), inArray(appointments.status, [...HOLDS_TIME]),
       lt(appointments.startsAt, input.slot.end), gt(appointments.endsAt, input.slot.start),
@@ -49,19 +56,34 @@ export class BuiltinScheduler implements SchedulerAdapter {
     // same time, another kind of visit) can be booked; if the new one fails, the old one stays
     let replaced = false;
     const replaces = input.replacesAppointmentId;
-    const result = await insertAppointment(this.db, clinicId, {
-      patientId: input.patientId, providerId: input.slot.providerId, visitTypeId: input.slot.visitTypeId,
-      startsAt: input.slot.start, endsAt: input.slot.end, idempotencyKey: input.idempotencyKey, createdByCallId: input.callId,
-      noteEnc: input.note?.trim() && this.cipher ? this.cipher.encrypt(input.note.trim(), phiContext(clinicId, 'appointments.note')) : null,
-    }, { actor: this.actor, action: 'appointment.booked', callId: input.callId }, replaces ? async (tx) => {
-      const done = await tx.update(appointments).set({ status: 'cancelled', cancelKey: `replaced:${input.idempotencyKey}`, cancelledByCallId: input.callId, updatedAt: new Date(), cancelledAt: new Date() })
-        .where(and(eq(appointments.clinicId, clinicId), eq(appointments.id, replaces), eq(appointments.patientId, input.replacesPatientId ?? input.patientId), eq(appointments.status, 'booked')))
-        .returning({ id: appointments.id });
-      if (done.length) await tx.insert(auditLogs).values({ clinicId, actor: this.actor, action: 'appointment.cancelled', entity: 'appointment', entityId: replaces, callId: input.callId });
-      replaced = done.length > 0;
-    } : undefined);
+    let result: Awaited<ReturnType<typeof insertAppointment>>;
+    try {
+      result = await insertAppointment(this.db, clinicId, {
+        patientId: input.patientId, providerId: input.slot.providerId, visitTypeId: input.slot.visitTypeId,
+        startsAt: input.slot.start, endsAt: input.slot.end, idempotencyKey: input.idempotencyKey, createdByCallId: input.callId,
+        noteEnc: input.note?.trim() && this.cipher ? this.cipher.encrypt(input.note.trim(), phiContext(clinicId, 'appointments.note')) : null,
+      }, { actor: this.actor, action: 'appointment.booked', callId: input.callId }, replaces ? async (tx) => {
+        const done = await tx.update(appointments).set({ status: 'cancelled', cancelKey: `replaced:${input.idempotencyKey}`, cancelledByCallId: input.callId, updatedAt: new Date(), cancelledAt: new Date() })
+          .where(and(eq(appointments.clinicId, clinicId), eq(appointments.id, replaces), eq(appointments.patientId, input.replacesPatientId ?? input.patientId), eq(appointments.status, 'booked'), expected ? eq(appointments.startsAt, expected) : undefined))
+          .returning({ id: appointments.id });
+        // changed between the check above and now: the whole booking is undone
+        if (expected && !done.length) throw new VisitChanged();
+        if (done.length) await tx.insert(auditLogs).values({ clinicId, actor: this.actor, action: 'appointment.cancelled', entity: 'appointment', entityId: replaces, callId: input.callId });
+        replaced = done.length > 0;
+      } : undefined);
+    } catch (err) {
+      if (err instanceof VisitChanged) return { status: 'visit_changed' };
+      throw err;
+    }
     if (result.status === 'slot_taken') return result;
     return result.status === 'booked' ? { status: 'booked', appointment: summary(result.row), ...(replaced ? { replaced } : {}) } : { status: result.status, appointment: summary(result.row) };
+  }
+
+  /** Whether a visit is still booked for this patient at the time it was read back (G8). */
+  private async stillAsReadBack(clinicId: string, appointmentId: string, patientId: string, startsAt: Date): Promise<boolean> {
+    return withClinic(this.db, clinicId, async (tx) => (await tx.select({ id: appointments.id }).from(appointments).where(and(
+      eq(appointments.clinicId, clinicId), eq(appointments.id, appointmentId), eq(appointments.patientId, patientId), eq(appointments.status, 'booked'), eq(appointments.startsAt, startsAt),
+    )).limit(1)).length > 0);
   }
 
   async cancel(clinicId: string, input: { patientId: string; appointmentId: string; callId: string; idempotencyKey: string }) {
