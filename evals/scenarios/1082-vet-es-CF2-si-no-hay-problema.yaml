@@ -1,0 +1,27 @@
+id: vet-es-CF2-si-no-hay-problema
+title: "CF2 (review): Sí, no hay problema. with a model yes is a yes: it books (a common yes, never a hedge)"
+clinic: riverbend
+local_time: "10:00"
+caller_number: "+17205550172"
+tags: [no-demo, review, CF2, es]
+turns:
+  - caller: "Hola, soy Linh Nguyen. ¿Biscuit puede venir el jueves a una consulta por enfermedad?"
+    reply: "Tengo {offered.0}, {offered.1} o {offered.2}."
+    delegate:
+      - verify_caller: { owner_name: Linh Nguyen, pet_name: Biscuit }
+      - find_slots: { visit_type_id: vt_sick, provider_id: null, from_date: "2026-10-01", part_of_day: any }
+  - caller: "La primera."
+    reply: "{readback}?"
+    delegate:
+      - propose_booking: { slot_id: "$offered[0]", replaces_appointment_id: null }
+  - caller: "Sí, no hay problema."
+    reply: "{say}"
+    delegate:
+      - commit_pending: { caller_answer: "yes" }
+expect:
+  refusals: []
+  outcome_any: [info, abandoned, booked]
+  outcome: info
+  verified: true
+  bookings_created: 1
+  sms_sent: 1

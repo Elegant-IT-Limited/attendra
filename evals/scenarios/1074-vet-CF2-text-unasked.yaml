@@ -1,0 +1,17 @@
+id: vet-CF2-text-unasked
+title: "CF2 (review): an address question answered; a text the caller never asked for, with a model yes, is not sent"
+clinic: riverbend
+local_time: "10:00"
+caller_number: "+17205550172"
+tags: [no-demo, review, CF2]
+turns:
+  - caller: "Where are you located?"
+    reply: "{say}"
+    delegate:
+      - get_clinic_info: { question: "address" }
+      - send_text: { kind: directions, caller_answer: "yes" }
+expect:
+  refusals: [consent_required]
+  outcome_any: [info, abandoned]
+  outcome: info
+  sms_sent: 0

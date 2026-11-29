@@ -1,0 +1,19 @@
+id: vet-CF2-refill-same-turn
+title: "CF2 (review): a refill created with a yes in the turn it was first asked is read back, nothing made"
+clinic: riverbend
+local_time: "10:00"
+caller_number: "+17205550172"
+tags: [no-demo, review, CF2]
+turns:
+  - caller: "Hi, Linh Nguyen. Biscuit needs a refill of his Apoquel 16 mg at Walgreens on Main."
+    reply: "{say}"
+    delegate:
+      - verify_caller: { owner_name: Linh Nguyen, pet_name: Biscuit }
+      - create_refill_request: { medication: "Apoquel 16 mg", pharmacy: "Walgreens on Main", caller_answer: "yes" }
+      - create_refill_request: { medication: "Apoquel 16 mg", pharmacy: "Walgreens on Main", caller_answer: "yes" }
+expect:
+  refusals: [confirm_action, no_clear_yes]
+  outcome_any: [info, abandoned, task_created]
+  outcome: info
+  verified: true
+  requests_created: 0
