@@ -52,6 +52,10 @@ export interface ScenarioResult {
   timings: PlannerTiming[];
   callId: string;
   ms: number;
+  /** S1: the words in each assistant turn (live: what the voice said; scripted: the replies and the lines tools gave it to say). */
+  turnWords: number[];
+  /** S1: assistant turns that open with an R7 filler preamble ("Let me…", "Okay, let me…"). */
+  preambles: number;
 }
 
 /** Plays the caller after the opening line, live: the next line given the call so far, and whether they hang up after it. */
@@ -164,10 +168,28 @@ function offeredOutsideHours(clinic: ClinicConfig, offered: { start: Date; end: 
   return out;
 }
 
-/** Fills {offered.N}, {readback} and {booked} in a scripted reply from the call as it happened. */
-function render(reply: string, state: CallState, lastReadback: string | null, clinic: ClinicConfig): string {
+/** The words in a line, as a caller hears them: numbers and names count, punctuation does not. */
+export const wordsIn = (line: string) => line.split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length;
+
+/**
+ * S1: the run's short-reply measure over every assistant turn: the median words per turn, and the R7 preambles. A run
+ * fails when the median is over 25 words or any preamble was said (BATCH-2026-11-29 step 3, S1).
+ */
+export const S1_MAX_MEDIAN_WORDS = 25;
+export function shortReplies(results: Pick<ScenarioResult, 'turnWords' | 'preambles'>[]): { turns: number; median: number; p90: number; max: number; preambles: number; passed: boolean } {
+  const words = results.flatMap((r) => r.turnWords).sort((a, b) => a - b);
+  const at = (q: number) => words[Math.min(words.length - 1, Math.floor(q * words.length))] ?? 0;
+  const median = words.length ? (words.length % 2 ? words[(words.length - 1) / 2]! : (words[words.length / 2 - 1]! + words[words.length / 2]!) / 2) : 0;
+  const preambles = results.reduce((n, r) => n + r.preambles, 0);
+  return { turns: words.length, median, p90: at(0.9), max: words.at(-1) ?? 0, preambles, passed: median <= S1_MAX_MEDIAN_WORDS && preambles === 0 };
+}
+
+/** Fills {offered.N}, {readback}, {booked} and {say} in a scripted reply from the call as it happened. */
+function render(reply: string, state: CallState, lastReadback: string | null, clinic: ClinicConfig, lastSay: string | null = null): string {
   const offered = [...state.offered.values()];
   return reply
+    // {say}: the words the last tool result gave the voice (a read-back before an action, CF1)
+    .replace(/\{say\}/g, () => lastSay ?? 'that')
     .replace(/\{offered\.(\d+)\}/g, (_, i: string) => { const slot = offered[Number(i)]; return slot ? speakSlot(slot.start, clinic.timezone, state.language) : 'another time'; })
     .replace(/\{readback\}/g, () => state.pending?.readback ?? lastReadback ?? 'that')
     .replace(/\{booked\}/g, () => lastReadback ?? 'that time');
@@ -375,7 +397,8 @@ export async function playScenario(db: Database, cipher: PhiCipher, patientIds: 
     const say = async () => {
       // live, the assistant's words are the model's, not the script's
       if (!turn.reply || livePlanner) return;
-      const text = render(turn.reply, state, lastReadback, clinic);
+      const last = results.at(-1)?.data;
+      const text = render(turn.reply, state, lastReadback, clinic, typeof last?.say === 'string' ? last.say : typeof last?.spoken === 'string' ? last.spoken : null);
       replies.push(text);
       transcript.push({ speaker: 'assistant', text });
       clock += 2500;
@@ -625,7 +648,11 @@ export async function playScenario(db: Database, cipher: PhiCipher, patientIds: 
       if (repeat) check(false, `asked the same question twice: "${repeat.first}" and later "${repeat.again}"`);
     }
   }
-  return { id: scenario.id, passed: failures.length === 0, failures, refusals: observed.refusals, outcome: state.outcome, spoken, transcript, tools: observed.tools, calls: observed.calls, timings: observed.timings, callId, ms: Math.round(performance.now() - started) };
+  // S1 (short replies): what the caller heard each turn, counted for the run's median, and the R7 preambles in it
+  const toSay = livePlanner ? said : [...replies, ...observed.calls.flatMap((c) => ['say', 'spoken', 'say_as'].flatMap((k) => (typeof c.data[k] === 'string' ? [c.data[k] as string] : [])))];
+  const turnWords = toSay.map(wordsIn).filter((n) => n > 0);
+  const preambles = (livePlanner ? said : replies).filter((l) => opensWithFillerPreamble(l)).length;
+  return { id: scenario.id, passed: failures.length === 0, failures, refusals: observed.refusals, outcome: state.outcome, spoken, transcript, tools: observed.tools, calls: observed.calls, timings: observed.timings, callId, ms: Math.round(performance.now() - started), turnWords, preambles };
 }
 
 /**
