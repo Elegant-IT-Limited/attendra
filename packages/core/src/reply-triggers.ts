@@ -35,7 +35,7 @@ export const REPLY_TRIGGERS = {
    * speech stops, a reply held meanwhile goes at most `afterMs` later, whatever else waits. `ms` is only for a stop event
    * that never comes: from the start of speech, the longest a hold may last.
    */
-  caller_talking: { role: 'holds', by: 'engine', ms: 30_000, afterMs: 7000, what: 'the caller is speaking: replies wait until they stop, then go within afterMs; ms only bounds a lost stop event' },
+  caller_talking: { role: 'holds', by: 'engine', ms: 15_000, afterMs: 7000, what: 'the caller is speaking: replies wait until they stop, then go within afterMs; ms only bounds a lost stop event' },
 } as const satisfies Record<string, { role: 'starts' | 'holds'; by: string; ms: number | null; afterMs?: number; what: string }>;
 
 export type ReplyTrigger = keyof typeof REPLY_TRIGGERS;
