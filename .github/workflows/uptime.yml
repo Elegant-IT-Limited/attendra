@@ -4,7 +4,8 @@
 # secret UPTIME_SLACK_WEBHOOK_URL) and fails the run. Free: the repository is public.
 # A site that is down is a P0: with the secret UPTIME_PAGER_NTFY_URL (an ntfy topic, as
 # ATTENDRA_PAGER_NTFY_URL on the server) it also pages the on-call phone, and with the
-# repository variable RUNBOOK_URL the page links to <RUNBOOK_URL>/not-answering.md.
+# repository variable RUNBOOK_URL the page links to <RUNBOOK_URL>/not-answering.md, or to its section
+# <page>.md#not-answering when RUNBOOK_URL is one page (docs/runbook.md, H3).
 name: uptime
 
 on:
@@ -72,7 +73,7 @@ jobs:
             fi
             # the page: once per failed run, which is at most every 10 minutes
             if [ -n "$PAGER" ]; then
-              link=; case "$RUNBOOK_URL" in https://*) link="${RUNBOOK_URL%/}/not-answering.md" ;; esac
+              link=; case "$RUNBOOK_URL" in https://*.md|https://*.md\#*) link="${RUNBOOK_URL%%#*}#not-answering" ;; https://*) link="${RUNBOOK_URL%/}/not-answering.md" ;; esac
               code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 -X POST -H 'Title: Attendra P0: not answering (uptime)' -H 'Priority: urgent' -H 'Tags: rotating_light' \
                 ${link:+-H "Click: $link"} --data-binary "$text${link:+ Runbook: $link}" "$PAGER" || true)
               [ "$code" = "200" ] || echo "::warning::the pager answered $code"
