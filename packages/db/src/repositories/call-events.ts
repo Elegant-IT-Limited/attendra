@@ -161,6 +161,16 @@ export interface DayCall {
   lines: { speaker: 'caller' | 'agent'; text: string; startMs: number; endMs: number }[] | null;
 }
 
+/** The tool refusals (call_actions with an error code) of some of a clinic's calls, by call id, each in order. */
+export async function refusalsIn(tx: Tx, clinicId: string, callIds: string[]): Promise<Map<string, { tool: string; code: string }[]>> {
+  const out = new Map<string, { tool: string; code: string }[]>();
+  if (!callIds.length) return out;
+  const rows = await tx.select({ callId: callActions.callId, tool: callActions.tool, code: sql<string>`${callActions.result}->>'error'` }).from(callActions)
+    .where(and(eq(callActions.clinicId, clinicId), inArray(callActions.callId, callIds), isNotNull(sql`${callActions.result}->>'error'`))).orderBy(asc(callActions.id));
+  for (const r of rows) out.set(r.callId, [...(out.get(r.callId) ?? []), { tool: r.tool, code: r.code }]);
+  return out;
+}
+
 /** The most calls one day's read takes; a day with more says so (the QA export's `truncated`). */
 export const DAY_CALLS_MAX = 1000;
 
@@ -175,8 +185,7 @@ export async function dayCallsIn(tx: Tx, cipher: PhiCipher, clinicId: string, fr
   if (!day.length) return { calls: [], truncated };
   const ids = day.map((c) => c.id);
   const events = await callEventsIn(tx, clinicId, ids);
-  const refusals = await tx.select({ callId: callActions.callId, tool: callActions.tool, code: sql<string>`${callActions.result}->>'error'` }).from(callActions)
-    .where(and(eq(callActions.clinicId, clinicId), inArray(callActions.callId, ids), isNotNull(sql`${callActions.result}->>'error'`))).orderBy(asc(callActions.id));
+  const refusals = await refusalsIn(tx, clinicId, ids);
   const segs = await tx.select({ callId: callSegments.callId, speaker: callSegments.speaker, textEnc: callSegments.textEnc, startMs: callSegments.startMs, endMs: callSegments.endMs })
     .from(callSegments).where(and(eq(callSegments.clinicId, clinicId), inArray(callSegments.callId, ids))).orderBy(asc(callSegments.startMs), asc(callSegments.id));
   const ctx = phiContext(clinicId, 'call_segments.text');
@@ -185,7 +194,7 @@ export async function dayCallsIn(tx: Tx, cipher: PhiCipher, clinicId: string, fr
   return {
     truncated,
     calls: day.map((c) => ({
-      ...c, events: events.get(c.id) ?? [], refusals: refusals.filter((r) => r.callId === c.id).map((r) => ({ tool: r.tool, code: r.code })),
+      ...c, events: events.get(c.id) ?? [], refusals: refusals.get(c.id) ?? [],
       // a call that ended with lines has them; one with none (retention, or a call nobody spoke on) reads as gone
       lines: lines.get(c.id) ?? null,
     })),

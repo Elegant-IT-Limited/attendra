@@ -244,7 +244,7 @@ export function handlers(d: Omit<WorkerDeps, 'boss'> & { boss: Pick<PgBoss, 'sen
     async dailyDigest() {
       // the clinics by name, as the team knows them; the id when a clinic has none
       const names = new Map((await allClinics(d.db)).flatMap((c) => { const n = configName(c.config); return n ? [[c.id, n] as const] : []; }));
-      const text = dailyDigest(await callsForDigest(d.db, new Date(now().getTime() - 86_400_000)), 24, names);
+      const text = dailyDigest(await callsForDigest(d.db, new Date(now().getTime() - 86_400_000), d.cipher), 24, names);
       d.alerts?.note(text);
       d.log.info({}, 'daily digest sent');
       return text;

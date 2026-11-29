@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { callCost, type CallQuality, type DigestCall, type EmergencyResult, type ModelTokens, type VoiceEngineName, type VoiceFlow } from '@attendra/core';
+import { callCost, callPath, type CallQuality, type DigestCall, type EmergencyResult, type ModelTokens, type VoiceEngineName, type VoiceFlow } from '@attendra/core';
 import { and, asc, eq, gt, gte, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import { type Database, withClinic } from '../client';
 import { type PhiCipher, phiContext } from '../crypto';
 import { auditLogs, callActions, callCosts, calls, callSearchKeys, callSegments, clinics, phoneNumbers, smsMessages, webhookDeliveries } from '../schema';
+import { callEventsIn, DAY_CALLS_MAX, refusalsIn } from './call-events';
 import { phoneParts, searchHash } from './patients';
 
 /** What a caller's number is hashed as, per clinic: the last 10 digits, so +1 and spacing do not matter. */
@@ -278,16 +279,40 @@ export function formatCallTimeline(callId: string, t: { clinicId: string; channe
 /**
  * The calls started since `since`, across every clinic, as the daily digest counts them:
  * one clinic at a time, each under its own row-level security, like the worker's other
- * cross-clinic jobs. Codes and counts only, no caller, no words.
+ * cross-clinic jobs. Codes and counts only, no caller, no words leave this function in a form
+ * anyone reads: with a cipher, the assistant's lines are decrypted in memory for the digest's
+ * internal-talk count (G3, batch G), and the read is audited per clinic (`digest.lines.read`).
+ * Each call carries its path, its event log (call_events), its refusals and its longest wait.
+ * At most DAY_CALLS_MAX calls a clinic.
  */
-export async function callsForDigest(db: Database, since: Date): Promise<DigestCall[]> {
+export async function callsForDigest(db: Database, since: Date, cipher?: PhiCipher): Promise<DigestCall[]> {
   const out: DigestCall[] = [];
   for (const { id: clinicId } of await db.select({ id: clinics.id }).from(clinics).orderBy(clinics.id)) {
-    const rows = await withClinic(db, clinicId, (tx) => tx.select({
-      clinicId: calls.clinicId, channel: calls.channel, outcome: calls.outcome, closeReason: calls.closeReason,
-      firstAudioMs: calls.firstAudioMs, stalls: calls.stalls, answerTimeouts: calls.answerTimeouts, endedAt: calls.endedAt,
-    }).from(calls).where(and(eq(calls.clinicId, clinicId), gte(calls.startedAt, since))));
-    out.push(...rows.map(({ endedAt, ...r }) => ({ ...r, ended: endedAt !== null })));
+    out.push(...await withClinic(db, clinicId, async (tx) => {
+      const rows = await tx.select({
+        id: calls.id, engine: calls.engine, voiceFlow: calls.voiceFlow,
+        clinicId: calls.clinicId, channel: calls.channel, outcome: calls.outcome, closeReason: calls.closeReason,
+        firstAudioMs: calls.firstAudioMs, stalls: calls.stalls, answerTimeouts: calls.answerTimeouts, endedAt: calls.endedAt, maxGapMs: calls.maxGapMs,
+      }).from(calls).where(and(eq(calls.clinicId, clinicId), gte(calls.startedAt, since))).orderBy(asc(calls.startedAt), asc(calls.id)).limit(DAY_CALLS_MAX);
+      if (!rows.length) return [];
+      const ids = rows.map((r) => r.id);
+      const events = await callEventsIn(tx, clinicId, ids);
+      const refusals = await refusalsIn(tx, clinicId, ids);
+      let lines: Map<string, string[]> | null = null;
+      if (cipher) {
+        const segs = await tx.select({ callId: callSegments.callId, textEnc: callSegments.textEnc }).from(callSegments)
+          .where(and(eq(callSegments.clinicId, clinicId), inArray(callSegments.callId, ids), eq(callSegments.speaker, 'agent'))).orderBy(asc(callSegments.startMs), asc(callSegments.id));
+        const ctx = phiContext(clinicId, 'call_segments.text');
+        lines = new Map();
+        for (const s of segs) lines.set(s.callId, [...(lines.get(s.callId) ?? []), cipher.decrypt(s.textEnc, ctx)]);
+        if (segs.length) await tx.insert(auditLogs).values({ clinicId, actor: 'worker', action: 'digest.lines.read', entity: 'clinic', entityId: clinicId, counts: { calls: lines.size, lines: segs.length } });
+      }
+      return rows.map(({ id, engine, voiceFlow, endedAt, ...r }): DigestCall => ({
+        ...r, ended: endedAt !== null, path: callPath(engine, voiceFlow), events: events.get(id) ?? [], refusals: refusals.get(id) ?? [],
+        // a call with no assistant line left reads as gone (retention), as the QA export reads it
+        agentLines: lines ? (lines.get(id) ?? null) : null,
+      }));
+    }));
   }
   return out;
 }

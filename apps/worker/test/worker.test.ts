@@ -1,5 +1,5 @@
 import { DEMO_CLINIC, Texting, zonedInstant } from '@attendra/core';
-import { CallEventLog, CallRepository, CallSummaryRepository, clinicById, createPhiCipher, FrontDeskRepository, invitationsFor, inviteToTeam, KnowledgeRepository, PostgresPatientDirectory, PostgresTaskQueue, phiContext, purgeCallRecords, purgeWebhookRecords, saveClinic, schema, seedDemo, WebhookRepository, withClinic, workerJobs } from '@attendra/db';
+import { CallEventLog, CallRepository, CallSummaryRepository, callsForDigest, clinicById, createPhiCipher, FrontDeskRepository, invitationsFor, inviteToTeam, KnowledgeRepository, PostgresPatientDirectory, PostgresTaskQueue, phiContext, purgeCallRecords, purgeWebhookRecords, saveClinic, schema, seedDemo, WebhookRepository, withClinic, workerJobs } from '@attendra/db';
 import { openTestDatabase, TEST_DATA_KEY } from '@attendra/db/testing';
 import { createLogger } from '@attendra/observability';
 import { and, eq, sql } from 'drizzle-orm';
@@ -547,6 +547,42 @@ describe('the daily digest', () => {
     // the row keeps the numbers, so the digest never depends on logs
     const [row] = (await t.owner.execute(sql`select first_audio_ms, stalls, answer_timeouts from calls where id = ${stalled}`)).rows;
     expect(row).toEqual({ first_audio_ms: 700, stalls: 2, answer_timeouts: 1 });
+    expect(text).not.toContain('5550147');
+  });
+
+  it('G3: the Slack digest reads the call event log: reply times per path, provider errors by code, held replies, refusal loops, internal talk', async () => {
+    const callId = await calls.open(OTHER.id, `live_worker_${++n}`, '+13035550147', 'phone', undefined, null, { engine: 'gpt-realtime', voiceFlow: 'tools' });
+    let clock = 0;
+    const events = new CallEventLog(t.db, OTHER.id, callId, 'gpt-realtime/tools', { flushMs: 60_000, now: () => clock });
+    const at = (ms: number, e: Parameters<CallEventLog['add']>[0]) => { clock = ms; events.add(e); };
+    at(1000, { type: 'input_audio_buffer.speech_started' });
+    at(2000, { type: 'input_audio_buffer.speech_stopped' });
+    at(2700, { type: 'output_audio_buffer.started' });
+    at(3000, { type: 'error', errorCode: 'g3_seeded_code', errorType: 'invalid_request_error' });
+    at(3100, { type: 'gate.held_caller_talking' });
+    at(3200, { type: 'item_too_large' });
+    await events.close();
+    await calls.appendSegment(OTHER.id, callId, { speaker: 'agent', text: 'It is still running in the background.', startMs: 2700, endMs: 4000 });
+    for (let i = 0; i < 3; i++) await calls.recordAction(OTHER.id, callId, { tool: 'book_appointment', argsRedacted: [], result: { ok: false, error: 'g3_seeded_refusal' }, taskRevision: 1 });
+    await calls.close(OTHER.id, callId, { reason: 'remote_hangup', voiceSeconds: 30, outcome: 'info', emergency: false, quality: { firstAudioMs: 600, stalls: 0, answerTimeouts: 0, maxGapMs: 9000 } });
+
+    const read = (await callsForDigest(t.db, new Date(Date.now() - 3_600_000), cipher)).filter((c) => c.events?.some((e) => e.errorCode === 'g3_seeded_code'));
+    expect(read).toHaveLength(1);
+    expect(read[0]).toMatchObject({ path: 'gpt-realtime/tools', maxGapMs: 9000, agentLines: ['It is still running in the background.'] });
+    expect(read[0]!.refusals).toHaveLength(3);
+
+    const text = await handlers({ boss: { send: async () => null }, db: t.db, cipher, summariser: new LocalSummariser(), log }).dailyDigest();
+    const path = text.slice(text.indexOf('- gpt-realtime/tools:'));
+    expect(path).toMatch(/^- gpt-realtime\/tools: \d+ calls?, \d+ with an event log\./);
+    expect(path).toMatch(/Reply: p50 [\d.]+ s, p90 [\d.]+ s/);
+    expect(path).toMatch(/Provider errors: \d+ \([^)]*g3_seeded_code: 1/);
+    expect(path).toMatch(/Replies held while the caller talked \(held_caller_talking\): [1-9]/);
+    expect(path).toMatch(/Answers too large for the model \(item_too_large\): [1-9]/);
+    expect(path).toMatch(/Refusal loops \(one tool refusing 3 times or more\): [1-9]\d* calls? \([^)]*book_appointment\/g3_seeded_refusal in 1/);
+    expect(path).toMatch(/Internal talk: [1-9]\d* lines?/);
+    expect(path).toMatch(/Waits over 5 s, counting turns held open past the words: [1-9]\d* calls?, longest/);
+    // counts and codes only: no words of the call, no number
+    expect(text).not.toContain('background');
     expect(text).not.toContain('5550147');
   });
 });
