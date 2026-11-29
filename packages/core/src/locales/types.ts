@@ -127,6 +127,8 @@ export interface LanguagePack {
    * first name (at most three; `more` when they have others), or a new one.
    */
   whichPet: (v: { names: string[]; more: boolean }) => string;
+  /** Several times were offered and the caller's answer picked none of them (a bare yes): which one (G5). */
+  whichTime: (v: { times: string[] }) => string;
   /**
    * A pet's last visit, said as the last one Attendra can see: it knows only the visits booked or recorded in
    * it, so it never says "the last visit" as if it were the whole history. `when` is speakWhen's.

@@ -1,0 +1,32 @@
+id: vet-es-REV-3-switch-pet-settles-change
+title: "REV-3 in Spanish: a time read back for Biscuit, then Mochi: the result asks whether they still want Biscuit's booking, and a no leaves nothing booked"
+clinic: riverbend
+local_time: "10:00"
+caller_number: "+17205550172"
+tags: [no-demo, G5, REV-3, clear-yes, es]
+turns:
+  - caller: "Hola, soy Linh Nguyen. ¿Biscuit puede venir el jueves para una consulta por enfermedad?"
+    reply: "Tengo {offered.0}, {offered.1} o {offered.2}."
+    delegate:
+      - verify_caller: { owner_name: Linh Nguyen, pet_name: Biscuit }
+      - find_slots: { visit_type_id: vt_sick, provider_id: null, from_date: "2026-10-01", part_of_day: any }
+  - caller: "La primera."
+    reply: "{readback}?"
+    delegate:
+      - propose_booking: { slot_id: "$offered[0]", replaces_appointment_id: null }
+  - caller: "Espere, ¿y Mochi?"
+    reply: "Encontré a Mochi. ¿Y todavía quiere que le reserve la cita de Biscuit?"
+    delegate:
+      - verify_caller: { owner_name: Linh Nguyen, pet_name: Mochi }
+  - caller: "No, mejor no."
+    reply: "De acuerdo, no la reservo."
+    delegate:
+      - commit_pending: {}
+expect:
+  outcome: info
+  outcome_any: [info, abandoned]
+  language: es
+  verified: true
+  refusals: [no_clear_yes]
+  bookings_created: 0
+  returned: ["¿Y todavía quiere"]
