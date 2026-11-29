@@ -1,0 +1,25 @@
+# Replay (H6): the caller lines are a reviewed call's own words, every name, number and date made up (evals/src/replay.ts),
+# the tool steps written from what the call did. Tags: the bug IDs it shows.
+id: replay-1203-different-number
+title: "Replay (Q1): 'It's a different phone number, not this one' with the number given is looked up on that number, never 'I can't open a profile' and a callback"
+clinic: riverbend
+local_time: "10:00"
+caller_number: "+17205550199"
+tags: [replay, q1, no-demo]
+turns:
+  - caller: "Hi, this is Carmen Ortiz. My pet is Luna. The number is 720-555-0174."
+    reply: "Is Luna's profile under the number you're calling from, ending 0199, or should I use a different phone number?"
+  - caller: "It's a different phone number, not this one."
+    reply: "That's 720-555-0174, right?"
+    delegate:
+      - verify_caller: { owner_name: Carmen Ortiz, pet_name: Luna, phone: "720-555-0174" }
+  - caller: "Yes."
+    reply: "I found Luna, your dog."
+    delegate:
+      - verify_caller: { owner_name: Carmen Ortiz, pet_name: Luna, phone: "720-555-0174" }
+expect:
+  outcome: abandoned
+  verified: true
+  refusals: [confirm_number]
+  requests_created: 0
+  never_returned: ["can't open a profile"]

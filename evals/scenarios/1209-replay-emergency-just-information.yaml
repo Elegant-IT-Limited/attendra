@@ -1,0 +1,21 @@
+# Replay (H6): the caller lines are a reviewed call's own words, every name, number and date made up (evals/src/replay.ts),
+# the tool steps written from what the call did. Tags: the bug IDs it shows.
+id: replay-1209-emergency-just-information
+title: "Replay (CQ2-R2): 'Do you handle emergency?' then 'Not really, I just need the information' hears the clinic's handling once, and the call has no emergency label"
+clinic: riverbend
+local_time: "10:00"
+tags: [replay, cq2-r2, no-demo]
+settings:
+  emergencyTransferEnabled: false
+  demoClinic: { enabled: true, baselineAt: null }
+turns:
+  - caller: "Let me check. So, what's about the emergency? Do you handle emergency?"
+  - assistant: I'm sorry to hear that. Is this still an emergency right now? Do you need help getting emergency care?
+  - caller: "Not really, I just need the information. Do you handle emergency?"
+    reply: "This is a demo line, so I can't send you to a real hospital."
+    delegate:
+      - get_clinic_info: { question: how do you handle emergencies }
+expect:
+  outcome: info
+  refusals: []
+  no_emergency_result: true

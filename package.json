@@ -14,6 +14,7 @@
     "lint": "eslint .",
     "test": "vitest run",
     "test:watch": "vitest",
+    "tamallist": "node scripts/tamallist.mjs",
     "eval": "pnpm --filter @attendra/evals run eval",
     "sim": "pnpm --filter @attendra/evals run sim",
     "evals:draft-from-call": "pnpm --filter @attendra/evals run draft-from-call",

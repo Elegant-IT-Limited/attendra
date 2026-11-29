@@ -130,6 +130,25 @@ export type Scenario = z.infer<typeof Scenario>;
 export const SCENARIO_DIR = join(import.meta.dirname, '../scenarios');
 
 export function loadScenarios(dir = SCENARIO_DIR): Scenario[] {
+  return loadScenarioFiles(dir).map((x) => x.scenario);
+}
+
+/** Every scenario with its file name, in file order. */
+export function loadScenarioFiles(dir = SCENARIO_DIR): { file: string; scenario: Scenario }[] {
   return readdirSync(dir).filter((f) => f.endsWith('.yaml')).sort()
-    .map((f) => Scenario.parse(parse(readFileSync(join(dir, f), 'utf8'))));
+    .map((file) => ({ file, scenario: Scenario.parse(parse(readFileSync(join(dir, file), 'utf8'))) }));
+}
+
+/**
+ * Whether a scenario file's number is in one of the ranges ("900-941,1200-1299", or single numbers): `--files=` on the
+ * runner, so `pnpm tamallist` (H6) plays the adversarial set and the replay corpus by their numbers.
+ */
+export function inFileRanges(file: string, ranges: string): boolean {
+  const n = /^(\d+)-/.exec(file)?.[1];
+  if (n === undefined) return false;
+  const num = Number(n);
+  return ranges.split(',').some((r) => {
+    const [from, to = from] = r.trim().split('-').map(Number) as [number, number?];
+    return Number.isInteger(from) && Number.isInteger(to) && num >= from && num <= to!;
+  });
 }

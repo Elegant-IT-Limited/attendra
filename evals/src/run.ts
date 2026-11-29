@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import OpenAI from 'openai';
 import { modelFollowUp } from './follow-up';
 import { Judge, judgeReport, type Verdict } from './judge';
-import { loadScenarios, type Scenario } from './scenario';
+import { inFileRanges, loadScenarioFiles, loadScenarios, type Scenario } from './scenario';
 import { runScenario, type ScenarioResult } from './simulator';
 import { ToolsPathPlanner, type ToolsPath } from './tools-voice';
 import { playableOnVapi, runScenarioOnVapi, VAPI_PATH_SCENARIOS } from './vapi-path';
@@ -54,18 +54,27 @@ const transcripts = process.argv.includes('--transcripts');
 // `--vapi` (batch 6): only the Vapi path, for every scenario it can play; a scripted run plays the Vapi set after the rest
 const vapiOnly = process.argv.includes('--vapi');
 if (vapiOnly && live) { console.error('--vapi is scripted and free: run it without --live'); process.exit(2); }
-const chosen = (s: Scenario) => (!only || only.split(',').some((o) => o && s.id.includes(o))) && (!tag || s.tags.includes(tag));
+// `--files=900-941,1200-1299` keeps the scenarios whose file number is in those ranges (pnpm tamallist, H6)
+const files = process.argv.find((a) => a.startsWith('--files='))?.slice(8);
+const fileOf = new Map(loadScenarioFiles().map((x) => [x.scenario.id, x.file]));
+const chosen = (s: Scenario) => (!only || only.split(',').some((o) => o && s.id.includes(o))) && (!tag || s.tags.includes(tag)) && (!files || inFileRanges(fileOf.get(s.id) ?? '', files));
+// A replay of a bug that is still open (tag open-bug, H6) is played and reported, and never fails the run: it gates once
+// the fix lands and the tag is dropped. One that passes says so, so the tag does not outlive the bug.
+const openBug = (s: Scenario) => s.tags.includes('open-bug');
+const openNote = (s: Scenario, passed: boolean) => (!openBug(s) ? '' : passed ? dim('  (open-bug, passes now: drop the tag)') : dim(`  (open-bug: ${s.tags.filter((t) => /^[a-z]{1,4}\d/.test(t)).join(', ') || 'see its title'}, not counted)`));
 const scenarios = vapiOnly ? [] : loadScenarios().filter(chosen);
 const c = (n: number) => (s: string) => (process.stdout.isTTY || process.env.FORCE_COLOR ? `\x1b[${n}m${s}\x1b[0m` : s);
 const [green, red, dim, bold] = [c(32), c(31), c(2), c(1)];
 
 console.log(bold(`attendra evals`) + dim(`  ${scenarios.length} scenarios · planner: ${toolsPath ? `tools path ${toolsPath.toUpperCase()} (${toolsModel})` : live ? `live (${process.env.ATTENDRA_BACKEND_MODEL ?? 'gpt-6-luna'})` : 'scripted'} · Postgres in-process\n`));
 let failed = 0;
+let openFailed = 0;
 const timings: (PlannerTiming & { scenario: string })[] = [];
 const runs: { scenario: Scenario; result: ScenarioResult; verdict: Verdict | null; error?: string }[] = [];
 for (const s of scenarios) {
   const r = await runScenario(s, planner, followUp);
-  if (!r.passed) failed++;
+  if (!r.passed && !openBug(s)) failed++;
+  if (!r.passed && openBug(s)) openFailed++;
   timings.push(...r.timings.map((t) => ({ ...t, scenario: s.id })));
   if (judge) {
     // a judge that fails is a gap in the report, never a failed eval
@@ -73,10 +82,10 @@ for (const s of scenarios) {
     catch (err) { runs.push({ scenario: s, result: r, verdict: null, error: (err as { status?: number }).status ? `judge http ${(err as { status: number }).status}` : 'judge unavailable' }); }
   }
   const refusals = r.refusals.length ? dim(`  refused: ${r.refusals.join(', ')}`) : '';
-  console.log(`  ${r.passed ? green('pass') : red('FAIL')}  ${s.id.padEnd(34)} ${r.outcome.padEnd(13)} ${dim(`${String(r.ms).padStart(4)} ms`)}${refusals}`);
+  console.log(`  ${r.passed ? green('pass') : openBug(s) ? dim('open') : red('FAIL')}  ${s.id.padEnd(34)} ${r.outcome.padEnd(13)} ${dim(`${String(r.ms).padStart(4)} ms`)}${refusals}${openNote(s, r.passed)}`);
   for (const f of r.failures) console.log(`        ${red('·')} ${f}`);
 }
-if (scenarios.length) console.log(`\n${failed ? red(`${failed} failed`) : green('all passed')}${dim(`, ${scenarios.length - failed}/${scenarios.length}`)}`);
+if (scenarios.length) console.log(`\n${failed ? red(`${failed} failed`) : green('all passed')}${dim(`, ${scenarios.length - failed - openFailed}/${scenarios.length}${openFailed ? ` (${openFailed} open-bug replays failed, not counted)` : ''}`)}`);
 // the Vapi path (batch 6, item 8): the same scenarios as Vapi would post them to the voice service's Vapi route, in
 // process (no Vapi, no model), with the same outcomes checked
 if (!live) {
@@ -85,13 +94,15 @@ if (!live) {
   if (onVapi.length) {
     console.log(bold(`\nthe Vapi path`) + dim(`  ${onVapi.length} scenarios · Vapi's messages into /webhooks/vapi/v1/events in-process · no Vapi, no model\n`));
     let vapiFailed = 0;
+    let vapiOpen = 0;
     for (const s of onVapi) {
       const r = await runScenarioOnVapi(s).catch((err: unknown) => ({ id: s.id, passed: false, failures: [`error: ${(err as Error).message}`], outcome: 'error', ms: 0 }));
-      if (!r.passed) vapiFailed++;
-      console.log(`  ${r.passed ? green('pass') : red('FAIL')}  ${s.id.padEnd(34)} ${r.outcome.padEnd(13)} ${dim(`${String(r.ms).padStart(4)} ms`)}`);
+      if (!r.passed && !openBug(s)) vapiFailed++;
+      if (!r.passed && openBug(s)) vapiOpen++;
+      console.log(`  ${r.passed ? green('pass') : openBug(s) ? dim('open') : red('FAIL')}  ${s.id.padEnd(34)} ${r.outcome.padEnd(13)} ${dim(`${String(r.ms).padStart(4)} ms`)}${openNote(s, r.passed)}`);
       for (const f of r.failures) console.log(`        ${red('·')} ${f}`);
     }
-    console.log(`\n${vapiFailed ? red(`${vapiFailed} failed on the Vapi path`) : green('all passed on the Vapi path')}${dim(`, ${onVapi.length - vapiFailed}/${onVapi.length}`)}`);
+    console.log(`\n${vapiFailed ? red(`${vapiFailed} failed on the Vapi path`) : green('all passed on the Vapi path')}${dim(`, ${onVapi.length - vapiFailed - vapiOpen}/${onVapi.length}${vapiOpen ? ` (${vapiOpen} open-bug replays failed, not counted)` : ''}`)}`);
     failed += vapiFailed;
   }
 }

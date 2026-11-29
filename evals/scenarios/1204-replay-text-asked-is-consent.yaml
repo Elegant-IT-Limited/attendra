@@ -1,0 +1,27 @@
+# Replay (H6): the caller lines are a reviewed call's own words, every name, number and date made up (evals/src/replay.ts),
+# the tool steps written from what the call did. Tags: the bug IDs it shows.
+id: replay-1204-text-asked-is-consent
+title: "Replay (Q2): 'You can send me text.' after the boarding answer is the caller's consent: the text goes, never 'I won't send a text' and a callback"
+clinic: riverbend
+local_time: "10:00"
+caller_number: "+17205550172"
+tags: [replay, q2, no-demo]
+turns:
+  - caller: "Do you offer boarding?"
+    reply: "Yes, we offer boarding for dogs and cats."
+    delegate:
+      - get_clinic_info: { question: do you offer boarding }
+  - caller: "Where are you located?"
+    reply: "We're at 88 Riverbend Road in Denver."
+    delegate:
+      - get_clinic_info: { question: where is the clinic address }
+  - caller: "You can send me text."
+    reply: "I'm texting it to you now."
+    delegate:
+      - send_text: { kind: directions, ref: null, to: null }
+expect:
+  outcome: info
+  refusals: []
+  sms_sent: 1
+  sms_templates: [directions]
+  requests_created: 0

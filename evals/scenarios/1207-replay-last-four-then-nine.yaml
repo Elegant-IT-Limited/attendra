@@ -1,0 +1,34 @@
+# Replay (H6): the caller lines are a reviewed call's own words, every name, number and date made up (evals/src/replay.ts),
+# the tool steps written from what the call did. Tags: the bug IDs it shows.
+id: replay-1207-last-four-then-nine
+title: "Replay (Q1, Q3): on the Vapi path too, a different number given by its last four finds the pet; 'Morning is fine', then '9.' picks the time and a yes books it"
+clinic: riverbend
+local_time: "10:00"
+caller_number: "+17205550199"
+tags: [replay, q1, q3, no-demo]
+turns:
+  - caller: "Hi. This is Carmen Ortiz."
+    reply: "Hi, Carmen. Which pet is this about?"
+  - caller: "Luna."
+    reply: "Is Luna's profile under the number you're calling from, ending 0199?"
+  - caller: "No. The end number is 0174. It's a different number. Not this number."
+    reply: "I found Luna, your dog."
+    delegate:
+      - verify_caller: { owner_name: Carmen Ortiz, pet_name: Luna, phone: "0174" }
+  - caller: "Book a wellness exam on Wednesday. Morning is fine."
+    reply: "{offered.0}, or {offered.1}."
+    delegate:
+      - find_slots: { visit_type_id: vt_wellness, provider_id: null, from_date: "2026-09-30", part_of_day: morning }
+  - caller: "9."
+    reply: "{readback}?"
+    delegate:
+      - propose_booking: { slot_id: "$found[0]", replaces_appointment_id: null }
+  - caller: "Yes."
+    reply: "All set, that's booked."
+    delegate:
+      - commit_pending: {}
+expect:
+  outcome: booked
+  verified: true
+  bookings_created: 1
+  sms_sent: 1

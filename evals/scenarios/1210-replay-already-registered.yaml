@@ -1,0 +1,20 @@
+# Replay (H6): the caller lines are a reviewed call's own words, every name, number and date made up (evals/src/replay.ts),
+# the tool steps written from what the call did. Tags: the bug IDs it shows.
+id: replay-1210-already-registered
+title: "Replay (CQ2-R1): 'Biscuit is already registered there' on the number the profile is under finds Biscuit, never 'is Biscuit new?' and a callback"
+clinic: riverbend
+local_time: "10:00"
+caller_number: "+17205550172"
+tags: [replay, cq2-r1, no-demo]
+turns:
+  - caller: "Yeah. Can you book for Biscuit? This is Linh Nguyen."
+    reply: "I found Biscuit, your dog."
+    delegate:
+      - verify_caller: { owner_name: Linh Nguyen, pet_name: Biscuit }
+  - caller: "Yeah. But Biscuit is already registered there. So the information is already there for the Biscuit."
+    reply: "Yes, I have Biscuit. What would you like to book?"
+expect:
+  outcome: abandoned
+  verified: true
+  refusals: []
+  requests_created: 0
