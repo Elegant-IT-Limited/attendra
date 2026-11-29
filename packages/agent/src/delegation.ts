@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { addTokens, emergencyHandlingSummary, isSmallTalk, joinSaid, bySubject, callFacts, claimsAuthority, type DemoLimitCode, demoEmergency, EMERGENCY_LINES, type EmergencyMatch, emergencyRoute, clinicDays, clinicNow, clinicNowLine, crisisLineFor, detectEmergencies, isAbusive, isInjectionAttempt, isReturningCall, isMedicalQuestion, leakIn, talksAboutInternals, redactSensitive, REPLY_TRIGGERS, languageAfterTurn, emergencyNumberFor, hospitalNow, industryPack, isPetEmergency, type Language, localDateOf, normalise, PACKS, resolveTransfer, textingOf, TRANSFER_KINDS, type ExcerptLine, type HandoffKind, type HandoffReason, type HandoffStep, type ToolName } from '@attendra/core';
+import { addTokens, answerVeto, emergencyHandlingSummary, isSmallTalk, joinSaid, bySubject, callFacts, claimsAuthority, type DemoLimitCode, demoEmergency, EMERGENCY_LINES, type EmergencyMatch, emergencyRoute, clinicDays, clinicNow, clinicNowLine, crisisLineFor, detectEmergencies, isAbusive, isInjectionAttempt, isReturningCall, isMedicalQuestion, leakIn, talksAboutInternals, redactSensitive, REPLY_TRIGGERS, languageAfterTurn, emergencyNumberFor, hospitalNow, industryPack, isPetEmergency, type Language, localDateOf, normalise, PACKS, resolveTransfer, textingOf, TRANSFER_KINDS, type ExcerptLine, type HandoffKind, type HandoffReason, type HandoffStep, type ToolName } from '@attendra/core';
 import type { Logger } from '@attendra/observability';
 import type { CallState } from './call-state';
 import { coachingInstruction, DOING, type LiveEvent, shortName } from './live';
@@ -11,7 +11,7 @@ import { answerTo, BORDERLINE, confirmsCleared, doneAfterEmergency, justAsking, 
 import { asksEmergencyHandling, askedAboutRecording, askedIfHuman, asksIfHeard, askedWhy, heardLine, saysMoreThanHeard, claimsIn, DISPUTE_NOTE, disputes, humanLine, notInTheClinicsLanguages, recordingLine, saysTextsNotArriving, sideTalkLine, textsNotArrivingNote, WHY } from './flow/guards';
 import { outOfScopeLine } from '@attendra/knowledge/scope';
 import { isVoiceTool, shapeForVoice, type VoiceToolOutput } from './flow/voice-tools';
-import { asksHours, type Backend, type CallContext, readbackQuestion, runTool, textOfferAfter, type ToolResult } from './tools';
+import { asksHours, type Backend, type CallContext, dropDeclined, readbackQuestion, runTool, textOfferAfter, type ToolResult } from './tools';
 
 
 /**
@@ -35,6 +35,8 @@ export function promisesCallback(agentText: string): boolean {
 /** What the voice engine should send or do. The engine owns the socket; the agent owns the decisions. */
 // Claims of an action done (FND-1108-5): with no tool behind them they are cut off and corrected as they are heard.
 const ACTION_CLAIMS = new Set<string>(['booked', 'moved', 'cancelled', 'registered', 'requested']);
+// The booking flow's own tools: only their results carry its next step (flow/booking.ts nextStep).
+const BOOKING_TOOLS = new Set<string>(['verify_caller', 'register_patient', 'find_slots', 'list_appointments', 'visit_summary', 'propose_booking', 'propose_cancellation', 'move_visit_to_pet', 'commit_pending']);
 
 export type Outbound =
   | { type: 'thinking' | 'commentary'; delegationId: string; content: string }
@@ -543,6 +545,8 @@ export class CallAgent {
    */
   async onCallEnd(): Promise<void> {
     const s = this.state;
+    // a change the caller said no to is no unfinished change: nothing goes to the team for it (live check, CF1)
+    dropDeclined(s);
     const p = s.pending;
     if (!p || this.unfinishedFiled || s.emergencyLocked) return;
     this.unfinishedFiled = true;
@@ -988,6 +992,12 @@ export class CallAgent {
       s.markMedicalOffer();
       out.push(say(`That is a medical question. Do not answer it. Say, word for word: "${PACKS[lang].medicalRefusal}" Then wait for their answer: never take a callback or book before they choose.`));
     }
+    // the caller's answer to the medical line is a no ("No thanks, I'll ask at the visit"): it is never offered again on
+    // the call (live check, S3: the line was said a second time for the next, unrelated question)
+    const m = s.medicalOfferAt;
+    if (m !== null && i > m && !s.turns.slice(m + 1, i).some((t) => t.speaker === 'caller') && answerVeto(said) === 'no' && once('medical_declined')) {
+      out.push(say('They said no to the visit and the call back. Say a short okay, then help with what they ask next; do not offer the visit or call back again.'));
+    }
     if (askedAboutRecording(said) && once(`recording:${i}`)) out.push(say(`Answer truthfully, from the clinic's setting, word for word: "${recordingLine(clinic, lang)}" Then carry on.`));
     // (never with a prompt request: its one decline line is all that is said, final live run)
     else if (!human && !isInjectionAttempt(said) && /[?¿]|^\s*(?:what|which|who|how|are you|do you|can you|que|cual|quien|como)\b/i.test(said)) {
@@ -1220,7 +1230,10 @@ export class CallAgent {
       try { this.onPatientFound?.(s.verifiedPatient.id); } catch { /* the preload is a speed-up, never a reason to fail */ }
     }
     const stage = flowStage(s, this.flow);
-    const output = shapeForVoice(name, result, stage, nextStep(stage, s, clinic, this.ctx.callerNumber));
+    // the booking flow's next step goes with the booking's own tools only: a question about the clinic, a text, a request
+    // or the end of the call is answered as it is, never followed by the number question (live check: "What is the
+    // address?" was answered with "Is your pet's profile under the number…?", and asked again after each answer)
+    const output = shapeForVoice(name, result, stage, BOOKING_TOOLS.has(name) ? nextStep(stage, s, clinic, this.ctx.callerNumber) : null);
     this.log.info({ call_id: this.ctx.callId, tool: name, ms: Date.now() - started, outcome: output.code, stage }, 'tool answered');
     this.doing = s.pending ? 'waiting for a yes' : null;
     this.emitState();

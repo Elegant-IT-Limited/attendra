@@ -95,7 +95,7 @@ describe('G8: a move or swap checks the visit has not changed since its read-bac
     const { c, biscuit, visit } = await moveReadBack('en');
     await staffReassigns(visit.id);
     c.caller('Yes, please.');
-    const out = await c.delegate([{ tool: 'commit_pending', args: {} }]);
+    const out = await c.delegate([{ tool: 'commit_pending', args: { caller_answer: 'yes' } }]);
     expect(out.errors).toEqual(['visit_changed']);
     expect(await booked(biscuit)).toEqual([visit.start.toISOString()]);
     expect((await w.backend.scheduler.upcoming(clinic.id, biscuit, FROM))[0]!.providerId).toBe('prov_ruiz');
@@ -110,7 +110,7 @@ describe('G8: a move or swap checks the visit has not changed since its read-bac
     c.readBack('¿Lo hago?');
     await staffReassigns(visit.id);
     c.caller('Sí.');
-    const out = await c.delegate([{ tool: 'commit_pending', args: {} }]);
+    const out = await c.delegate([{ tool: 'commit_pending', args: { caller_answer: 'yes' } }]);
     expect(out.errors).toEqual(['visit_changed']);
     expect(await booked(biscuit)).toEqual([visit.start.toISOString()]);
     const withBell = (await w.t.owner.execute(sql`select count(*)::int as n from appointments where clinic_id = ${clinic.id} and starts_at = ${visit.start.toISOString()} and provider_id = 'prov_bell' and status = 'booked'`)).rows[0] as { n: number };
