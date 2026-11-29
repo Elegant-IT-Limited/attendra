@@ -52,7 +52,7 @@ const ASKING_CODES: Record<string, AskKind> = {
   // the request's one confirmation (CF2), never followed by a second read-back
   needs_staff: 'request_offer', too_many_attempts: 'request_offer', too_many_registrations: 'request_offer', daily_registration_limit: 'request_offer',
   after_hours: 'request_offer', staff_books: 'request_offer', number_not_opened: 'request_offer', ask_first: 'request_offer', no_rule: 'request_offer', closed: 'request_offer',
-  unknown_visit_type: 'request_offer', vet_not_for_animal: 'request_offer', unknown_appointment: 'request_offer', tool_failed: 'request_offer',
+  unknown_visit_type: 'request_offer', vet_not_for_animal: 'request_offer', unknown_appointment: 'request_offer', tool_failed: 'request_offer', texting_off: 'request_offer',
   consent_required: 'text_offer', text_yes_again: 'text_offer', ask_text_updates: 'text_offer',
   no_clear_yes: 'readback', ask_readback_again: 'readback', not_read_back: 'readback',
 };
