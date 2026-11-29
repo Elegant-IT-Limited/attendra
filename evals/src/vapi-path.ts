@@ -68,6 +68,8 @@ export const VAPI_PATH_SCENARIOS = [
   'vet-T8-swap-wrong-vet', 'vet-es-T8-swap-wrong-vet',
   // the team changed the visit between a move's read-back and the yes (G8, REV-4)
   'vet-G8-team-moved-visit', 'vet-es-G8-team-moved-visit', 'vet-G8-team-cancelled-visit', 'vet-es-G8-team-cancelled-visit',
+  // ...or gave it to another vet at the same time (G8 review)
+  'vet-G8-team-gave-visit-to-another-vet', 'vet-es-G8-team-gave-visit-to-another-vet',
   // a plain yes in either language at every clinic (owner decision, 26 Nov)
   'vet-YES-ANY-LANG-si-at-english-clinic', 'vet-es-YES-ANY-LANG-yes-at-spanish-clinic',
   // "move it" / "cancel it" right after a booking, and "move that one": played since the Vapi script reads $booked and

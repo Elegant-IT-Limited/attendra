@@ -195,12 +195,23 @@ function nextThursday(clinic: ClinicConfig, now: Date): Date {
  * What a scenario's tags put on file before its call: a visit on Thursday to move or cancel, past visits, another household
  * on the same number. Shared by every way a scenario is played (our engines, and the Vapi path through its HTTP route).
  */
-/** The clinic's team changes a visit from the dashboard mid-call (a scenario's `staff`, G8): a week later, or cancelled. */
-export async function staffChangesVisit(db: Database, clinicId: string, appointmentId: string | null, change: 'move_visit' | 'cancel_visit') {
+/**
+ * The clinic's team changes a visit from the dashboard mid-call (a scenario's `staff`, G8): a week later, cancelled, or
+ * given to another vet who takes that kind of visit, at the same time.
+ */
+export async function staffChangesVisit(db: Database, clinicId: string, appointmentId: string | null, change: 'move_visit' | 'cancel_visit' | 'reassign_vet') {
   if (!appointmentId) throw new Error('staff: no visit is waiting for a yes to change');
   await withClinic(db, clinicId, async (tx) => {
     const [row] = await tx.select().from(schema.appointments).where(and(eq(schema.appointments.clinicId, clinicId), eq(schema.appointments.id, appointmentId)));
     if (!row) throw new Error('staff: the visit is not on file');
+    if (change === 'reassign_vet') {
+      const [clinic] = await tx.select({ config: schema.clinics.config }).from(schema.clinics).where(eq(schema.clinics.id, clinicId));
+      const vets = ClinicConfig.parse(clinic!.config).providers;
+      const other = vets.find((p) => p.id !== row.providerId && p.visitTypeIds.includes(row.visitTypeId));
+      if (!other) throw new Error('staff: no other vet takes this kind of visit');
+      await tx.update(schema.appointments).set({ providerId: other.id, updatedAt: new Date() }).where(eq(schema.appointments.id, appointmentId));
+      return;
+    }
     const week = 7 * 86_400_000;
     await tx.update(schema.appointments).set(change === 'move_visit'
       ? { startsAt: new Date(row.startsAt.getTime() + week), endsAt: new Date(row.endsAt.getTime() + week), updatedAt: new Date() }
