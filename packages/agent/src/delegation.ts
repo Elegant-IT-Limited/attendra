@@ -1233,7 +1233,9 @@ export class CallAgent {
     // the booking flow's next step goes with the booking's own tools only: a question about the clinic, a text, a request
     // or the end of the call is answered as it is, never followed by the number question (live check: "What is the
     // address?" was answered with "Is your pet's profile under the number…?", and asked again after each answer)
-    const output = shapeForVoice(name, result, stage, BOOKING_TOOLS.has(name) ? nextStep(stage, s, clinic, this.ctx.callerNumber) : null);
+    // (and its stage: "idle" on a clinic answer was read as "ask the number first"; paid rerun)
+    const booking = BOOKING_TOOLS.has(name);
+    const output = shapeForVoice(name, result, booking ? stage : null, booking ? nextStep(stage, s, clinic, this.ctx.callerNumber) : null);
     this.log.info({ call_id: this.ctx.callId, tool: name, ms: Date.now() - started, outcome: output.code, stage }, 'tool answered');
     this.doing = s.pending ? 'waiting for a yes' : null;
     this.emitState();
