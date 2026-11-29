@@ -1,4 +1,4 @@
-import { ClinicConfig, DEMO_CLINIC, RIVERBEND_CLINIC, zonedInstant } from '@attendra/core';
+import { ClinicConfig, DEMO_CLINIC, type KnowledgePassage, RIVERBEND_CLINIC, zonedInstant } from '@attendra/core';
 import { CallEventLog, CallRepository, createPhiCipher, PostgresAuditLog, PostgresPatientDirectory, PostgresTaskQueue, saveVapiSecret, seedDemo, seedRiverbend, vapiCallEnded, vapiCallLive, vapiConcurrency, vapiSecretHashOf, vapiSecretMatches } from '@attendra/db';
 import { openTestDatabase, TEST_DATA_KEY } from '@attendra/db/testing';
 import { createLogger } from '@attendra/observability';
@@ -30,6 +30,8 @@ describe('Vapi calling our tools', () => {
   let vapi: ReturnType<typeof registerVapi>;
   /** The call's clock: a test that needs a known moment sets it, then clears it. */
   let clock: Date | null = null;
+  /** What the clinic's documents give back: none, unless a test sets some. */
+  let passages: KnowledgePassage[] = [];
 
   beforeAll(async () => {
     t = await openTestDatabase();
@@ -61,6 +63,7 @@ describe('Vapi calling our tools', () => {
       backend: {
         patients: new PostgresPatientDirectory(t.db, cipher), scheduler: new BuiltinScheduler(t.db), tasks: new PostgresTaskQueue(t.db, cipher),
         audit: new PostgresAuditLog(t.db), messenger: { sendTemplate: async () => ({ status: 'sent' as const, messageId: 'sms-1' }) },
+        knowledge: { search: async () => passages },
       },
       planner: { plan: async () => { throw new Error('the Vapi path never asks the planner'); } }, log,
       // the clinic an alert is about goes beside its text, so a test can check both
@@ -100,6 +103,22 @@ describe('Vapi calling our tools', () => {
     // nor does a location's secret open another clinic
     expect((await post(msg, LOCATION_SECRET, clinic.id)).statusCode).toBe(401);
     expect((await post(msg, LOCATION_SECRET, DEMO_CLINIC.id)).statusCode).toBe(401);
+  });
+
+  it('G1: caps a long tool result for Vapi to the budget, as on path A (valid JSON, say kept, the cut on the event log)', async () => {
+    const c = { id: 'vapi-call-g1', type: 'webCall' };
+    passages = Array.from({ length: 4 }, (_, i) => ({ documentId: `doc_${i}`, title: `Handbook ${i}`, text: `Boarding rules, part ${i}. ${'Lorem ipsum dolor sit amet. '.repeat(200)}` }));
+    const res = await post({ type: 'tool-calls', call: c, toolCallList: [{ id: 'tc_g1', function: { name: 'search_knowledge', arguments: { question: 'boarding rules' } } }] });
+    passages = [];
+    const { result } = (res.json() as { results: { result: string }[] }).results[0]!;
+    expect(Buffer.byteLength(result, 'utf8')).toBeLessThanOrEqual(6 * 1024);
+    const parsed = JSON.parse(result) as { ok: boolean; say?: string; truncated?: boolean };
+    expect(parsed).toMatchObject({ ok: true, truncated: true });
+    expect(parsed.say).toContain('Answer only from these passages');
+    await post({ type: 'end-of-call-report', call: c, endedReason: 'customer-ended-call', artifact: { messages: [] } });
+    await t.client.query(`select set_config('app.clinic_id', $1, false)`, [clinic.id]);
+    const rows = await t.client.query(`select e.type, e.item_id, e.response_id from call_events e join calls k on k.id = e.call_id where k.openai_session_id = 'vapi_${c.id}' and e.type = 'item_too_large'`);
+    expect(rows.rows).toEqual([{ type: 'item_too_large', item_id: 'search_knowledge', response_id: expect.stringMatching(/^bytes\.\d+:budget\.6144$/) }]);
   });
 
   it('answers Vapi\'s tool calls with our tools, keeps its conversation, and records the call as engine vapi', async () => {

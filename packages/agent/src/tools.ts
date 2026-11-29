@@ -638,6 +638,9 @@ export function specialtyIsTheVisit(specialty: string, clinic: Pick<ClinicConfig
   }));
 }
 
+/** The most document passages a tool result carries (G1); the clinic's own answers are at most 3 too (answersFromFaqs). */
+export const MAX_PASSAGES = 3;
+
 export async function runTool(
   name: ToolName, rawArgs: unknown, state: CallState, ctx: CallContext, backend: Backend, revision = state.revision,
 ): Promise<ToolResult> {
@@ -993,7 +996,8 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
       // the clinic's own answers, the specific before the broad, one for each thing asked (note 52 B1)
       const found = answersFromFaqs(clinic.faqs, topic);
       const answer = found[0] ?? null;
-      const passages = !answer && backend.knowledge ? await backend.knowledge.search(clinic.id, topic) : [];
+      // at most 3 document passages: more never fit in a sentence or two, and made results too long to send (G1)
+      const passages = !answer && backend.knowledge ? (await backend.knowledge.search(clinic.id, topic)).slice(0, MAX_PASSAGES) : [];
       // a question about the clinic (its hours, doctors, visits, or its own answers) is a call the assistant handled
       if (state.outcome === 'abandoned') state.outcome = 'info';
       // an answer from the clinic's own list may be texted afterwards, by its id
@@ -1090,7 +1094,7 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
       const outOfScope = outOfScopeLine(question);
       if (outOfScope) return { ok: true, data: { passages: [], say: `Say exactly: "${outOfScope}"` } };
       const topic = topicOf(question, clinic.name);
-      const passages = backend.knowledge ? await backend.knowledge.search(clinic.id, topic) : [];
+      const passages = backend.knowledge ? (await backend.knowledge.search(clinic.id, topic)).slice(0, MAX_PASSAGES) : [];
       if (!passages.length) {
         // the clinic's own common questions (the address, parking) answer it as well as a document would
         const found = answersFromFaqs(clinic.faqs, topic);

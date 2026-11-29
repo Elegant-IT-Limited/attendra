@@ -52,6 +52,7 @@ export * from './visit-coverage';
 export * from './visit-status';
 export * from './call-markers';
 export * from './call-events';
+export * from './item-cap';
 export * from './call-numbers';
 export * from './call-speed';
 export * from './qa-mask';
