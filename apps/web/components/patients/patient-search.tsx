@@ -113,12 +113,14 @@ export function PatientLine({ p, query = '' }: { p: PatientCard; query?: string 
   return (
     <>
       <span className="min-w-0">
-        <span className="flex items-center gap-2 truncate font-medium"><Highlight text={p.name} query={nameQuery} />{shortNumber('P', p.number) && <span className="text-xs font-normal tabular-nums text-text-muted" data-testid="patient-number">{shortNumber('P', p.number)}</span>}{p.status === 'new' && <Badge tone="warn">New, check details</Badge>}</span>
+        <span className="flex items-center gap-2 truncate font-medium"><Highlight text={p.name} query={nameQuery} />{p.status === 'new' && <Badge tone="warn">New, check details</Badge>}</span>
         <span className="block text-xs text-text-muted">
           {p.species
             // a pet: what kind of animal, and whose
             ? <>{`${p.species.charAt(0).toUpperCase()}${p.species.slice(1)}${p.gender && p.gender !== 'undisclosed' ? `, ${(GENDER_LABEL[p.gender] ?? p.gender).toLowerCase()}` : ''}, born ${dob(p.dob)}, age ${age(p.dob, localDateOf(new Date(), config.data?.timezone ?? 'UTC'))}`}{p.guardianName ? <>, owner <Highlight text={p.guardianName} query={ownerQuery} /></> : ''}</>
             : <>{p.gender ? `${GENDER_LABEL[p.gender]}, born` : 'Born'} {dob(p.dob)}, age {age(p.dob, localDateOf(new Date(), config.data?.timezone ?? 'UTC'))}{p.guardianName ? <>, parent or guardian <Highlight text={p.guardianName} query={ownerQuery} /></> : ''}</>}
+          {/* its number last, after who it is: read out on the phone, never in the way of the name (D3) */}
+          {shortNumber('P', p.number) && <span className="tabular-nums" data-testid="patient-number"> · {shortNumber('P', p.number)}</span>}
         </span>
         {/* the clinic's own fields it chose to show as columns (Settings, Fields and lists) */}
         {(() => {

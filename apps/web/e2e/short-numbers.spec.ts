@@ -18,7 +18,7 @@ test('D3: the calls list and a call\'s page say the call\'s number, never its id
   await noUuid(page);
   await page.getByRole('row').filter({ has: first }).getByRole('link').first().click();
   await expect(page).toHaveURL(/\/calls\/[^/]+$/);
-  await expect(page.getByRole('heading', { level: 1 }).getByTestId('call-number')).toHaveText(`Call ${number}`);
+  await expect(page.locator('main').getByTestId('call-number')).toHaveText(`Call ${number}`);
   await noUuid(page);
 });
 
@@ -27,10 +27,11 @@ test('D3: a pet or patient shows its number on its page and in the list', async 
   const clinic = new URL(page.url()).pathname.split('/')[2];
   await page.goto(`/c/${clinic}/patients`);
   const first = page.getByTestId('patient-number').first();
-  await expect(first).toHaveText(/^P-\d+$/);
-  const number = (await first.textContent())!;
+  await expect(first).toHaveText(/^ · P-\d+$/);
+  const number = (await first.textContent())!.replace(' · ', '');
   await first.click();
-  await expect(page.getByRole('heading', { level: 1 }).getByTestId('patient-number')).toHaveText(number);
+  await expect(page).toHaveURL(/\/patients\/[^/]+$/);
+  await expect(page.locator('main').getByTestId('patient-number')).toHaveText(number);
   await noUuid(page);
 });
 

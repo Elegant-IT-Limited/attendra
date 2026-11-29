@@ -160,7 +160,7 @@ export default function Team() {
           <div className="border-t border-border px-5 py-6 text-center" data-testid="team-only-you">
             <p className="font-medium">You are the only one here so far.</p>
             <p className="mx-auto mt-1 max-w-md text-sm text-text-muted">Add the people who answer your phones and run the desk. Each gets an email to choose a password, and you pick what each one can do.</p>
-            <Button className="mt-3" onClick={() => setAdding(true)}><UserPlus /> Add people</Button>
+            <Button className="mt-3" onClick={() => setAdding(true)}><UserPlus /> Invite your team</Button>
           </div>
         )}
       </Card>

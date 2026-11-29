@@ -43,7 +43,7 @@ export function ScheduleSearch({ clinicId, clinic, onOpen }: { clinicId: string;
       <Label htmlFor={`${id}-q`} className="sr-only">Find a visit</Label>
       <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-text-muted" aria-hidden />
       <Input id={`${id}-q`} type="search" className="h-8 pl-8 pr-8 [&::-webkit-search-cancel-button]:hidden" maxLength={SEARCH_MAX} placeholder="Find a visit: name or V-number" value={text}
-        aria-describedby={`${id}-hint`} aria-expanded={open && !!text.trim()} aria-controls={`${id}-results`}
+        aria-describedby={`${id}-hint`}
         onChange={(e) => { setText(e.target.value); setOpen(true); }} onFocus={() => setOpen(true)}
         onKeyDown={(e) => { if (e.key === 'Escape') { setOpen(false); } }} />
       {text && (

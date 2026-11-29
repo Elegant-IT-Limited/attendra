@@ -150,7 +150,7 @@ export function AppointmentPanel({ clinicId, clinic, appointmentId, onClose, can
 
   return (
     <Panel side="right" open={!!appointmentId} onOpenChange={close} title={a ? a.patientName : 'Appointment'}
-      description={a ? `${shortNumber('V', a.number) ? `Visit ${shortNumber('V', a.number)} · ` : ''}${dayTitle(localDateOf(new Date(a.startsAt), tz))}, ${timeOf(a.startsAt, tz)} to ${timeOf(a.endsAt, tz)}` : undefined} footer={footer}>
+      description={a ? `${dayTitle(localDateOf(new Date(a.startsAt), tz))}, ${timeOf(a.startsAt, tz)} to ${timeOf(a.endsAt, tz)}${shortNumber('V', a.number) ? ` · Visit ${shortNumber('V', a.number)}` : ''}` : undefined} footer={footer}>
       {detail.isPending ? <div className="space-y-3"><Skeleton className="h-6 w-48" /><Skeleton className="h-32" /></div>
         : detail.isError || !a ? (
           <Alert tone="warn">{detail.error instanceof ApiFailure && detail.error.status === 404 ? 'This appointment is not on this clinic\'s schedule.' : 'The appointment did not load. Close this and try again.'}</Alert>
