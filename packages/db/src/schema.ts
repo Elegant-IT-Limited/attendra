@@ -270,11 +270,17 @@ export const handoffs = pgTable('handoffs', {
 export const clinicCounters = pgTable('clinic_counters', {
   clinicId: text('clinic_id').primaryKey(),
   nextRequest: integer('next_request').notNull().default(1),
-  /** The next call, pet and visit numbers (migration 0065, batch G D3): null until the clinic's first one. */
-  nextCall: integer('next_call'),
-  nextPatient: integer('next_patient'),
-  nextVisit: integer('next_visit'),
 });
+
+/**
+ * The next call, pet and visit number per clinic (migration 0065, batch G D3): one row per clinic and kind, so a long
+ * pet import never holds up a call or a booking. Advanced by a trigger in the insert's own transaction.
+ */
+export const clinicNumberCounters = pgTable('clinic_number_counters', {
+  clinicId: text('clinic_id').notNull(),
+  kind: text('kind').notNull(),
+  next: integer('next').notNull(),
+}, (t) => [primaryKey({ columns: [t.clinicId, t.kind] })]);
 
 export const tasks = pgTable('tasks', {
   id: uuid('id').primaryKey().defaultRandom(),
