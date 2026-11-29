@@ -29,8 +29,9 @@ COPY . .
 # (ERR_PNPM_CMD_SHIM_CHMOD). And a built image never installs anything when it starts.
 RUN chown -R node:node /app
 ENV npm_config_verify_deps_before_run=false
-# Which build this is, for GET /api/v1/version and the dashboard's footer. A release image is built from a git archive,
-# which has no .git: the deploy passes the commit, the build number (commits up to it) and dirty (false for an archive).
+# Which build this is, for GET /api/v1/version and the dashboard's footer. CI's images.yml passes the commit, the build
+# number (commits up to it) and dirty=false, so a pulled image says it with no env file on the server (H1); a build on
+# the server from a git archive (no .git) gets the same three from deploy.sh through compose.
 # Left empty, the API asks git when there is one, else says "unknown". Last, so a new commit rebuilds only this layer.
 ARG ATTENDRA_COMMIT=
 ARG ATTENDRA_BUILD=
