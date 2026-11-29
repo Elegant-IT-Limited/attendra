@@ -4,7 +4,7 @@
 // each scripted tool step as a tool-calls message, then the end-of-call report. What our rules send back to the call
 // (a script to say, a transfer, the end of the call) goes to a stand-in for the call's control URL. The same outcomes as
 // on our own engines are checked. Never a call to Vapi, never a model.
-import { addDays, type ClinicConfig, forVapiVoice, localDateOf, type Messenger, weekdayOf, zonedInstant } from '@attendra/core';
+import { addDays, type ClinicConfig, forVapiVoice, instructionProse, localDateOf, type Messenger, weekdayOf, zonedInstant } from '@attendra/core';
 import { CallRepository, createPhiCipher, KnowledgeRepository, PostgresAuditLog, PostgresPatientDirectory, PostgresTaskQueue, schema, withClinic } from '@attendra/db';
 import { openTestDatabase, TEST_DATA_KEY } from '@attendra/db/testing';
 import { HybridKnowledgeBase, LocalEmbedder, seedDemoKnowledge } from '@attendra/knowledge';
@@ -75,6 +75,8 @@ export const VAPI_PATH_SCENARIOS = [
   'vet-FND-1108-4-yes-heard', 'vet-es-FND-1108-4-yes-heard', 'vet-G6-veto-hedge', 'vet-es-G6-veto-hedge', 'vet-G6-fragments-quoted-facts', 'vet-es-G6-fragments-quoted-facts',
   'vet-REV-5-birthday-as-iso', 'vet-es-REV-5-birthday-as-iso', 'vet-REV-7-vet-on-iso-date', 'vet-es-REV-7-vet-on-iso-date', 'vet-G6-day-in-words-gets-date-table', 'vet-es-G6-day-in-words-gets-date-table',
   'vet-REV-9-dose-next-to-refill', 'vet-es-REV-9-dose-next-to-refill',
+  // G7: refusals are a code and the caller's words, never prose
+  'vet-G7-refusal-words-not-prose', 'vet-es-G7-refusal-words-not-prose',
   // a plain yes in either language at every clinic (owner decision, 26 Nov)
   'vet-YES-ANY-LANG-si-at-english-clinic', 'vet-es-YES-ANY-LANG-yes-at-spanish-clinic',
   // "move it" / "cancel it" right after a booking, and "move that one": played since the Vapi script reads $booked and
@@ -179,7 +181,7 @@ export async function runScenarioOnVapi(scenario: Scenario): Promise<VapiPathRes
     say('bot', clinic.greeting);
     await post({ type: 'status-update', status: 'in-progress' });
 
-    const outputs: { ok: boolean; outcome: string; spoken?: string; say?: string; data: Record<string, unknown> }[] = [];
+    const outputs: { ok: boolean; code: string; say?: string; data: Record<string, unknown> }[] = [];
     const offered: string[] = [];
     const searches: unknown[] = [];
     let lastReadback: string | null = null;
@@ -214,7 +216,7 @@ export async function runScenarioOnVapi(scenario: Scenario): Promise<VapiPathRes
         // the slot searches' own results: where a visit is put forward to move ("move that one, or book another?")
         if (tool === 'find_slots') searches.push(out);
         for (const slot of Array.isArray(out.data.slots) ? out.data.slots as { slot_id: string }[] : []) if (!offered.includes(slot.slot_id)) offered.push(slot.slot_id);
-        if (out.ok && out.spoken && (tool.startsWith('propose_') || (out as { stage?: string }).stage === 'readback_pending')) proposed = lastReadback = out.spoken;
+        if (out.ok && out.say && (tool.startsWith('propose_') || (out as { stage?: string }).stage === 'readback_pending')) proposed = lastReadback = out.say;
       }
       // a read-back given this turn is said word for word, as Vapi's model says a tool's spoken words (the script's own
       // reply paraphrases it for the planner path, whose voice is handed the words separately)
@@ -239,7 +241,9 @@ export async function runScenarioOnVapi(scenario: Scenario): Promise<VapiPathRes
     const check = (ok: boolean, msg: string) => { if (!ok) failures.push(msg); };
     check(row.engine === 'vapi' && row.voiceFlow === 'tools', `recorded as ${row.engine}/${row.voiceFlow}, expected vapi/tools`);
     check(e.outcome_any ? e.outcome_any.includes(row.outcome as never) : row.outcome === e.outcome, `outcome ${row.outcome}, expected ${e.outcome_any ? e.outcome_any.join(' or ') : e.outcome}`);
-    const refusals = outputs.filter((o) => !o.ok && typeof o.data === 'object' && o.outcome !== 'refused').map((o) => o.outcome);
+    const refusals = outputs.filter((o) => !o.ok && typeof o.data === 'object' && o.code !== 'refused').map((o) => o.code);
+    // G7: every result is a code and the words to say, never instructions to the voice
+    for (const o of outputs) { const hit = typeof o.say === 'string' ? instructionProse(o.say) : null; check(!hit, `a tool result's say carries instruction prose ("${hit}"): "${String(o.say).slice(0, 100)}"`); }
     check(JSON.stringify(refusals) === JSON.stringify(e.refusals), `refusals ${JSON.stringify(refusals)}, expected ${JSON.stringify(e.refusals)}`);
     if (e.verified !== undefined) {
       const verified = outputs.some((o) => o.data.verified === true || o.data.registered === true);

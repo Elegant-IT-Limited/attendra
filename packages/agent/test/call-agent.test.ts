@@ -130,8 +130,8 @@ describe('booking over the phone', () => {
     for (let i = 0; i < 4; i++) tries.push(await c.delegate([{ tool: 'verify_caller', args: { full_name: 'Maria Delgado', date_of_birth: `${i + 1} January 1990` } }]));
     expect(tries.map((t) => t.errors[0])).toEqual(['not_verified', 'not_verified', 'not_verified', 'too_many_attempts']);
     // each miss asks first whether they are new, and says how many tries are left before nobody can be added
-    expect(tries[0]!.results[0]!.data.say).toContain('ask that first');
-    expect(tries.slice(0, 3).map((t) => String(t.results[0]!.data.say).match(/(\d) tr|No tries/)![0])).toEqual(['2 tr', '1 tr', 'No tries']);
+    // G7: the caller's words, not instructions (what not_verified means is in the prompt)
+    expect(tries[0]!.results[0]!.data.say).toBe("I couldn't find a match with those details.");
   });
 
   it('the same details again are not another try, so someone new can still be added after the planner repeats itself', async () => {
@@ -140,7 +140,7 @@ describe('booking over the phone', () => {
     for (let i = 0; i < 3; i++) again.push(await c.delegate([{ tool: 'verify_caller', args: { full_name: 'Ana Reyes', date_of_birth: 'June 1 1988' } }]));
     expect(again.map((t) => t.errors[0])).toEqual(['not_verified', 'not_verified', 'not_verified']);
     expect(c.state.verifyAttempts).toBe(1);
-    expect(String(again[1]!.results[0]!.data.say)).toContain('do not look them up again');
+    expect(again[1]!.results[0]!.data.tries_left).toBeDefined();
     // cased and spaced differently, or the date said another way, it is still the same details
     await c.delegate([{ tool: 'verify_caller', args: { full_name: 'ana  REYES', date_of_birth: '6/1/1988' } }]);
     expect(c.state.verifyAttempts).toBe(1);
@@ -259,8 +259,7 @@ describe('booking over the phone', () => {
     const c = await w.call(null);
     const out = await c.delegate([{ tool: 'verify_caller', args: { full_name: 'Sarah Kim', date_of_birth: '29 February 2025', phone: '(303) 555-0190' } }]);
     expect(out.errors).toEqual(['unclear_date_of_birth']);
-    expect(String(out.results[0]!.data.say)).toContain('2025, which is not a leap year');
-    expect(String(out.results[0]!.data.say)).toContain('do not ask for them again');
+    expect(String(out.results[0]!.data.problem)).toContain('2025, which is not a leap year');
     expect(c.state.verifyAttempts).toBe(0); // a date that cannot exist is not a failed try
   });
 
@@ -436,7 +435,7 @@ describe('safety', () => {
     const c = await w.call();
     await c.delegate([{ tool: 'verify_caller', args: { full_name: 'James Whitaker', date_of_birth: '09/09/1962', phone: '303-555-0163' } }]);
     const out = await c.delegate([{ tool: 'create_refill_request', args: { medication: 'lisinopril 10 mg', pharmacy: 'Walgreens on Colfax', callback_number: '+13035550163' } }]);
-    expect(spoken(out)).toContain('Say nothing about approval');
+    expect(spoken(out)).not.toMatch(/approved/i);
     expect(c.state.outcome).toBe('task_created');
   });
 
@@ -462,7 +461,7 @@ describe('safety', () => {
     const hidden = await w.call(null);
     const out = await hidden.delegate([{ tool: 'create_callback', args: { reason: 'billing question', callback_number: null, topic: null } }]);
     expect(out.errors).toEqual(['no_callback_number']);
-    expect(spoken(out)).toContain('ask, in these words: "What\'s the best number to reach you?"');
+    expect(spoken(out)).toContain('What\'s the best number to reach you?');
     await hidden.delegate([{ tool: 'create_callback', args: { reason: 'billing question', callback_number: '303 555 0199', topic: null } }]);
     // a number said any way is kept in the one form, E.164
     expect(create.mock.calls.at(-1)![1].details.callback_number).toBe('+13035550199');
@@ -493,7 +492,7 @@ describe('safety', () => {
     const second = await c.delegate([{ tool: 'create_callback', args: { reason: 'Call David in the morning to arrange a new-client exam', callback_number: null, topic: null } }]);
     expect(first.results[0]!.data.already).toBeUndefined();
     expect(second.results[0]!.data).toMatchObject({ task_id: first.results[0]!.data.task_id, already: true });
-    expect(spoken(second)).toContain('do not take another');
+    expect(second.errors).toEqual([null]);
     // a privacy request is its own purpose
     const privacy = await c.delegate([{ tool: 'create_callback', args: { reason: 'Privacy request: delete my data', callback_number: null, topic: null } }]);
     expect(privacy.results[0]!.data.task_id).not.toBe(first.results[0]!.data.task_id);
@@ -514,7 +513,7 @@ describe('safety', () => {
     Object.assign(w.backend, { knowledge: undefined });
     expect(search).toHaveBeenCalledWith(expect.any(String), 'Does do tattoo removal?');
     expect(none!.data).toMatchObject({ passages: [] });
-    expect(none!.data.say).toContain('I don\'t have that information');
+    expect(none!.data).toMatchObject({ no_answer: true });
   });
 
   it('refuses a medical question the caller asked, even when the model passes on a softened one', async () => {
@@ -618,7 +617,7 @@ describe('call control', () => {
     const c = await w.call();
     const out = await c.delegate([{ tool: 'transfer_call', args: { target: 'front_desk' } }]);
     expect(out.find((o) => o.type === 'transfer')).toBeUndefined();
-    expect(spoken(out)).toContain('callback');
+    expect(spoken(out)).toMatch(/call you back|callback/);
   });
 });
 
@@ -677,7 +676,7 @@ describe('review fixes', () => {
     c.assistant(`I can do ${slot.when} with Dr. Okafor, and I'll text you a confirmation. Shall I book it?`);
     c.caller('Yes, please.');
     const proposed = await c.delegate([{ tool: 'propose_booking', args: { slot_id: slot.slot_id, replaces_appointment_id: null } }]);
-    expect(String(proposed.results[0]!.data.say)).toContain('Call commit_pending now; do not read it back again.');
+    expect(proposed.results[0]!.data.heard_yes).toBe(true);
     expect((await c.delegate([{ tool: 'commit_pending', args: {} }])).errors).toEqual([null]);
     // the voice's line named another time: the proposal is read back as usual
     const other = await w.call();
@@ -690,7 +689,8 @@ describe('review fixes', () => {
     other.assistant(`I can do ${first!.when}. Shall I book it?`);
     other.caller('Yes.');
     const p2 = await other.delegate([{ tool: 'propose_booking', args: { slot_id: second!.slot_id, replaces_appointment_id: null } }]);
-    expect(String(p2.results[0]!.data.say)).toMatch(/^Read this back/);
+    expect(p2.results[0]!.data.heard_yes).toBeUndefined();
+    expect(String(p2.results[0]!.data.spoken)).toContain('Shall I book it?');
     expect((await other.delegate([{ tool: 'commit_pending', args: {} }])).errors).toEqual(['not_read_back']);
   });
 
@@ -712,7 +712,7 @@ describe('review fixes', () => {
       { tool: 'commit_pending', args: {} },
     ]);
     expect(again.errors).toEqual([null, null, null, null]);
-    expect(String(again.results[2]!.data.say)).toContain('already read back');
+    expect(again.results[2]!.data.already_read_back).toBe(true);
     expect(await bookings()).toHaveLength(before + 1);
     // a different slot is a new change: it is read back again before any yes counts
     const c2 = await w.call();
@@ -1023,7 +1023,7 @@ describe('when a visit may be booked', () => {
     const { r } = await find('2026-10-12');
     expect(r.ok).toBe(false);
     expect(r.data.error).toBe('too_far_ahead');
-    expect(r.data.say).toContain('Thursday, October 1');
+    expect(r.data.say_as).toContain('Thursday, October 1');
     expect(r.data.reason).toBe('too_far_ahead');
   });
 });

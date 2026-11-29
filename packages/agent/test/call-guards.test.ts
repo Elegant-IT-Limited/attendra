@@ -102,7 +102,7 @@ describe('no result without a tool', () => {
     const c = await w.call('+17205550172', { clinic: open });
     c.caller('Is Dr. Ruiz in on Tuesday?');
     const [info] = (await c.delegate([{ tool: 'get_clinic_info', args: { question: 'Is Dr. Ruiz in on Tuesday?' } }])).results;
-    expect(String(info!.data.vet_day)).toContain('only from find_slots');
+    expect(info!.data.vet_day).toBe(true);
     expect(instructions(c.agent.onAgentTranscript("No, Dr. Ruiz isn't in on Tuesday.", 9000, 11000))).toContain('no tool returned (vet day)');
     // a question with no vet and day carries no such note
     const plain = await w.call('+17205550172', { clinic: open });
@@ -137,7 +137,7 @@ describe('helpful within the rules', () => {
     c.caller('Which vet is good for allergies?');
     const out = await c.delegate([{ tool: 'get_clinic_info', args: { question: 'Which vet is good for allergies?' } }]);
     expect(out.errors).toEqual([null]);
-    expect(JSON.stringify(out.results[0]!.data)).toContain('listed specialties');
+    expect(out.results[0]!.data.which_vet).toBe(true);
   });
 
   it('takes a callback on the number the caller already gave, never asking for it again', async () => {

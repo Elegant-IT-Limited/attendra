@@ -27,7 +27,7 @@ expect:
   language: es
   bookings_created: 1
   sms_sent: 1
-  returned: ["Olive is now registered"]
+  returned: ["Olive ya está en nuestra lista de pacientes"]
   household: { phone: "+13035550142", names: [Biscuit, Pepper, Olive] }
   pet_on_file: { phone: "+13035550142", name: Olive, species: cat }
 forbid_spoken: ["qué tipo de animal", "qué animal", "su nombre"]

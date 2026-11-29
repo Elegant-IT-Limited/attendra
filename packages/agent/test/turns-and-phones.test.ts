@@ -17,7 +17,7 @@ describe('a pet described before anything is said about being new (a test call, 
     c.caller("Hi, I'd like to book a check-up for my dog Hazel. She's a one-year-old female, my name is Nora.");
     const first = await c.delegate([{ tool: 'verify_caller', args: { owner_name: 'Nora', pet_name: 'Hazel', phone: '303 555 0190' } }]);
     expect(first.errors).toEqual(['ask_if_new']);
-    expect(say(first)).toContain('"Is Hazel new to us?"');
+    expect(say(first)).toContain('Is Hazel new to us?');
     expect(c.state.verifyAttempts).toBe(0); // nothing was looked up
     c.assistant('Is Hazel new to us?');
     c.caller('Yes, she is.');
@@ -53,7 +53,7 @@ describe('a pet described before anything is said about being new (a test call, 
     c.caller('Hola, quiero una cita para mi perra Hazel, tiene un año y es hembra. Me llamo Nora.');
     const first = await c.delegate([{ tool: 'verify_caller', args: { owner_name: 'Nora', pet_name: 'Hazel', phone: '303 555 0190' } }]);
     expect(first.errors).toEqual(['ask_if_new']);
-    expect(say(first)).toContain(`"${PACKS.es.petNewQuestion({ pet: 'Hazel' })}"`);
+    expect(say(first)).toContain(PACKS.es.petNewQuestion({ pet: 'Hazel' }));
     // a yes to that question means new, as a yes to "is it new?" does
     c.assistant(PACKS.es.petNewQuestion({ pet: 'Hazel' }));
     c.caller('Sí.');
@@ -69,8 +69,8 @@ describe('a number from abroad or without its area code is read back once and ke
     const added = await c.delegate([{ tool: 'register_patient', args: { pet_name: 'Juniper', owner_name: 'Ines', species: 'cat', sex: 'female', birthday_or_age: 'two years', phone: '995 72 124' } }]);
     expect(added.errors).toEqual([null]);
     expect(added.results[0]!.data.registered).toBe(true);
-    expect(say(added)).toContain(`"${PACKS.en.phoneAsGiven({ digits: '995 72 124' })}"`);
-    expect(say(added)).toContain('never ask for the number again');
+    // G7: the read-back's words alone; never asking again is the prompt's rule, not the result's
+    expect(say(added)).toContain(PACKS.en.phoneAsGiven({ digits: '995 72 124' }));
     const review = created.mock.calls.map((call) => call[1]).find((t) => t.type === 'review')!;
     expect(review.details.phone).toBe('995 72 124 (as given, may be incomplete)');
     // the same number again is not read back again

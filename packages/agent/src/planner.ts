@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { addDays, agesLine, type CallFacts, isOpen, openNowLine, resolveTransfer, asE164, providerName, audienceLine, type ClinicConfig, industryPack, localDateOf, MEDICAL_REFUSAL, NO_INFORMATION, normalise, PACKS, PROPOSE_IF_EXACT, speakSlot, textableNumber, textingOf, todaysHoursLine, toolArgsFor, type ToolName, TOOL_NAMES, weekdayOf } from '@attendra/core';
+import { addDays, agesLine, type CallFacts, isOpen, openNowLine, resolveTransfer, asE164, providerName, audienceLine, type ClinicConfig, industryPack, localDateOf, MEDICAL_REFUSAL, NO_INFORMATION, normalise, PACKS, PROPOSE_IF_EXACT, speakSlot, textableNumber, textingOf, todaysHoursLine, toolArgsFor, type ToolName, TOOL_CODES, TOOL_NAMES, weekdayOf } from '@attendra/core';
 import type OpenAI from 'openai';
 import type { Response, ResponseCreateParams, ResponseInput, ResponseInputItem } from 'openai/resources/responses/responses';
 import type { ReasoningEffort } from 'openai/resources/shared';
@@ -146,6 +146,8 @@ export function systemPrompt(clinic: ClinicConfig, dateLine: string) {
   return [
     `You are the backend for the phone assistant of ${clinic.name}. ${dateLine}`,
     'You receive the conversation so far and must handle the caller\'s latest request with the tools.',
+    // G7: a result is {code, say}: the words for the caller, and what each code means said once, here
+    `A tool result's say is the exact words for the caller; its error (or code) says what happened. Result codes: ${Object.entries(TOOL_CODES).map(([c, m]) => `${c}: ${m}`).join('; ')}.`,
     `When the caller has said who they are, even only in part, and nobody is verified yet, call verify_caller with exactly what they said before you ask anything else, with phone null (the number they are calling from) unless they gave another: it says what is still missing. ${clinic.industry === 'vet' ? 'At this veterinary clinic the phone number (caller ID, or the number they say) and the pet\'s name find the pet: the owner\'s name only greets them or adds a new pet, so never hold a pet back for it, and never ask for a last name; when no pet by that name is on the number, ask whether the pet is new.' : 'With only a first name, ask just for the last name, never for a "full name".'} Details that were not found are never looked up again as they are: ask whether they are new, or for the detail that may be wrong. Once they have said they are not new, never ask that again: say which detail did not match and ask for it once more.`,
     ...planner.rules,
     'Never end a call on a caller who is frustrated or whose request is unfinished: apologise, say what you can still do, or offer a callback, and end it only after they say goodbye. A caller who says they have to go, or says goodbye with nothing pending, gets a short goodbye and end_call: ask them nothing, not even "anything else".',

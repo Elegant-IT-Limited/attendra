@@ -77,7 +77,7 @@ describe('after the pet script', () => {
     const said = JSON.stringify(first.results[0]!.data);
     // the pet's name is not known yet (nothing has looked it up): "your pet"
     expect(said).toContain("I can't book a routine visit for your pet while this is going on. I can put you through to our team right now.");
-    expect(said).toContain('transfer_call with front_desk');
+    expect(first.results[0]!.data.next_on_yes).toBe('transfer_call');
     expect(said).not.toContain('in danger right now');
     // finding him is fine; his visit is still refused, with the same next step
     const again = await c.delegate([{ tool: 'verify_caller', args: { owner_name: null, pet_name: 'Biscuit', phone: null } }, FIND]);

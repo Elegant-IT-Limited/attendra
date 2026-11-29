@@ -40,9 +40,8 @@ describe('a vet\'s own hours (item 1)', () => {
   });
 
   it('a caller who can\'t pick is offered the first time alone, for a yes (batch 1d: live runs asked them to choose again and again)', async () => {
-    const r = await find({ provider_id: 'prov_morgan', from_date: '2026-10-04' }) as { note?: string };
-    expect(r.note).toContain('If the caller can\'t choose');
-    expect(r.note).toContain('offer the first time alone, Sunday, October 4, at 9:00 AM');
+    const r = await find({ provider_id: 'prov_morgan', from_date: '2026-10-04' }) as { first_time?: string };
+    expect(r.first_time).toBe('Sunday, October 4, at 9:00 AM');
   });
 
   it('the same in Spanish', async () => {
@@ -207,6 +206,6 @@ describe('a time asked for and free, with the pet found', () => {
   it('a vet who does not do a visit the planner chose: their own visits come back, to look again with', async () => {
     const r = await find({ visit_type_id: 'vt_wellness', provider_id: 'prov_morgan', from_date: '2026-10-02' }) as unknown as { their_visit_type_ids: string[]; note: string };
     expect(r.their_visit_type_ids).toEqual(['vt_sick', 'vt_new']);
-    expect(r.note).toContain('If you chose the visit yourself, do not say say_as');
+    expect(r).not.toHaveProperty('note');
   });
 });

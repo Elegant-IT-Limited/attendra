@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { addTokens, emergencyHandlingSummary, isSmallTalk, bySubject, callFacts, claimsAuthority, type DemoLimitCode, demoEmergency, EMERGENCY_LINES, type EmergencyMatch, emergencyRoute, clinicDays, clinicNow, clinicNowLine, crisisLineFor, detectEmergencies, isAbusive, isInjectionAttempt, isReturningCall, isMedicalQuestion, leakIn, talksAboutInternals, redactSensitive, REPLY_TRIGGERS, languageAfterTurn, emergencyNumberFor, hospitalNow, industryPack, isPetEmergency, type Language, localDateOf, normalise, PACKS, resolveTransfer, textingOf, TRANSFER_KINDS, type ExcerptLine, type HandoffKind, type HandoffReason, type HandoffStep, type ToolName } from '@attendra/core';
+import { addTokens, emergencyHandlingSummary, isSmallTalk, joinSaid, bySubject, callFacts, claimsAuthority, type DemoLimitCode, demoEmergency, EMERGENCY_LINES, type EmergencyMatch, emergencyRoute, clinicDays, clinicNow, clinicNowLine, crisisLineFor, detectEmergencies, isAbusive, isInjectionAttempt, isReturningCall, isMedicalQuestion, leakIn, talksAboutInternals, redactSensitive, REPLY_TRIGGERS, languageAfterTurn, emergencyNumberFor, hospitalNow, industryPack, isPetEmergency, type Language, localDateOf, normalise, PACKS, resolveTransfer, textingOf, TRANSFER_KINDS, type ExcerptLine, type HandoffKind, type HandoffReason, type HandoffStep, type ToolName } from '@attendra/core';
 import type { Logger } from '@attendra/observability';
 import type { CallState } from './call-state';
 import { coachingInstruction, DOING, type LiveEvent, shortName } from './live';
@@ -1161,16 +1161,17 @@ export class CallAgent {
    */
   async onToolCall(name: string, rawArgs: unknown): Promise<{ output: VoiceToolOutput; controls: Outbound[] }> {
     const s = this.state;
-    const quiet = (outcome: string, say: string) => ({ output: { ok: false, outcome, say, data: {}, stage: flowStage(s, this.flow) }, controls: [] as Outbound[] });
-    if (s.ending) return quiet('call_ending', 'The call is being ended. Say nothing more.');
-    if (this.justHeardAnimalScript()) return quiet('emergency_script_just_said', 'The caller has just heard where to take the animal. Say nothing more now; wait for them to speak.');
-    if (!isVoiceTool(name)) return quiet('unknown_tool', `There is no tool called ${name}. Use only the tools you have.`);
+    // a code with nothing to say: what each means is in the prompt (TOOL_CODES), never prose in the result (G7)
+    const quiet = (code: string) => ({ output: { ok: false, code, data: {}, stage: flowStage(s, this.flow) }, controls: [] as Outbound[] });
+    if (s.ending) return quiet('call_ending');
+    if (this.justHeardAnimalScript()) return quiet('emergency_script_just_said');
+    if (!isVoiceTool(name)) return quiet('unknown_tool');
     await this.freshClinic();
     const { clinic } = this.ctx;
     const started = Date.now();
     // a greeting or "how are you?" alone is answered in kind, never with the clock and the hours (call quality Q10)
     if ((name === 'clinic_now' || name === 'get_clinic_info') && s.turns.at(-1)?.speaker === 'caller' && isSmallTalk(s.lastTurn('caller'))) {
-      return { output: { ok: true, outcome: 'small_talk', spoken: PACKS[s.language].spoken.smallTalk, say: 'They only greeted you or asked how you are: answer in kind, warmly and briefly, and ask how you can help. Say nothing about the time, the hours or the clinic.', data: {}, stage: flowStage(s, this.flow) }, controls: [] };
+      return { output: { ok: true, code: 'small_talk', say: PACKS[s.language].spoken.smallTalk, data: {}, stage: flowStage(s, this.flow) }, controls: [] };
     }
     if (name === 'clinic_now') {
       const now = clinicNow(clinic, this.ctx.now());
@@ -1178,7 +1179,7 @@ export class CallAgent {
       // the next days' answers to "is the clinic open <day>?", each a plain yes or no with that day's hours (note 45, A1)
       // the hours asked for: their text offered once after the answer (CB7)
       const offer = asksHours(s.lastTurn('caller')) ? textOfferAfter('hours', s, clinic, this.ctx.callerNumber) : null;
-      return { output: { ok: true, outcome: 'ok', spoken: clinicNowLine(clinic, now, s.language), say: offer ? `${OPEN_ON_DAY_NOTE} ${offer.note}` : OPEN_ON_DAY_NOTE, data: { ...now, days: clinicDays(clinic, this.ctx.now(), s.language) }, stage: flowStage(s, this.flow) }, controls: [] };
+      return { output: { ok: true, code: 'ok', say: joinSaid(clinicNowLine(clinic, now, s.language), offer?.ask), data: { ...now, days: clinicDays(clinic, this.ctx.now(), s.language) }, stage: flowStage(s, this.flow) }, controls: [] };
     }
     const controls: Outbound[] = [];
     let result: ToolResult;
@@ -1196,7 +1197,7 @@ export class CallAgent {
     }
     const stage = flowStage(s, this.flow);
     const output = shapeForVoice(name, result, stage, nextStep(stage, s, clinic, this.ctx.callerNumber));
-    this.log.info({ call_id: this.ctx.callId, tool: name, ms: Date.now() - started, outcome: output.outcome, stage }, 'tool answered');
+    this.log.info({ call_id: this.ctx.callId, tool: name, ms: Date.now() - started, outcome: output.code, stage }, 'tool answered');
     this.doing = s.pending ? 'waiting for a yes' : null;
     this.emitState();
     return { output, controls };

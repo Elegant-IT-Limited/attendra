@@ -65,7 +65,6 @@ describe('texting during a call', () => {
     expect(kindOff.errors).toEqual(['texting_off']);
     // the clinic does text, just not this one: never "texting isn't set up" (a test call, 2026-10-25)
     expect(said(kindOff.results[0]!)).toContain("can't text that one");
-    expect(said(kindOff.results[0]!)).toContain('Never say texting is not set up');
   });
 
   it('texts only the caller\'s number or the one on file, never another', async () => {
@@ -80,7 +79,7 @@ describe('texting during a call', () => {
     c.caller('Can you text me the location?');
     const out = await c.delegate([{ tool: 'send_text', args: { kind: 'directions', ref: null, to: null } }]);
     expect(out.errors).toEqual(['not_textable']);
-    expect(said(out.results[0]!)).toContain('never ask for another number');
+    expect(said(out.results[0]!)).toContain("This number can't get texts");
     expect(c.state.callerNotTextable).toBe(true);
     expect(w.sms).toHaveLength(0);
     // and a premium US number is the same
@@ -223,7 +222,7 @@ describe('the reminder question after a booking', () => {
 
   it('is asked once after a booking; a hedge records nothing', async () => {
     const c = await w.call('+13035550147', { clinic: REMINDERS });
-    expect(said(await book(c))).toContain('Would you like a reminder text the day before the visit? Message and data rates may apply, and you can reply STOP anytime.');
+    expect(String((await book(c)).data.spoken)).toContain('Would you like a reminder text the day before the visit? Message and data rates may apply, and you can reply STOP anytime.');
     expect((await c.delegate([{ tool: 'set_reminder_consent', args: { agreed: true } }])).errors).toEqual(['not_asked']);
     c.assistant("You're booked. Would you like a reminder text the day before the visit? Message and data rates may apply, and you can reply STOP anytime.");
     c.caller('Hmm, I am not sure.');
@@ -241,7 +240,7 @@ describe('the reminder question after a booking', () => {
     expect((await c.delegate([{ tool: 'set_reminder_consent', args: { agreed: true } }])).results[0]!.data).toMatchObject({ reminders: true });
     expect(await textsOk()).toBe(true);
     const next = await w.call('+13035550147', { clinic: REMINDERS });
-    expect(said(await book(next))).not.toContain('reminder');
+    expect(String((await book(next)).data.spoken)).not.toContain('reminder');
   });
 
   it('is never asked when the clinic does not send reminders', async () => {

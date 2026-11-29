@@ -17,7 +17,7 @@ beforeAll(async () => {
 });
 afterAll(() => w.t.close());
 
-const data = (r: ToolResult) => r.data as { slots: { provider: string; when: string }[]; note: string };
+const data = (r: ToolResult) => r.data as { slots: { provider: string; when: string }[]; usual_vet?: Record<string, unknown> };
 const search = async (clinic?: ClinicConfig) => {
   const c = await w.call('+13035550147', { clinic });
   c.caller('Maria Delgado, March 4th 1985. I need a sick visit, any doctor.');
@@ -33,8 +33,7 @@ describe('who the assistant books with when the caller names nobody', () => {
     const r = await search();
     expect(r.slots.slice(0, 3).every((s) => s.provider === 'Dr. Ann Lindqvist')).toBe(true);
     expect(r.slots[3]).toMatchObject({ provider: 'Dr. Nkem Okafor' }); // 8:00, before her 9:00
-    expect(r.note).toContain('Dr. Ann Lindqvist, who usually sees Maria');
-    expect(r.note).toContain('mention it only if none');
+    expect(r.usual_vet).toMatchObject({ name: 'Dr. Ann Lindqvist', first: 3, sooner_with: 'Dr. Nkem Okafor' });
   });
 
   it('says so when the usual doctor has nothing soon enough, and offers the others', async () => {
@@ -42,12 +41,12 @@ describe('who the assistant books with when the caller names nobody', () => {
     const r = await search(away);
     expect(r.slots.length).toBeGreaterThan(0);
     expect(r.slots.every((s) => s.provider !== 'Dr. Ann Lindqvist')).toBe(true);
-    expect(r.note).toContain('has nothing in the next 3 days');
+    expect(r.usual_vet).toMatchObject({ name: 'Dr. Ann Lindqvist', nothing_within_days: 3 });
   });
 
   it('offers the earliest times with anyone when the clinic chose that, three different times', async () => {
     const r = await search(ClinicConfig.parse({ ...DEMO_CLINIC, booking: { noPreference: 'earliest' } }));
-    expect(r.note).not.toContain('usually');
+    expect(r.usual_vet).toBeUndefined();
     expect(new Set(r.slots.map((s) => s.when)).size).toBe(r.slots.length);
   });
 });
@@ -64,7 +63,7 @@ describe('a time of day the caller names', () => {
     expect(String(after.results[0]!.data.note)).not.toContain('exactly');
     // 10:35 is not on the clinic's 10-minute grid: the nearest either side are offered, and the answer leads with that
     const odd = await c.delegate([{ tool: 'find_slots', args: { visit_type_id: 'vt_wellness', provider_id: null, from_date: '2026-10-01', part_of_day: 'any', from_time: '10:35', time_mode: 'at' } }]);
-    expect(String(odd.results[0]!.data.note)).toContain('Nothing is free at exactly 10:35');
+    expect(odd.results[0]!.data.nearest_that_day).toBeTruthy();
     expect((odd.results[0]!.data.slots as { when: string }[])[0]!.when).toContain('10:30 AM');
     expect(odd.results[0]!.data.say_as).toBe('Not at 10:35, but 10:30 or 10:40 AM on Thursday, October 1.');
     expect(odd.results[0]!.data.exact).toEqual({ time: '10:35', free: false });

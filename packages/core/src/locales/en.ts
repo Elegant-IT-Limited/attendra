@@ -3,6 +3,8 @@ import { spokenPhone } from '../phones';
 import { clock12, dateParts, wallClock } from './dates';
 import { type Clock, type LanguagePack, type OfferDay, type Pronoun } from './types';
 
+/** "a, b and c": a list as said, with its last word ("and", "or", "y", "o"). */
+const joinAnd = (xs: string[], and: string) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} ${and} ${xs.at(-1)}`);
 
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -158,6 +160,42 @@ export const en: LanguagePack = {
     am: /a\.?m|morning/,
   },
   whichTime: ({ times }) => `Which time works best: ${times.length > 1 ? `${times.slice(0, -1).join(', ')} or ${times.at(-1)}` : times[0]}?`,
+  tool: {
+    notFound: "I couldn't find a match with those details.",
+    recordsPrivacy: "For privacy, I can only go into a pet's details once I've found them under the owner's number and name. I can still book, move or cancel a visit, or have the team call you back.",
+    privateDetails: "I'm sorry, I can't share that. Would you like me to take a message for the team?",
+    callIfEmergency: ({ number }) => `If this is an emergency, please call ${number}.`,
+    afterHours: "We book visits during opening hours. Would you like the team to call you back when we open?",
+    swapBusy: ({ to, from }) => `${to} already has a visit at that time, so nothing was changed and ${from} keeps it.`,
+    swapFailed: ({ from }) => `I couldn't move it, so nothing was changed: ${from} keeps the visit.`,
+    tooManyAttempts: "I can't check more details on this call. Would you like the front desk to call you back?",
+    needsStaff: 'I need a colleague to confirm the record. Would you like them to call you back?',
+    othersByDesk: 'The front desk can help add any others. Would you like them to call you back?',
+    guardianName: "And what's the name of their parent or guardian?",
+    newPatientVisits: ({ visits }) => `New patients start with ${joinAnd(visits, 'or')}.`,
+    existingPatientVisits: ({ visits }) => `For a returning patient we have ${joinAnd(visits, 'or')}.`,
+    noSpecialty: ({ specialty, list: l }) => `We don't have a doctor listed for ${specialty}.${l.length ? ` We have ${joinAnd(l, 'and')}.` : ''}`,
+    noGender: ({ gender }) => `We don't have a ${gender} doctor for that visit.`,
+    noDetailsByPhone: "Visit details aren't given by phone here. Would you like the team to call you back?",
+    appointmentNotFound: "I couldn't find that appointment. Would you like the team to call you back?",
+    samePet: ({ pet }) => `That visit is already ${pet}'s. Which pet should it go to?`,
+    slotTaken: 'Sorry, that time was just taken.',
+    busy: ({ pet }) => `${pet ?? 'You'} already ${pet ? 'has' : 'have'} a visit at that time.`,
+    textOnlyTo: "I can only text the number you're calling from or the number on your file.",
+    noCallerNumber: "I can't see the number you're calling from. Shall I send it to the number on your file?",
+    notTextable: "This number can't get texts, so here it is now instead.",
+    textLimit: "I can't send more texts on this call, so here it is now instead.",
+    cantTextThat: "I can't text that one, so here it is now instead.",
+    textNotSent: "The text didn't go through, so here it is now instead.",
+    petNameQuestion: "What's your pet's name?",
+    whichPetOrNew: 'Which pet is this for, or is it a new pet?',
+    phoneOnFile: "What's the phone number on your file, with the area code?",
+    testCallTransfer: "This is a test call, so I can't transfer it. On a real call I'd connect you now.",
+    connecting: "I'm connecting you now.",
+    callbackNoted: "That's noted: the team will call you back.",
+    petAdded: ({ pet }) => `${pet} is now registered with us.`,
+    oldVisitStillOn: "The new time is booked, but I couldn't cancel the old one. Would you like the team to call you to sort it out?",
+  },
   keptAsIs: "Okay, I'll leave it as it is.",
   whatToChange: 'Sure, what would you like to change?',
   whichPet: ({ names, more }) => (names.length > 1
