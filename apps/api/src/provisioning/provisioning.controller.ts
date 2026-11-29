@@ -403,6 +403,22 @@ export class ProvisioningController {
     return this.vapiDo(() => this.vapiLocations().status(clinicId));
   }
 
+  /**
+   * G4/H1: the deploy's re-sync. Sends the location's assistant to Vapi again only when what it is built from changed (new
+   * code, no settings save to set off the automatic update), never its number: `{ sent }`. 409 not_on_vapi for a location
+   * on our own engine, which nothing at Vapi answers for. The cloud's deploy.sh reads the status first and calls this only
+   * for a location on Vapi.
+   */
+  @Post('clinics/:clinicId/vapi/sync')
+  @HttpCode(200)
+  async vapiSync(@Param('clinicId') clinicId: string): Promise<{ sent: boolean }> {
+    return this.vapiDo(async () => {
+      const vapi = this.vapiLocations();
+      if (!(await vapi.status(clinicId)).onVapi) throw new VapiRefusal(409, 'not_on_vapi');
+      return { sent: await vapi.sync(clinicId) };
+    });
+  }
+
   /** Removes the number's resource at Vapi (the assistant stays), once the location is back on our engine: 409 on_vapi before. */
   @Delete('clinics/:clinicId/vapi')
   @HttpCode(204)
