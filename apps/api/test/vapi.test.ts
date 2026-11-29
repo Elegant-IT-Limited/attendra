@@ -154,6 +154,31 @@ describe('Vapi per location (provisioning)', () => {
     expect(vapi.sent).toEqual([]);
   });
 
+  it('G4: POST .../vapi/sync sends the assistant only when it changed, never the number, and refuses a location not on Vapi', async () => {
+    // the deploy's re-sync (the cloud's deploy.sh, step 5c): new code changes what the assistant is built from, with no
+    // settings save to set off the automatic update. A change made straight in the database stands in for that.
+    expect((await vapiState()).engine).toBe('vapi');
+    await api.t.owner.execute(sql`update clinics set config = jsonb_set(config, '{greeting}', to_jsonb(${'Thanks for calling Maple Street Family Medicine, this is the AI assistant, new since a deploy. How can I help?'}::text)) where id = ${C}`);
+    expect((await api.request('GET', `${P}/clinics/${C}/vapi`, { authorization: auth })).json().inSync).toBe(false);
+    vapi.sent.length = 0;
+    const first = await api.request('POST', `${P}/clinics/${C}/vapi/sync`, { authorization: auth });
+    expect(first.statusCode).toBe(200);
+    expect(first.json()).toEqual({ sent: true });
+    expect(vapi.sent.map((x) => x.op)).toEqual(['updateAssistant']);
+    expect((await api.request('GET', `${P}/clinics/${C}/vapi`, { authorization: auth })).json().inSync).toBe(true);
+    vapi.sent.length = 0;
+    expect((await api.request('POST', `${P}/clinics/${C}/vapi/sync`, { authorization: auth })).json()).toEqual({ sent: false });
+    expect(vapi.sent).toEqual([]);
+    // a location on our own engine: nothing is sent to Vapi
+    await api.request('PUT', `${P}/clinics/${C}/voice-engine`, { body: { engine: 'gpt-realtime' }, authorization: auth });
+    const off = await api.request('POST', `${P}/clinics/${C}/vapi/sync`, { authorization: auth });
+    expect(off.statusCode).toBe(409);
+    expect(off.json()).toEqual({ error: 'not_on_vapi' });
+    expect(vapi.sent).toEqual([]);
+    expect((await api.request('POST', `${P}/clinics/${C}/vapi/sync`, {})).statusCode).toBe(401);
+    expect((await api.request('PUT', `${P}/clinics/${C}/voice-engine`, { body: { engine: 'vapi' }, authorization: auth })).statusCode).toBe(200);
+  });
+
   it('makes the assistant again when it was deleted at Vapi, and points the number at it', async () => {
     vapi.gone.add('asst_1');
     vapi.sent.length = 0;
