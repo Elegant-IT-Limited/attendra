@@ -34,8 +34,9 @@ function setup(clinic: ClinicConfig, over: Partial<VoiceDeps> = {}) {
   const d: VoiceDeps = {
     verifyWebhook: async (raw) => JSON.parse(raw) as IncomingCall,
     claimDelivery: async (id) => (seen.has(id) ? false : (seen.add(id), true)),
-    clinicForNumber: async () => clinic,
-    clinicById: async () => clinic,
+    // these fakes have no scheduler or directory: the planner path, set explicitly since a clinic with no flow is on tools (H5)
+    clinicForNumber: async () => ({ voiceFlow: 'planner' as const, ...clinic }),
+    clinicById: async () => ({ voiceFlow: 'planner' as const, ...clinic }),
     openCall: vi.fn(async () => 'call_1'),
     recorderFor: () => ({ appendSegment: async () => {}, close: async () => {} }),
     actionsFor: () => ({ record: async (a) => { actions.push({ tool: a.tool, result: a.result }); } }),

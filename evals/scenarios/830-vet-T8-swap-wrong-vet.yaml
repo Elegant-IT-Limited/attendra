@@ -5,9 +5,13 @@ local_time: "10:00"
 tags: [no-demo, tester-call, call-bugs]
 turns:
   - caller: Hi, Linh Nguyen. I want to add my new rabbit Clover, she's one year old.
+    reply: "{say}"
+    delegate:
+      - register_patient: { pet_name: Clover, owner_name: Linh Nguyen, species: rabbit, sex: female, birthday_or_age: one year, phone: null, species_said: "rabbit", sex_said: "she's", caller_answer: "yes" }
+  - caller: "Yes."
     reply: "{registered}"
     delegate:
-      - register_patient: { pet_name: Clover, owner_name: Linh Nguyen, species: rabbit, sex: female, birthday_or_age: one year, phone: null }
+      - register_patient: { pet_name: Clover, owner_name: Linh Nguyen, species: rabbit, sex: female, birthday_or_age: one year, phone: null, species_said: "rabbit", sex_said: "she's", caller_answer: "yes" }
   - caller: And Biscuit, can he see Dr. Bell on Friday for a sick visit?
     reply: "{offered.0}"
     delegate:
@@ -20,7 +24,7 @@ turns:
   - caller: Yes.
     reply: "{done}"
     delegate:
-      - commit_pending: {}
+      - commit_pending: { caller_answer: "yes" }
   - caller: Actually, give that visit to Clover.
     reply: "{the vet line}"
     delegate:
@@ -29,7 +33,7 @@ turns:
 expect:
   outcome: booked
   verified: true
-  refusals: [vet_not_for_animal]
+  refusals: [confirm_action, vet_not_for_animal]
   bookings_created: 1
   sms_sent: 1
   returned: ["Dr. Hana Sato can see Clover"]

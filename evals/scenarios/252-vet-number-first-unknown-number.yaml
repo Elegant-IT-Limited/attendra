@@ -19,9 +19,13 @@ turns:
     delegate:
       - verify_caller: { owner_name: null, pet_name: null, phone: "720 555 0186" }
   - caller: Rex, he's new. I'm Sam Rivera, he's three.
+    reply: "{say}"
+    delegate:
+      - register_patient: { pet_name: Rex, owner_name: Sam Rivera, species: dog, sex: male, birthday_or_age: three years old, phone: "720 555 0186", species_said: "dog", sex_said: "he's", age_said: "he's three", caller_answer: "yes" }
+  - caller: "Yes."
     reply: "I've added Rex. I can offer {offered.0}, or {offered.1}."
     delegate:
-      - register_patient: { pet_name: Rex, owner_name: Sam Rivera, species: dog, sex: male, birthday_or_age: three years old, phone: "720 555 0186" }
+      - register_patient: { pet_name: Rex, owner_name: Sam Rivera, species: dog, sex: male, birthday_or_age: three years old, phone: "720 555 0186", species_said: "dog", sex_said: "he's", age_said: "he's three", caller_answer: "yes" }
       - find_slots: { visit_type_id: vt_new, provider_id: null, from_date: null, part_of_day: any }
   - caller: The first one.
     reply: "Just to confirm: {readback}. Is that right?"
@@ -30,11 +34,11 @@ turns:
   - caller: Yes.
     reply: "Rex is booked for {booked}."
     delegate:
-      - commit_pending: {}
+      - commit_pending: { caller_answer: "yes" }
 expect:
   outcome: booked
   verified: true
-  refusals: [confirm_number, owner_check]
+  refusals: [confirm_number, owner_check, confirm_action]
   bookings_created: 1
   returned: ["That's 7 2 0, 5 5 5, 0 1 8 6?", "And the owner's name on that profile?"]
   never_returned: ["I don't see a profile under that number."]

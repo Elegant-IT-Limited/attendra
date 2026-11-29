@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { type ActionRecorder, type Backend, CallAgent, CallCache, cachedBackend, CallState, type Outbound, type Planner } from '@attendra/agent';
-import { digitsAsWords, callFacts, type CallEventSink, ClinicConfig, DEMO_BUSY_LINE, DEMO_GOODBYE_LINE, DEMO_LIMITS, DEMO_WRAP_UP_LINE, type DemoLimitCode, forVapiVoice, fromVapiVoice, isDemoClinic, type Language, lastFour, spokenDigits, isVapiTestClinic, longestWaitMs, repeatedQuestions, vapiAlertAt } from '@attendra/core';
+import { capItem, digitsAsWords, callFacts, type CallEventSink, ClinicConfig, ITEM_BUDGET_BYTES, itemTooLarge, PROVIDER_ENDED, toolRefused, vapiEndedTheCall, DEMO_BUSY_LINE, DEMO_GOODBYE_LINE, DEMO_LIMITS, DEMO_WRAP_UP_LINE, type DemoLimitCode, forVapiVoice, fromVapiVoice, isDemoClinic, type Language, lastFour, spokenDigits, isVapiTestClinic, longestWaitMs, vapiAllowed, repeatedQuestions, vapiAlertAt } from '@attendra/core';
 import { type Alerter, isVapiCreditEnd, isVapiOpenAiQuotaEnd, type Logger } from '@attendra/observability';
 import { type CallRecorder, callFactsNote, LOOKUPS_AHEAD_MAX, VAPI_EVENTS_PATH, VAPI_SECRET_HEADER } from '@attendra/voice-engine';
 import type { FastifyInstance } from 'fastify';
@@ -293,10 +293,23 @@ export function registerVapi(app: FastifyInstance, deps: VapiDeps): { liveCalls(
     return m && typeof m.content === 'string' ? { ...c, message: { ...m, content: forVapiVoice(m.content) } } : c;
   };
 
+  /**
+   * A tool result or a message for Vapi's model, cut to the budget as on path A (G1, core capItem): JSON stays valid with
+   * its say first; a cut one is on the call's event log with the tool's name.
+   */
+  function forModel(s: Session, text: string, tool: string, budget = ITEM_BUDGET_BYTES): string {
+    const c = capItem(text, budget);
+    if (c.cut) s.events.add(itemTooLarge(tool, c.bytes, budget));
+    return c.text;
+  }
+
   /** Sends one command to the call at Vapi; a failure is logged and said, never thrown into the call. Whether it went. */
   async function control(s: Session, command: Record<string, unknown>): Promise<boolean> {
     if (!s.controlUrl || s.closed) return false;
-    const body = spokenForVapi(command);
+    const spoken = spokenForVapi(command);
+    const message = spoken.message as { role?: string; content?: unknown } | undefined;
+    // a message for the model is capped like a tool result (G1)
+    const body = spoken.type === 'add-message' && message && typeof message.content === 'string' ? { ...spoken, message: { ...message, content: forModel(s, message.content, 'instructions') } } : spoken;
     try {
       // never follows a redirect (a redirect is a failure, like any answer that is not 2xx), and gives up after 5 s
       const res = await post(s.controlUrl, { method: 'POST', redirect: 'error', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(5000) });
@@ -416,6 +429,13 @@ export function registerVapi(app: FastifyInstance, deps: VapiDeps): { liveCalls(
       refused.add(vapiId);
       return null;
     }
+    // only internal clinics use Vapi (H4): another clinic's call is refused, so Twilio's fallback sends it to our own engine
+    if (!vapiAllowed(clinic)) {
+      deps.log.warn({ clinic_id: clinic.id, reason: 'not_internal' }, 'vapi: a new call for a clinic not marked internal; refused, it goes to our own engine');
+      deps.alerts?.alert('vapi_not_internal', `Vapi sent a call for a clinic not marked internal (Vapi zero data retention is a paid add-on): refused, so it goes to our own engine (Twilio's fallback).`, { clinicId: clinic.id, clinicName: clinic.name });
+      refused.add(vapiId);
+      return null;
+    }
     const web = m.call?.type === 'webCall';
     const from = web ? null : m.call?.customer?.number ?? m.customer?.number ?? null;
     // a demo clinic's limits, as on our own engines: checked once, when its phone call opens
@@ -466,9 +486,8 @@ export function registerVapi(app: FastifyInstance, deps: VapiDeps): { liveCalls(
     if (!s.callerLast4 || (tool !== 'verify_caller' && tool !== 'register_patient')) return;
     if (output.data.verified === true || output.data.registered === true) return;
     output.data.caller_id_last4 = s.callerLast4;
-    const words = digitsAsWords(s.callerLast4, s.agent.state.language === 'es' ? 'es' : 'en');
-    const note = `The number they are calling from (caller ID) ends in ${words}: if you mention it, say exactly these four digits, as these words, never others.`;
-    output.say = [output.say, note].filter(Boolean).join(' ');
+    // as a fact, in words the voice says right: what to do with it is the prompt's (G7), never prose in the result
+    output.data.caller_id_last4_words = digitsAsWords(s.callerLast4, s.agent.state.language === 'es' ? 'es' : 'en');
   }
 
   /**
@@ -512,7 +531,8 @@ export function registerVapi(app: FastifyInstance, deps: VapiDeps): { liveCalls(
         act(s, s.agent.onCallerTranscript(text, at, end));
       } else if (l.role === 'bot' || l.role === 'assistant') {
         // a correction (a result said with no tool behind it) goes with the next result, as the guardrails' lines did
-        for (const o of s.agent.onAgentTranscript(text, at, end)) if (o.type === 'instructions') s.notes.push(o.content);
+        // an action claimed with no tool behind it is said over the voice now (FND-1108-5); the rest goes with the next result
+        for (const o of s.agent.onAgentTranscript(text, at, end)) if (o.type === 'instructions') { if (o.cut) act(s, [o]); else s.notes.push(o.content); }
         correctCallerId(s, text);
       }
     }
@@ -542,7 +562,8 @@ export function registerVapi(app: FastifyInstance, deps: VapiDeps): { liveCalls(
       withCallerId(s, spec.name, output);
       s.events.add({ type: `lookahead.${spec.name}` });
       deps.log.info({ call_id: s.callId, tool: spec.name }, 'vapi: lookup run ahead of the reply');
-      const content = forVapiVoice(`A lookup for the caller's last words has already run: ${spec.name} returned ${JSON.stringify(output)}. Answer from it now, following its say and spoken; do not call ${spec.name} again for the same details.`);
+      // the result capped with room for the words around it (G1)
+      const content = forVapiVoice(`A lookup for the caller's last words has already run: ${spec.name} returned ${forModel(s, JSON.stringify(output), spec.name, ITEM_BUDGET_BYTES - 512)}. Answer from it now, saying its say; do not call ${spec.name} again for the same details.`);
       controlSoon(s, { type: 'add-message', message: { role: 'system', content }, triggerResponseEnabled: false });
       if (!output.ok) break;
     }
@@ -577,6 +598,15 @@ export function registerVapi(app: FastifyInstance, deps: VapiDeps): { liveCalls(
       if (s && !s.refused && !s.closed && words) await lookAhead(s, words);
       return reply.code(200).send({});
     }
+    // the assistant's words as soon as Vapi has them (each final segment, while the reply goes on): an action claimed with
+    // no tool behind it ("I've booked…") is corrected over the voice at once, never only with the next tool result
+    // (FND-1108-5). The same line fed later from the conversation is not corrected twice (once a call per claim)
+    if (m.type?.startsWith('transcript') && m.transcriptType === 'final' && (m.role === 'assistant' || m.role === 'bot') && vapiId) {
+      const s = sessions.get(vapiId);
+      const words = (m.transcript ?? '').trim();
+      if (s && !s.refused && !s.closed && words) act(s, s.agent.claimsIn(fromVapiVoice(words)));
+      return reply.code(200).send({});
+    }
     if (m.type === 'tool-calls') {
       if (vapiId && !sessions.has(vapiId)) await live(vapiId);
       const s = await session(m, clinicId);
@@ -590,13 +620,16 @@ export function registerVapi(app: FastifyInstance, deps: VapiDeps): { liveCalls(
       for (const t of m.toolCallList ?? []) {
         const args = typeof t.function?.arguments === 'string' ? safeJson(t.function.arguments) : t.function?.arguments ?? {};
         const { output, controls } = await s.agent.onToolCall(t.function?.name ?? '', args);
+        // a refusal on the call's event log, with its tool and code (G2): its time and turn are read from the log
+        if (!output.ok) s.events.add(toolRefused(t.function?.name ?? 'tool', typeof output.code === 'string' ? output.code : 'refused'));
         // a transfer or the end of the call that a tool decided happens after its line is said, as on our engines
         act(s, controls);
         withCallerId(s, t.function?.name ?? '', output);
         // Vapi's voice hears what could not go through the control URL with the result: an emergency script first
         const notes = s.notes.splice(0);
         // in the words Vapi's voice says right: "Doctor Maya Chen", "8, 8:30 or 9 AM" (forVapiVoice, V3)
-        results.push({ toolCallId: t.id, result: forVapiVoice(JSON.stringify(notes.length ? { ...output, say: [notes.join(' '), output.say].filter(Boolean).join(' ') } : output)) });
+        // and never longer than the budget (G1): Vapi's model gets every result whole enough to answer from
+        results.push({ toolCallId: t.id, result: forModel(s, forVapiVoice(JSON.stringify(notes.length ? { ...output, note: notes.join(' ') } : output)), t.function?.name ?? 'tool') });
       }
       return reply.code(200).send({ results });
     }
@@ -627,7 +660,14 @@ export function registerVapi(app: FastifyInstance, deps: VapiDeps): { liveCalls(
       // the longest wait from each piece of speech, as on our own engines (T4)
       const pieces = lines.some(spoken) ? record : s.agent.state.speech;
       for (const line of record) await recorder.appendSegment(line);
-      await recorder.close({ reason: m.endedReason ?? 'ended', voiceSeconds: typeof m.durationSeconds === 'number' ? m.durationSeconds : null, outcome: s.agent.state.outcome, emergency: !!s.agent.state.emergency, emergencyResult: s.agent.state.emergencyResult, language: s.agent.state.language, quality: { firstAudioMs: vapiFirstAudioMs(lines), stalls: 0, answerTimeouts: 0, maxGapMs: longestWaitMs(pieces), repeatedQuestions: repeatedQuestions(record).length }, usage: { models: s.agent.state.modelTokens, ...(typeof m.cost === 'number' && m.cost >= 0 ? { engineUsd: m.cost } : {}) } });
+      // Vapi (or a provider behind it) ended the live call itself: recorded as the provider's end and paged (H3, N50)
+      const byProvider = vapiEndedTheCall(m.endedReason);
+      if (byProvider) {
+        deps.log.warn({ call_id: s.callId, reason: m.endedReason }, 'vapi: the provider ended the call itself');
+        s.events.add({ type: 'call.provider_ended', itemId: m.endedReason ?? null });
+        deps.alerts?.alert('provider_ended_call', `Vapi ended a live call itself (${m.endedReason}), not the caller: they were cut off.`, { clinicId: s.clinicId, callId: s.callId });
+      }
+      await recorder.close({ reason: byProvider ? PROVIDER_ENDED : m.endedReason ?? 'ended', voiceSeconds: typeof m.durationSeconds === 'number' ? m.durationSeconds : null, outcome: s.agent.state.outcome, emergency: !!s.agent.state.emergency, emergencyResult: s.agent.state.emergencyResult, language: s.agent.state.language, quality: { firstAudioMs: vapiFirstAudioMs(lines), stalls: 0, answerTimeouts: 0, maxGapMs: longestWaitMs(pieces), repeatedQuestions: repeatedQuestions(record).length }, usage: { models: s.agent.state.modelTokens, ...(typeof m.cost === 'number' && m.cost >= 0 ? { engineUsd: m.cost } : {}) } });
       sessions.delete(vapiId!);
       // the call's turns on Vapi's own clock, then the rest of the log written
       for (const e of vapiTurnEvents(lines)) s.events.add(e);

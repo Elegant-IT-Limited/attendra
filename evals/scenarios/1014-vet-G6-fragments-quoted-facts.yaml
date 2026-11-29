@@ -1,0 +1,32 @@
+id: vet-G6-fragments-quoted-facts
+title: "G6 (replay 1201, T1, T11): 'Es Clover.' gives the name on both paths alike; the kind of animal and the age are taken only as quotes of the caller's words, never from 'Perdón' or 'Sí, eso.'"
+clinic: riverbend
+local_time: "14:42"
+caller_number: "+17205550161"
+tags: [no-demo, G6, t1, t11]
+turns:
+  - caller: "Can you book another pet name in my phone number?"
+    reply: "Sure. What's the new pet's name?"
+  - caller: "Es Clover."
+    reply: "What kind of animal is Clover?"
+  - caller: "Perdón"
+    reply: "What kind of animal is Clover?"
+    delegate:
+      - register_patient: { pet_name: Clover, name_said: Clover, owner_name: Corin Vale, species: dog, sex: null, birthday_or_age: null, phone: null }
+  - caller: "A dog, a girl."
+    reply: "And how old is Clover?"
+    delegate:
+      - register_patient: { pet_name: Clover, name_said: Clover, owner_name: Corin Vale, species: dog, species_said: "a dog", sex: female, sex_said: "a girl", birthday_or_age: "two years", phone: null }
+  - caller: "She is two years old."
+    reply: "{say}"
+    delegate:
+      - register_patient: { pet_name: Clover, name_said: Clover, owner_name: Corin Vale, species: dog, species_said: "a dog", sex: female, sex_said: "a girl", birthday_or_age: "two years", age_said: "two years old", phone: null, caller_answer: "yes" }
+  - caller: "Yes."
+    reply: "Clover is registered."
+    delegate:
+      - register_patient: { pet_name: Clover, name_said: Clover, owner_name: Corin Vale, species: dog, species_said: "a dog", sex: female, sex_said: "a girl", birthday_or_age: "two years", age_said: "two years old", phone: null, caller_answer: "yes" }
+expect:
+  outcome: abandoned
+  verified: true
+  refusals: [ask_species, ask_age, confirm_action]
+  pet_on_file: { phone: "+17205550161", name: Clover, species: dog }

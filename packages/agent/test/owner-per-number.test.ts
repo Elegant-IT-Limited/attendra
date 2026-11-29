@@ -136,11 +136,12 @@ describe('a pet registered on one call is found on the next', () => {
     first.caller('My dog Nimbus is new here, he is 3 years old. The number is 720 555 0181 and my name is Priya.');
     const reg = { tool: 'register_patient', args: { pet_name: 'Nimbus', owner_name: 'Priya', species: 'dog', sex: 'male', birthday_or_age: '3 years', phone: '720 555 0181' } } as const;
     let out = await first.delegate([reg]);
-    for (let i = 0; i < 3 && out.errors[0] !== null; i++) {
+    for (let i = 0; i < 4 && out.errors[0] !== null; i++) {
       if (out.errors[0] === 'confirm_number') { first.assistant("That's 7 2 0, 5 5 5, 0 1 8 1?"); first.caller('Yes.'); }
       else if (out.errors[0] === 'owner_check') { first.assistant(ASK); first.caller('Priya.'); }
+      else if (out.errors[0] === 'confirm_action') { first.assistant(String(out.results[0]!.data.say)); first.caller('Yes.'); }
       else break;
-      out = await first.delegate([reg]);
+      out = await first.delegate([out.errors[0] === 'confirm_action' ? { ...reg, args: { ...reg.args, caller_answer: 'yes' } } : reg]);
     }
     expect(out.errors).toEqual([null]);
 

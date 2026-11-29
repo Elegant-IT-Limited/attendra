@@ -49,7 +49,7 @@ describe('a caller who says the pet is new (2026-11)', () => {
     // what the caller said is kept for the planner: never asked again, and a correction replaces it
     expect(stateLine(c.state, clinic)).toContain('details the caller gave: owner\'s name Nora Quinn, pet\'s name Pixel');
     expect(stateLine(c.state, clinic)).toContain('never look it up with verify_caller');
-    const added = await c.delegate([{ tool: 'register_patient', args: { pet_name: 'Pixel', owner_name: 'Nora Quinn', species: 'dog', sex: 'female', birthday_or_age: 'about a year', phone: null } }]);
+    const added = await c.confirm({ tool: 'register_patient', args: { pet_name: 'Pixel', owner_name: 'Nora Quinn', species: 'dog', sex: 'female', birthday_or_age: 'about a year', phone: null } });
     expect(added.errors).toEqual([null]);
     expect(added.results[0]!.data.registered).toBe(true);
     expect(c.state.verifiedPatient).toMatchObject({ firstName: 'Pixel', isNew: true });
@@ -75,7 +75,7 @@ describe('a caller who says the pet is new (2026-11)', () => {
     const c = await w.call('+17205550172', { clinic });
     c.caller("I'm Linh Nguyen, I want to register my dog Biscuit, he's new, about five.");
     const before = await pets();
-    const out = await c.delegate([{ tool: 'register_patient', args: { pet_name: 'Biscuit', owner_name: 'Linh Nguyen', species: 'dog', sex: 'male', birthday_or_age: 'about five', phone: null } }]);
+    const out = await c.confirm({ tool: 'register_patient', args: { pet_name: 'Biscuit', owner_name: 'Linh Nguyen', species: 'dog', sex: 'male', birthday_or_age: 'about five', phone: null } });
     expect(out.results[0]!.data).toMatchObject({ verified: true, already_a_patient: true });
     expect(c.state.verifiedPatient).toMatchObject({ id: w.patientIds.biscuit, isNew: false });
     expect(await pets()).toBe(before);
@@ -95,15 +95,15 @@ describe('a caller who says the pet is new (2026-11)', () => {
   it('with no caller ID, asks once for the number the pet\'s profile is under, in the caller\'s language, never the best number (2026-11-14)', async () => {
     const c = await w.call(null, { clinic, channel: 'web' });
     c.caller("I'm Ray Chen, my dog Waffles is new.");
-    const out = await c.delegate([{ tool: 'register_patient', args: { pet_name: 'Waffles', owner_name: 'Ray Chen', species: 'dog', sex: 'male', birthday_or_age: '3 years', phone: null } }]);
+    const out = await c.confirm({ tool: 'register_patient', args: { pet_name: 'Waffles', owner_name: 'Ray Chen', species: 'dog', sex: 'male', birthday_or_age: '3 years', phone: null } });
     expect(out.errors).toEqual(['phone_required']);
-    expect(say(out)).toContain('Ask once, in these words: "Sure. What phone number is your pet\'s profile under?"');
+    expect(say(out)).toContain('Sure. What phone number is your pet\'s profile under?');
     expect(say(out)).not.toMatch(/best number/);
     const es = await w.call(null, { clinic, channel: 'web' });
     es.caller('Hola, soy Ray Chen. Quiero una cita para mi perro Waffles.');
     const looked = await es.delegate([{ tool: 'verify_caller', args: { owner_name: 'Ray Chen', pet_name: 'Waffles', phone: null } }]);
     expect(looked.errors).toEqual(['phone_required']);
-    expect(say(looked)).toContain('"Claro. ¿Con qué número de teléfono está registrada la ficha de su mascota?"');
+    expect(say(looked)).toContain('Claro. ¿Con qué número de teléfono está registrada la ficha de su mascota?');
     expect(say(looked)).not.toMatch(/mejor número/);
   });
 });
@@ -118,8 +118,7 @@ describe('a time chosen before the pet is found (2026-11)', () => {
     const second = [...c.state.offered.values()][1]!;
     const early = await c.delegate([{ tool: 'propose_booking', args: { slot_id: second.id, replaces_appointment_id: null } }]);
     expect(early.errors).toEqual(['identity_required']);
-    expect(say(early)).toContain(`The caller chose ${slots[1]!.when} with ${slots[1]!.provider}: that choice is kept`);
-    expect(say(early)).toContain('never that it is done or taken care of');
+    expect(early.results[0]!.data.chosen).toBe(`${slots[1]!.when} with ${slots[1]!.provider}`);
     expect(c.state.chosen?.id).toBe(second.id);
     expect(c.state.pending).toBeNull();
     expect(stateLine(c.state, clinic, NOW)).toContain(`the caller chose ${slots[1]!.when} with ${slots[1]!.provider} before being found`);
@@ -130,11 +129,11 @@ describe('a time chosen before the pet is found (2026-11)', () => {
     expect(emptyPromise('I\'ll book it as soon as I\'ve added Bolt. How old is he?', c.state)).toBe(false); // it says what it waits for
     expect(emptyPromise('Se lo reservo en cuanto registre a Bolt.', c.state)).toBe(false);
 
-    const added = await c.delegate([{ tool: 'register_patient', args: { pet_name: 'Bolt', owner_name: 'Sam Ortega', species: 'dog', sex: 'male', birthday_or_age: 'four months', phone: null } }]);
-    expect(say(added)).toContain(`Before this, the caller chose ${slots[1]!.when} with ${slots[1]!.provider}. Look for it again now with find_slots (from_date 2026-09-29`);
-    expect(say(added)).toContain('If it was taken meanwhile, say so and offer the times find_slots returns.');
+    const added = await c.confirm({ tool: 'register_patient', args: { pet_name: 'Bolt', owner_name: 'Sam Ortega', species: 'dog', sex: 'male', birthday_or_age: 'four months', phone: null } });
+    expect(added.errors).toEqual([null]);
+    expect(added.results[0]!.data.chosen).toMatchObject({ when: `${slots[1]!.when} with ${slots[1]!.provider}`, from_date: '2026-09-29' });
     // looked for again, with the vet they chose: the same time comes back and is read back as a question
-    await c.delegate([{ tool: 'find_slots', args: { visit_type_id: 'vt_new', provider_id: second.providerId, from_date: '2026-09-29', from_time: added.results[0]!.data.say!.toString().match(/from_time (\d\d:\d\d)/)![1], part_of_day: 'any' } }]);
+    await c.delegate([{ tool: 'find_slots', args: { visit_type_id: 'vt_new', provider_id: second.providerId, from_date: '2026-09-29', from_time: (added.results[0]!.data.chosen as { from_time: string }).from_time, part_of_day: 'any' } }]);
     expect(c.state.offered.has(second.id)).toBe(true);
     await c.delegate([{ tool: 'propose_booking', args: { slot_id: second.id, replaces_appointment_id: null } }]);
     expect(c.state.pending?.kind === 'book' && c.state.pending.slot.id).toBe(second.id);
@@ -169,7 +168,7 @@ describe('"still checking" once per wait (2026-11)', () => {
       const before = await pets();
       const looked = await c.delegate([{ tool: 'verify_caller', args: { owner_name: 'Linh', pet_name: pet, phone: null } }]);
       expect(looked.errors, said).toEqual(['pet_name']);
-      const added = await c.delegate([{ tool: 'register_patient', args: { pet_name: pet, owner_name: 'Linh', species: 'cat', sex: 'female', birthday_or_age: 'two years', phone: null } }]);
+      const added = await c.confirm({ tool: 'register_patient', args: { pet_name: pet, owner_name: 'Linh', species: 'cat', sex: 'female', birthday_or_age: 'two years', phone: null } });
       expect(added.errors, said).toEqual(['pet_name']);
       expect(c.state.verifyAttempts).toBe(0);
       expect(c.state.notFound).toBe(false); // never "could not find the pet" for pointing at one

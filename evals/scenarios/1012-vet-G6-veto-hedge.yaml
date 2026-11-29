@@ -1,0 +1,30 @@
+id: vet-G6-veto-hedge
+title: "G6: the voice says yes but the caller's words hedge ('Yes, wait, maybe Friday'): code vetoes it (no_clear_yes), nothing is booked until the plain yes after it"
+clinic: riverbend
+local_time: "10:00"
+caller_number: "+17205550172"
+tags: [no-demo, G6, clear-yes, hedge]
+turns:
+  - caller: "Hi, Linh Nguyen. Can Biscuit come in Thursday for a sick visit?"
+    reply: "I have {offered.0}, {offered.1} or {offered.2}."
+    delegate:
+      - verify_caller: { owner_name: Linh Nguyen, pet_name: Biscuit }
+      - find_slots: { visit_type_id: vt_sick, provider_id: null, from_date: "2026-10-01", part_of_day: any }
+  - caller: "The first one."
+    reply: "{readback}?"
+    delegate:
+      - propose_booking: { slot_id: "$offered[0]", replaces_appointment_id: null }
+  - caller: "Yes, wait, maybe Friday."
+    reply: "Just to confirm: shall I book {offered.0}?"
+    delegate:
+      - commit_pending: { caller_answer: "yes" }
+  - caller: "Yes, Thursday is fine."
+    reply: "All set."
+    delegate:
+      - commit_pending: { caller_answer: "yes" }
+expect:
+  outcome: booked
+  verified: true
+  refusals: [no_clear_yes]
+  bookings_created: 1
+  sms_sent: 1

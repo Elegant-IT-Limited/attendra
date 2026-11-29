@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { asksForText, isClearYes, isClearYesTo } from '../src/confirmation';
-import { zonedInstant } from '../src/time';
+import { asksForText, isClearYes } from '../src/confirmation';
 
 // Call quality Q2 and Q3 (2026-11-18): "Ya" to a text offer was taken as a no, "can you send me the text?" was refused
 // as no clear yes, and "Okay, 9:20 is fine." to a booking's read-back was asked again.
@@ -21,15 +20,8 @@ describe('a plain yes, in other words', () => {
   });
 });
 
-describe('an answer naming the time offered', () => {
-  const when = { start: zonedInstant('2026-11-18', '09:20', 'America/New_York'), timeZone: 'America/New_York' };
-  it('is a yes to the read-back: "9:20", "yes, 9:20", "9:20 please", "a las 9:20"', () => {
-    for (const yes of ['9:20', 'Yes, 9:20.', '9:20 please', 'nine twenty', 'A las 9:20.']) expect(isClearYesTo(yes, BOTH, when), yes).toBe(true);
-  });
-  it('is not with a hedge, a question or another time', () => {
-    for (const no of ['9:20?', '9:20, but on Friday', 'No, 9:40', '8:00']) expect(isClearYesTo(no, BOTH, when), no).toBe(false);
-  });
-});
+// An answer naming the time offered ("9:20 is fine") is no longer read from the words: the voice's caller_answer says it
+// is a yes, and core judgeAnswer vetoes only a no, a hedge or danger words (CF2, flow/confirm.ts).
 
 describe('the caller asking for the text', () => {
   it('is asking: "can you send me the text?", "you can send me text", "send me a text the details", "text me", Spanish too', () => {

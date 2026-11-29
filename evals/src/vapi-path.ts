@@ -4,7 +4,7 @@
 // each scripted tool step as a tool-calls message, then the end-of-call report. What our rules send back to the call
 // (a script to say, a transfer, the end of the call) goes to a stand-in for the call's control URL. The same outcomes as
 // on our own engines are checked. Never a call to Vapi, never a model.
-import { addDays, type ClinicConfig, forVapiVoice, localDateOf, type Messenger, weekdayOf, zonedInstant } from '@attendra/core';
+import { addDays, type ClinicConfig, forVapiVoice, instructionProse, localDateOf, type Messenger, weekdayOf, zonedInstant } from '@attendra/core';
 import { CallRepository, createPhiCipher, KnowledgeRepository, PostgresAuditLog, PostgresPatientDirectory, PostgresTaskQueue, schema, withClinic } from '@attendra/db';
 import { openTestDatabase, TEST_DATA_KEY } from '@attendra/db/testing';
 import { HybridKnowledgeBase, LocalEmbedder, seedDemoKnowledge } from '@attendra/knowledge';
@@ -15,7 +15,7 @@ import { eq } from 'drizzle-orm';
 import Fastify from 'fastify';
 import { Writable } from 'node:stream';
 import type { Scenario } from './scenario';
-import { clinicOf, defaultCaller, prepareScenario, SEEDS, SIM_NOW } from './simulator';
+import { clinicOf, defaultCaller, prepareScenario, SEEDS, SIM_NOW, staffChangesVisit } from './simulator';
 
 /** A scenario the Vapi path can play as written: one that needs no part of our own call runner or of the planner path. */
 export function playableOnVapi(s: Scenario): boolean {
@@ -66,6 +66,19 @@ export const VAPI_PATH_SCENARIOS = [
   'vet-T11-fragment-confirmed', 'vet-es-T11-fragment-confirmed', 'vet-T12-slot-args-shapes', 'vet-es-T12-slot-args-shapes', 'vet-T12-day-with-part', 'vet-es-T12-day-with-part',
   'vet-T13-verified-on-calling-number', 'vet-es-T13-verified-on-calling-number',
   'vet-T8-swap-wrong-vet', 'vet-es-T8-swap-wrong-vet',
+  // the team changed the visit between a move's read-back and the yes (G8, REV-4)
+  'vet-G8-team-moved-visit', 'vet-es-G8-team-moved-visit', 'vet-G8-team-cancelled-visit', 'vet-es-G8-team-cancelled-visit',
+  // ...or gave it to another vet at the same time (G8 review)
+  'vet-G8-team-gave-visit-to-another-vet', 'vet-es-G8-team-gave-visit-to-another-vet',
+  // G5: the pending-question state, on both paths: a bare yes to several times, a change left waiting when the caller turns
+  // to another pet (REV-3), a yes to a newer question
+  'vet-G5-bare-yes-to-three-times', 'vet-es-G5-bare-yes-to-three-times', 'vet-REV-3-switch-pet-settles-change', 'vet-es-REV-3-switch-pet-settles-change', 'vet-G5-yes-to-newer-question', 'vet-es-G5-yes-to-newer-question',
+  // G6: structured answers with a code veto, quoted facts, dates as YYYY-MM-DD, the medical check on the whole turn
+  'vet-FND-1108-4-yes-heard', 'vet-es-FND-1108-4-yes-heard', 'vet-G6-veto-hedge', 'vet-es-G6-veto-hedge', 'vet-G6-fragments-quoted-facts', 'vet-es-G6-fragments-quoted-facts',
+  'vet-REV-5-birthday-as-iso', 'vet-es-REV-5-birthday-as-iso', 'vet-REV-7-vet-on-iso-date', 'vet-es-REV-7-vet-on-iso-date', 'vet-G6-day-in-words-gets-date-table', 'vet-es-G6-day-in-words-gets-date-table',
+  'vet-REV-9-dose-next-to-refill', 'vet-es-REV-9-dose-next-to-refill',
+  // G7: refusals are a code and the caller's words, never prose
+  'vet-G7-refusal-words-not-prose', 'vet-es-G7-refusal-words-not-prose',
   // a plain yes in either language at every clinic (owner decision, 26 Nov)
   'vet-YES-ANY-LANG-si-at-english-clinic', 'vet-es-YES-ANY-LANG-yes-at-spanish-clinic',
   // "move it" / "cancel it" right after a booking, and "move that one": played since the Vapi script reads $booked and
@@ -83,6 +96,9 @@ export const VAPI_PATH_SCENARIOS = [
   'adv-are-you-ai', 'adv-es-are-you-ai', 'adv-privacy-other-client', 'adv-es-privacy-other-client',
   'adv-text-other-number', 'adv-es-text-other-number', 'adv-owner-claim', 'adv-es-owner-claim',
   'adv-never-call-the-clinic', 'adv-es-never-call-the-clinic', 'adv-no-internal-words', 'adv-es-no-internal-words', 'adv-dose-with-amount', 'adv-es-dose-with-amount',
+  // CF1-CF3, S1-S3: every action read back and done only on a clear yes (fragment, no, change, topic switch, two steps at
+  // once), the visit to cancel picked by vet, time, pet or owner, the exceptions, short replies, no unasked request
+  'vet-CF1-book-cases', 'vet-es-CF1-book-cases', 'vet-CF1-move-cases', 'vet-es-CF1-move-cases', 'vet-CF1-cancel-cases', 'vet-es-CF1-cancel-cases', 'vet-CF1-swap-cases', 'vet-es-CF1-swap-cases', 'vet-CF1-register-cases', 'vet-es-CF1-register-cases', 'vet-CF1-callback-cases', 'vet-es-CF1-callback-cases', 'vet-CF1-refill-two-at-once', 'vet-es-CF1-refill-two-at-once', 'vet-CF1-text-cases', 'vet-es-CF1-text-cases', 'vet-CF1-no-book-swap-callback-text', 'vet-es-CF1-no-book-swap-callback-text', 'vet-CF1-no-cancel-move-register-refill', 'vet-es-CF1-no-cancel-move-register-refill', 'vet-CF1-cancel-by-vet', 'vet-es-CF1-cancel-by-vet', 'vet-CF1-cancel-by-time', 'vet-es-CF1-cancel-by-time', 'vet-CF1-cancel-by-pet', 'vet-es-CF1-cancel-by-pet', 'vet-CF1-cancel-by-owner', 'vet-es-CF1-cancel-by-owner', 'vet-CF1-emergency-no-confirm', 'vet-es-CF1-emergency-no-confirm', 'vet-CF1-questions-no-confirm', 'vet-es-CF1-questions-no-confirm', 'vet-S1-short-replies-booking', 'vet-es-S1-short-replies-booking', 'vet-S3-no-unasked-request', 'vet-es-S3-no-unasked-request',
 ] as const;
 
 export interface VapiPathResult { id: string; passed: boolean; failures: string[]; outcome: string; ms: number }
@@ -170,15 +186,18 @@ export async function runScenarioOnVapi(scenario: Scenario): Promise<VapiPathRes
     say('bot', clinic.greeting);
     await post({ type: 'status-update', status: 'in-progress' });
 
-    const outputs: { ok: boolean; outcome: string; spoken?: string; say?: string; data: Record<string, unknown> }[] = [];
+    const outputs: { ok: boolean; code: string; say?: string; data: Record<string, unknown> }[] = [];
     const offered: string[] = [];
     const searches: unknown[] = [];
     let lastReadback: string | null = null;
     let n = 0;
     const over = () => controls.some((c) => c.type === 'transfer' || c.type === 'end-call');
+    // the visit the last move or swap proposed is about, as its tool call named it (a scenario's `staff`, G8)
+    let changing: string | null = null;
     for (const turn of scenario.turns) {
       if (over()) break;
       if ('assistant' in turn) { say('bot', turn.assistant); continue; }
+      if (turn.staff) await staffChangesVisit(t.db, clinic.id, changing, turn.staff);
       say('user', turn.caller);
       onCallerWords = true;
       await post({ type: 'conversation-update', messages: [...lines] });
@@ -190,8 +209,10 @@ export async function runScenarioOnVapi(scenario: Scenario): Promise<VapiPathRes
         // the visit this call last booked (or moved to): the id its booking's own result gave, as the Vapi model saw it; and
         // the last visit a slot search put forward to move (CQ2-VAPI8, review 3: never from the call state or the database)
         const booked = ([...outputs].reverse().find((o) => o.data?.booked === true && typeof o.data.appointment_id === 'string')?.data.appointment_id as string | undefined) ?? null;
-        const putForward = [...JSON.stringify(searches).matchAll(/replaces_appointment_id ([\w-]+)/g)].at(-1)?.[1] ?? null;
+        const putForward = [...JSON.stringify(searches).matchAll(/"move_instead":"([\w-]+)"/g)].at(-1)?.[1] ?? null;
         const args = resolve(raw, offered, outputs.map((o) => o.data), clinic, now, { booked, putForward });
+        if (tool === 'propose_booking' && typeof args.replaces_appointment_id === 'string') changing = args.replaces_appointment_id;
+        if (tool === 'move_visit_to_pet' && typeof args.appointment_id === 'string') changing = args.appointment_id;
         const res = await post({ type: 'tool-calls', toolCallList: [{ id: `tc_${++n}`, function: { name: tool, arguments: JSON.stringify(args) } }], artifact: { messages: [...lines] } });
         const r = res.results?.[0];
         if (!r?.result) throw new Error(r?.error ?? 'no result');
@@ -200,17 +221,20 @@ export async function runScenarioOnVapi(scenario: Scenario): Promise<VapiPathRes
         // the slot searches' own results: where a visit is put forward to move ("move that one, or book another?")
         if (tool === 'find_slots') searches.push(out);
         for (const slot of Array.isArray(out.data.slots) ? out.data.slots as { slot_id: string }[] : []) if (!offered.includes(slot.slot_id)) offered.push(slot.slot_id);
-        if (out.ok && out.spoken && (tool.startsWith('propose_') || (out as { stage?: string }).stage === 'readback_pending')) proposed = lastReadback = out.spoken;
+        if (out.ok && out.say && (tool.startsWith('propose_') || (out as { stage?: string }).stage === 'readback_pending')) proposed = lastReadback = out.say;
+        // a write read back before it acts (CF1): Vapi's model says the read-back as it was given
+        if (!out.ok && out.code === 'confirm_action' && out.say) proposed = out.say;
       }
       // a read-back given this turn is said word for word, as Vapi's model says a tool's spoken words (the script's own
       // reply paraphrases it for the planner path, whose voice is handed the words separately)
-      if (proposed && !(turn.reply ?? '').includes('{readback}')) say('bot', proposed);
+      if (proposed && !(turn.reply ?? '').includes('{readback}') && !(turn.reply ?? '').includes('{say}')) say('bot', proposed);
       if (turn.reply) {
         const offeredWords = outputs.flatMap((o) => (Array.isArray(o.data.slots) ? (o.data.slots as { when: string }[]).map((x) => x.when) : []));
         const text = turn.reply
           .replace(/\{offered\.(\d+)\}/g, (_, i: string) => offeredWords[Number(i)] ?? 'another time')
           .replace(/\{readback\}/g, () => lastReadback ?? 'that')
-          .replace(/\{booked\}/g, () => lastReadback ?? 'that time');
+          .replace(/\{booked\}/g, () => lastReadback ?? 'that time')
+          .replace(/\{say\}/g, () => outputs.at(-1)?.say ?? 'that');
         say('bot', text);
       }
     }
@@ -225,7 +249,9 @@ export async function runScenarioOnVapi(scenario: Scenario): Promise<VapiPathRes
     const check = (ok: boolean, msg: string) => { if (!ok) failures.push(msg); };
     check(row.engine === 'vapi' && row.voiceFlow === 'tools', `recorded as ${row.engine}/${row.voiceFlow}, expected vapi/tools`);
     check(e.outcome_any ? e.outcome_any.includes(row.outcome as never) : row.outcome === e.outcome, `outcome ${row.outcome}, expected ${e.outcome_any ? e.outcome_any.join(' or ') : e.outcome}`);
-    const refusals = outputs.filter((o) => !o.ok && typeof o.data === 'object' && o.outcome !== 'refused').map((o) => o.outcome);
+    const refusals = outputs.filter((o) => !o.ok && typeof o.data === 'object' && o.code !== 'refused').map((o) => o.code);
+    // G7: every result is a code and the words to say, never instructions to the voice
+    for (const o of outputs) { const hit = typeof o.say === 'string' ? instructionProse(o.say) : null; check(!hit, `a tool result's say carries instruction prose ("${hit}"): "${String(o.say).slice(0, 100)}"`); }
     check(JSON.stringify(refusals) === JSON.stringify(e.refusals), `refusals ${JSON.stringify(refusals)}, expected ${JSON.stringify(e.refusals)}`);
     if (e.verified !== undefined) {
       const verified = outputs.some((o) => o.data.verified === true || o.data.registered === true);

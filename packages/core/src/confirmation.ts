@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { type Language, LANGUAGES, normalise, PACKS, SENTENCE_WORDS } from './locales';
-import { saysClockTime } from './readback';
 
 /**
  * Did the caller clearly agree? Used by the agent before any write, on the caller's
@@ -18,12 +17,25 @@ export function isClearYes(callerTextSinceReadback: string, languages: readonly 
   // 2026-11-16: two plain answers with a check like that in them were refused, and the caller was asked for set words)
   const t = withoutDoneCheck(normalise(callerTextSinceReadback)).trim();
   if (!t) return false;
-  const whole = t.replace(/[.,!¡?¿]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const whole = wholeOf(t);
   // "can you confirm it?", "¿me lo puede confirmar?": asking for the change itself, said as a question
   if (languages.some((l) => CONFIRM_REQUEST[l].test(whole))) return true;
   const yes = LANGUAGES.some((l) => PACKS[l].yes.test(t) || PACKS[l].yesAlone.test(whole.replace(/^(?:so|and|then|entonces|pues|y)\s+/, '')));
   const hedge = LANGUAGES.some((l) => PACKS[l].hedge.test(t));
   return yes && !hedge;
+}
+
+/**
+ * A yes and nothing else ("Yes.", "Sí, claro.", "Okay, book it."): no time, no day, no name, nothing that picks one of
+ * several things offered. A bare yes to "9:00, 9:30 or 10:00?" picks none of them (G5, replays 1213/1214).
+ */
+export function bareYes(callerText: string, languages: readonly Language[]): boolean {
+  if (!isClearYes(callerText, languages)) return false;
+  // the yes taken out, at most one word may be left ("please"): "Sí, el primero" picks the first, "Yes, book it" picks none
+  let rest = normalise(callerText).replace(/[.,!¡?¿]+/g, ' ').replace(/\s+/g, ' ').trim();
+  if (/\d/.test(rest)) return false;
+  for (const l of LANGUAGES) for (const re of [PACKS[l].yes, PACKS[l].yesAlone]) rest = rest.replace(new RegExp(re.source, `${re.flags.replace('g', '')}g`), ' ').replace(/\s+/g, ' ').trim();
+  return rest.split(' ').filter(Boolean).length <= 1;
 }
 
 /**
@@ -47,6 +59,13 @@ function trimEdges(text: string, start: string, end: string): string {
   return text.slice(a, b);
 }
 
+/** Whether the caller asks for the change itself, as a question ("could you just confirm it?"): a yes, never a hedge. */
+export const asksToConfirm = (callerText: string) => {
+  const whole = wholeOf(withoutDoneCheck(normalise(callerText)));
+  return LANGUAGES.some((l) => CONFIRM_REQUEST[l].test(whole));
+};
+/** Normalised words with no punctuation, one space apart. */
+const wholeOf = (t: string) => t.replace(/[.,!¡?¿]+/g, ' ').replace(/\s+/g, ' ').trim();
 /** Asking for the change to be made, as a question: "can you confirm it?", "could you just book it please?", "¿me lo puede confirmar?". */
 const CONFIRM_REQUEST: Record<Language, RegExp> = {
   en: /^(?:(?:can|could|will|would) you (?:please )?|please )?(?:just )?(?:go ahead and )?(?:confirm|book|finali[sz]e|do) (?:it|that|this|me)(?: for me)?(?: please| now| then)?$/,
@@ -178,18 +197,6 @@ const ASKS_TEXT = [
   /\b(?:send|text) (?:me |it |that )?(?:the )?(?:details|info|information|address|hours|directions)(?: by| in a| over)? (?:text|message|sms)\b/,
   /\b(?:me )?(?:lo |la |los |las )?(?:puede|podria|pueden|podrian)? ?(?:mandar|enviar|mande|envie|mandame|enviame|mandeme|envieme|mandarme|enviarme)(?:lo|la|los|las)?\b[^.?!]{0,30}\b(?:mensaje|texto|sms)\b/,
 ];
-
-/**
- * isClearYes for a read-back with a time: an answer that names the time offered, with nothing that hedges it, is a yes
- * too ("9:20", "yes, 9:20", "okay, 9:20 is fine"; call quality Q3, 2026-11-18). A question or "but" still is not.
- */
-export function isClearYesTo(answer: string, languages: readonly Language[], when: { start: Date; timeZone: string } | null): boolean {
-  if (isClearYes(answer, languages)) return true;
-  if (!when) return false;
-  const t = withoutDoneCheck(normalise(answer)).trim();
-  if (!t || LANGUAGES.some((l) => PACKS[l].hedge.test(t))) return false;
-  return t.split(/\s+/).length <= 8 && saysClockTime(t, when.start, when.timeZone);
-}
 
 /** Short words heard in each language on their own, besides its sentence words: what a voice in the room says. */
 const FRAGMENT_WORDS: Record<Language, Set<string>> = {

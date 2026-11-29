@@ -6,15 +6,20 @@ caller_number: "+17205550166"
 tags: [no-demo, tester-call, identity]
 turns:
   - caller: Hi, I'm Corin Vale. I want to register my new cat Tango, she's two years old.
+    reply: "{say}"
+    delegate:
+      - register_patient: { pet_name: Tango, owner_name: Corin Vale, species: cat, sex: female, birthday_or_age: two years, phone: null, species_said: "cat", sex_said: "she's", caller_answer: "yes" }
+  - caller: "Yes."
     reply: "Tango is registered."
     delegate:
-      - register_patient: { pet_name: Tango, owner_name: Corin Vale, species: cat, sex: female, birthday_or_age: two years, phone: null }
+      - register_patient: { pet_name: Tango, owner_name: Corin Vale, species: cat, sex: female, birthday_or_age: two years, phone: null, species_said: "cat", sex_said: "she's", caller_answer: "yes" }
   - caller: Can you make another appointment?
     reply: "For Tango or another pet?"
     delegate:
       - verify_caller: { owner_name: null, pet_name: null, phone: null }
 expect:
   outcome: abandoned
+  refusals: [confirm_action]
   verified: true
   returned: ["For Tango or another pet?"]
   never_returned: ["profile under", "What phone number"]

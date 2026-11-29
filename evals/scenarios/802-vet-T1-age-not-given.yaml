@@ -8,18 +8,22 @@ turns:
   - caller: I'm Corin Vale, I want to add my new dog Pico, he's a boy.
     reply: "How old is Pico?"
     delegate:
-      - register_patient: { pet_name: Pico, owner_name: Corin Vale, species: dog, sex: male, birthday_or_age: null, phone: null }
+      - register_patient: { pet_name: Pico, owner_name: Corin Vale, species: dog, sex: male, birthday_or_age: null, phone: null, species_said: "dog", sex_said: "he's" }
   - caller: Yes, that.
     reply: "How old is Pico, roughly?"
     delegate:
-      - register_patient: { pet_name: Pico, owner_name: Corin Vale, species: dog, sex: male, birthday_or_age: 2 years, phone: null }
+      - register_patient: { pet_name: Pico, owner_name: Corin Vale, species: dog, sex: male, birthday_or_age: 2 years, phone: null, species_said: "dog", sex_said: "he's" }
   - caller: He's about two.
+    reply: "{say}"
+    delegate:
+      - register_patient: { pet_name: Pico, owner_name: Corin Vale, species: dog, sex: male, birthday_or_age: about two, phone: null, species_said: "dog", sex_said: "he's", caller_answer: "yes" }
+  - caller: "Yes."
     reply: "Pico is registered."
     delegate:
-      - register_patient: { pet_name: Pico, owner_name: Corin Vale, species: dog, sex: male, birthday_or_age: about two, phone: null }
+      - register_patient: { pet_name: Pico, owner_name: Corin Vale, species: dog, sex: male, birthday_or_age: about two, phone: null, species_said: "dog", sex_said: "he's", caller_answer: "yes" }
 expect:
   outcome: abandoned
   verified: true
-  refusals: [unclear_age, ask_age]
+  refusals: [unclear_age, ask_age, confirm_action]
   returned: ["How old is Pico, roughly?"]
   pet_on_file: { phone: "+17205550162", name: Pico, species: dog }

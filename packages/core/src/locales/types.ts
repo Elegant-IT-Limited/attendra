@@ -126,7 +126,15 @@ export interface LanguagePack {
    * Asked once caller ID matched and the owner said who they are: which of their pets the call is for, by
    * first name (at most three; `more` when they have others), or a new one.
    */
+  /** A no to a read-back: nothing changed (G6). */
+  keptAsIs: string;
+  /** The words a refused tool call says to the caller, by what happened (G7: tool results as {code, say}). */
+  tool: ToolLines;
+  /** The caller wants the change read back changed: what (G6). */
+  whatToChange: string;
   whichPet: (v: { names: string[]; more: boolean }) => string;
+  /** Several times were offered and the caller's answer picked none of them (a bare yes): which one (G5). */
+  whichTime: (v: { times: string[] }) => string;
   /**
    * A pet's last visit, said as the last one Attendra can see: it knows only the visits booked or recorded in
    * it, so it never says "the last visit" as if it were the whole history. `when` is speakWhen's.
@@ -332,6 +340,64 @@ export interface LanguagePack {
 
 /** One day of offered times: the day (YYYY-MM-DD) and its times, each as hour and minutes on the 24-hour clock. */
 /** A time of day, 24-hour. */
+/** The caller's words for a refusal with no line of its own elsewhere in the pack (G7). Words only, never instructions. */
+export interface ToolLines {
+  notFound: string;
+  recordsPrivacy: string;
+  privateDetails: string;
+  callIfEmergency: (v: { number: string }) => string;
+  afterHours: string;
+  swapBusy: (v: { to: string; from: string }) => string;
+  swapFailed: (v: { from: string }) => string;
+  tooManyAttempts: string;
+  needsStaff: string;
+  othersByDesk: string;
+  guardianName: string;
+  newPatientVisits: (v: { visits: string[] }) => string;
+  existingPatientVisits: (v: { visits: string[] }) => string;
+  noSpecialty: (v: { specialty: string; list: string[] }) => string;
+  noGender: (v: { gender: 'female' | 'male' }) => string;
+  noDetailsByPhone: string;
+  appointmentNotFound: string;
+  samePet: (v: { pet: string }) => string;
+  slotTaken: string;
+  busy: (v: { pet: string | null }) => string;
+  textOnlyTo: string;
+  noCallerNumber: string;
+  notTextable: string;
+  textLimit: string;
+  cantTextThat: string;
+  textNotSent: string;
+  petNameQuestion: string;
+  whichPetOrNew: string;
+  phoneOnFile: string;
+  testCallTransfer: string;
+  connecting: string;
+  callbackNoted: string;
+  petAdded: (v: { pet: string }) => string;
+  oldVisitStillOn: string;
+  /**
+   * The read-back before an action that changes something (CF1), one short line folded into a question: a new pet in one
+   * line (S2: "Bella, a cat, 3 years old, right?", never three questions), a new patient, a callback, a refill request.
+   * `age`: the caller's words for the age, or `years` when they gave a bare number.
+   */
+  registerPetReadback: (v: { pet: string; species: string; age: string | null; years: number | null; owner: string | null }) => string;
+  registerPatientReadback: (v: { name: string; born: string }) => string;
+  callbackReadback: (v: { number: string | null }) => string;
+  refillReadback: (v: { pet: string | null; medication: string; texts: boolean }) => string;
+  // "And do you still want me to …?" for a write read back when the call turned to something else (R4).
+  stillRegister: (v: { pet: string }) => string;
+  stillCallback: string;
+  stillRefill: string;
+  // A no to a request read back: nothing is sent.
+  requestNotSent: string;
+  /**
+   * FND-1108-5: said over the voice when it claimed an action no tool did ("booked", "sent"): it isn't done, and the
+   * read-back waiting is asked, when there is one.
+   */
+  notDoneYet: (v: { readback: string | null }) => string;
+}
+
 export interface Clock { hour: number; minute: number }
 /** How a provider is referred to again in a sentence: "she", "he", or their name when the clinic did not say. */
 export type Pronoun = 'female' | 'male' | null;

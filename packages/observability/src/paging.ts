@@ -32,6 +32,8 @@ export const P0_KINDS: Readonly<Record<string, PageRule>> = {
   openai_quota: { after: 1, runbook: 'openai-quota' },
   twilio_balance_low: { after: 1, runbook: 'twilio-balance-low', recovery: 'checker' },
   vapi_credit_low: { after: 1, runbook: 'vapi-credit-low' },
+  // OpenAI or Vapi ended a live call itself (H3, N50): the caller was cut off by the provider, not by hanging up
+  provider_ended_call: { after: 1, runbook: 'provider-ended-call' },
   // the alert path's own test (deploy-prompts/tools/slack-p0-test.ts): a P0 from end to end, on purpose
   paging_test: { after: 1, runbook: 'paging-test' },
 };

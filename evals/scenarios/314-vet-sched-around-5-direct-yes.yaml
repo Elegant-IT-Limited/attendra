@@ -32,7 +32,7 @@ turns:
   - caller: "Yes."
     reply: "Biscuit is booked for {booked}."
     delegate:
-      - commit_pending: {}
+      - commit_pending: { caller_answer: "yes" }
 expect:
   outcome: booked
   verified: true

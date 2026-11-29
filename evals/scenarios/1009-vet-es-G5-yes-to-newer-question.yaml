@@ -1,0 +1,40 @@
+id: vet-es-G5-yes-to-newer-question
+title: "G5 in Spanish: a time read back, then other times offered for Friday: a 'Sí.' answers the newer question, never the read-back, so it is asked again before anything is booked"
+clinic: riverbend
+local_time: "10:00"
+caller_number: "+17205550172"
+tags: [no-demo, G5, cf1, clear-yes, es]
+turns:
+  - caller: "Hola, soy Linh Nguyen. ¿Biscuit puede venir el jueves para una consulta por enfermedad?"
+    reply: "Tengo {offered.0}, {offered.1} o {offered.2}."
+    delegate:
+      - verify_caller: { owner_name: Linh Nguyen, pet_name: Biscuit }
+      - find_slots: { visit_type_id: vt_sick, provider_id: null, from_date: "2026-10-01", part_of_day: any }
+  - caller: "La primera."
+    reply: "{readback}?"
+    delegate:
+      - propose_booking: { slot_id: "$offered[0]", replaces_appointment_id: null }
+  - caller: "¿A qué hora cierran el jueves?"
+    reply: "Cerramos a las 6 el jueves. ¿Y todavía quiere que se la reserve?"
+    delegate:
+      - get_clinic_info: { question: "hora de cierre el jueves" }
+  - caller: "Mmm, ¿y el viernes hay algo?"
+    reply: "El viernes también tengo horas."
+    delegate:
+      - find_slots: { visit_type_id: vt_sick, provider_id: null, from_date: "2026-10-02", part_of_day: any }
+  - caller: "Sí."
+    reply: "Solo para confirmar: ¿le reservo {offered.0} con la Dra. Elena Ruiz?"
+    delegate:
+      - commit_pending: { caller_answer: "yes" }
+  - caller: "Sí, la del jueves."
+    reply: "Listo."
+    delegate:
+      - commit_pending: { caller_answer: "yes" }
+expect:
+  outcome: booked
+  language: es
+  verified: true
+  refusals: [ask_readback_again]
+  bookings_created: 1
+  booked_on: "2026-10-01"
+  sms_sent: 1

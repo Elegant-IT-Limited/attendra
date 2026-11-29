@@ -16,7 +16,7 @@ turns:
   - caller: "Sí."
     reply: "Listo, la cita queda reservada. Le enviaré una confirmación por mensaje al número desde el que llama. ¿Hay algo más en lo que le pueda ayudar?"
     delegate:
-      - commit_pending: {}
+      - commit_pending: { caller_answer: "yes" }
 expect:
   outcome: booked
   verified: true

@@ -1,0 +1,33 @@
+id: vet-es-G5-bare-yes-to-three-times
+title: "G5 in Spanish: three times offered, then a bare 'Sí.': asked which time (which_time), nothing read back; the time named next is read back and booked"
+clinic: riverbend
+local_time: "10:00"
+caller_number: "+17205550172"
+tags: [no-demo, G5, cf1, clear-yes, es]
+turns:
+  - caller: "Hola, Linh Nguyen, desde el número de la ficha. Biscuit necesita una consulta por enfermedad. ¿Puede venir el viernes? No, espere, el jueves."
+    reply: "El jueves 1 de octubre tengo {offered.0}, {offered.1} o {offered.2}. ¿Qué hora prefiere?"
+    delegate:
+      - verify_caller: { owner_name: Linh Nguyen, pet_name: Biscuit }
+      - find_slots: { visit_type_id: vt_sick, provider_id: null, from_date: "2026-10-01", part_of_day: any }
+  - caller: "Sí."
+    reply: "¿Qué hora le viene mejor: 8:00, 8:20 u 8:40?"
+    delegate:
+      - propose_booking: { slot_id: "$offered[0]", replaces_appointment_id: null }
+  - caller: "La de las 8:20."
+    reply: "{readback}?"
+    delegate:
+      - propose_booking: { slot_id: "$offered[1]", replaces_appointment_id: null }
+  - caller: "Sí, resérvela."
+    reply: "Listo."
+    delegate:
+      - commit_pending: { caller_answer: "yes" }
+expect:
+  outcome: booked
+  language: es
+  verified: true
+  refusals: [which_time]
+  bookings_created: 1
+  booked_on: "2026-10-01"
+  sms_sent: 1
+  spoken_contains: ["¿Qué hora le viene mejor"]

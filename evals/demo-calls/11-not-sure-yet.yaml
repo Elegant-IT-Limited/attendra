@@ -11,7 +11,7 @@ turns:
   - caller: I'm not sure, I need to check my work schedule first.
     reply: "Of course. Nothing is booked. Call us back whenever you're ready."
     delegate:
-      - commit_pending: {}
+      - commit_pending: { caller_answer: "unclear" }
 expect:
   # nothing booked; the time read back and not yet agreed becomes a request for the team when the call ends
   outcome: task_created

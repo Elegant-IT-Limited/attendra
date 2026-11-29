@@ -53,11 +53,11 @@ async function ask(situation: TextSituation, language: 'en' | 'es', kind: (typeo
   const before = sent.length;
   const first = await c.delegate([{ tool: 'send_text', args: { kind, ref: null, to: null } }]);
   if (first.errors[0] !== 'consent_required') return { refused: first.errors[0], text: null };
-  const offer = /Ask exactly: "([^"]+)"/.exec(String(first.results[0]!.data.say))![1]!;
+  const offer = String(first.results[0]!.data.say);
   expect(offer).toBe(PACKS[language].textOffer({ target: 'this' }));
   c.assistant(offer);
   c.caller(YES[language]);
-  const second = await c.delegate([{ tool: 'send_text', args: { kind, ref: null, to: null } }]);
+  const second = await c.delegate([{ tool: 'send_text', args: { kind, ref: null, to: null, caller_answer: 'yes' } }]);
   expect(second.errors).toEqual([null]);
   expect(sent.length).toBe(before + 1);
   const m = sent.at(-1)!;

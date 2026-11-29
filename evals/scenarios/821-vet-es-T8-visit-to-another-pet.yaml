@@ -16,7 +16,7 @@ turns:
   - caller: Sí.
     reply: "Listo."
     delegate:
-      - commit_pending: {}
+      - commit_pending: { caller_answer: "yes" }
   - caller: En realidad, ¿puede pasarle esa cita a Mochi?
     reply: "Entonces, quiere {readback}. ¿Hago el cambio?"
     delegate:
@@ -25,7 +25,7 @@ turns:
   - caller: Sí, por favor.
     reply: "Listo."
     delegate:
-      - commit_pending: {}
+      - commit_pending: { caller_answer: "yes" }
 expect:
   outcome: booked
   verified: true

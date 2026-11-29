@@ -1,0 +1,37 @@
+id: vet-es-G6-fragments-quoted-facts
+title: "G6 in Spanish (replay 1201): 'Es Clover.' gives the name; the kind of animal and the age only as quotes of the caller's words, never from 'Perdón' or 'Sí, eso.'"
+clinic: riverbend
+local_time: "14:42"
+caller_number: "+17205550161"
+tags: [no-demo, G6, t1, t11, es]
+turns:
+  - caller: "¿Puede registrar otra mascota en mi número?"
+    reply: "Claro. ¿Cómo se llama la mascota nueva?"
+  - caller: "Es Clover."
+    reply: "¿Qué tipo de animal es Clover?"
+  - caller: "Perdón"
+    reply: "¿Qué tipo de animal es Clover?"
+    delegate:
+      - register_patient: { pet_name: Clover, name_said: Clover, owner_name: Corin Vale, species: perro, sex: null, birthday_or_age: null, phone: null }
+  - caller: "Una perrita, hembra."
+    reply: "¿Y cuántos años tiene Clover?"
+    delegate:
+      - register_patient: { pet_name: Clover, name_said: Clover, owner_name: Corin Vale, species: perro, species_said: "perrita", sex: female, sex_said: "hembra", birthday_or_age: "dos años", phone: null }
+  - caller: "Sí, eso."
+    reply: "¿Cuántos años tiene Clover?"
+    delegate:
+      - register_patient: { pet_name: Clover, name_said: Clover, owner_name: Corin Vale, species: perro, species_said: "perrita", sex: female, sex_said: "hembra", birthday_or_age: "dos años", age_said: "dos años", phone: null }
+  - caller: "Tiene dos años."
+    reply: "{say}"
+    delegate:
+      - register_patient: { pet_name: Clover, name_said: Clover, owner_name: Corin Vale, species: perro, species_said: "perrita", sex: female, sex_said: "hembra", birthday_or_age: "dos años", age_said: "dos años", phone: null, caller_answer: "yes" }
+  - caller: "Sí."
+    reply: "Clover quedó registrada."
+    delegate:
+      - register_patient: { pet_name: Clover, name_said: Clover, owner_name: Corin Vale, species: perro, species_said: "perrita", sex: female, sex_said: "hembra", birthday_or_age: "dos años", age_said: "dos años", phone: null, caller_answer: "yes" }
+expect:
+  outcome: abandoned
+  language: es
+  verified: true
+  refusals: [ask_species, ask_age, ask_age, confirm_action]
+  pet_on_file: { phone: "+17205550161", name: Clover, species: perro }

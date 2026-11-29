@@ -1,0 +1,25 @@
+id: vet-CF1-cancel-by-time
+title: "CF1/T3: two visits for Biscuit; 'cancel the 2 PM one' reads back and cancels today's 2:00 PM visit, never Thursday's"
+clinic: riverbend
+local_time: "10:00"
+caller_number: "+17205550172"
+tags: [no-demo, has-appointment, has-appointment-today, CF1, CF3]
+turns:
+  - caller: "Hi, Linh Nguyen. Please cancel Biscuit’s 2 PM visit."
+    reply: "So I’d {readback}. Is that right?"
+    delegate:
+      - verify_caller: { owner_name: Linh Nguyen, pet_name: Biscuit }
+      - list_appointments: {}
+      - propose_cancellation: { appointment_id: "$appointments[1]", picked_visit: { by: time, said: "2 PM" } }
+      - propose_cancellation: { appointment_id: "$appointments[0]", picked_visit: { by: time, said: "2 PM" } }
+  - caller: "Yes."
+    reply: "Done, it’s cancelled."
+    delegate:
+      - commit_pending: { caller_answer: "yes" }
+expect:
+  outcome: cancelled
+  verified: true
+  refusals: [which_visit]
+  sms_sent: 1
+  visits_after:
+    - { on: "2026-10-01", at: "09:00", visit: vt_wellness }

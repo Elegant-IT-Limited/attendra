@@ -77,7 +77,7 @@ describe('after the pet script', () => {
     const said = JSON.stringify(first.results[0]!.data);
     // the pet's name is not known yet (nothing has looked it up): "your pet"
     expect(said).toContain("I can't book a routine visit for your pet while this is going on. I can put you through to our team right now.");
-    expect(said).toContain('transfer_call with front_desk');
+    expect(first.results[0]!.data.next_on_yes).toBe('transfer_call');
     expect(said).not.toContain('in danger right now');
     // finding him is fine; his visit is still refused, with the same next step
     const again = await c.delegate([{ tool: 'verify_caller', args: { owner_name: null, pet_name: 'Biscuit', phone: null } }, FIND]);
@@ -94,7 +94,7 @@ describe('after the pet script', () => {
     const out = await c.delegate([FIND]);
     expect(out.errors).toEqual(['emergency_in_progress']);
     expect(JSON.stringify(out.results[0]!.data)).toContain('I can send our team an urgent message to call you back as soon as they can.');
-    const request = await c.delegate([{ tool: 'create_callback', args: { reason: 'Cat choking, owner wants a visit', callback_number: null } }]);
+    const request = await c.confirm({ tool: 'create_callback', args: { reason: 'Cat choking, owner wants a visit', callback_number: null } });
     expect(request.results[0]!.data).toMatchObject({ urgent: true, spoken: "I've sent that to the team as urgent, and someone will call you back as soon as they can." });
     const [task] = (await w.t.owner.select().from(schema.tasks)).filter((t) => t.id === request.results[0]!.data.task_id);
     expect(task!.urgent).toBe(true);

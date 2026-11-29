@@ -12,7 +12,7 @@ turns:
   - caller: Sí, por favor.
     reply: "De acuerdo, se lo paso al equipo y alguien le llamará a este número."
     delegate:
-      - create_callback: { reason: "Texts not arriving: check or update the number on file", callback_number: null, topic: null }
+      - create_callback: { reason: "Texts not arriving: check or update the number on file", callback_number: null, topic: null, caller_answer: "yes" }
 expect:
   outcome: task_created
   verified: true

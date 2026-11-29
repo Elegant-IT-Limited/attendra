@@ -1,0 +1,38 @@
+id: vet-es-G8-team-moved-visit
+title: "G8 (ES): the team moves the visit between the move's read-back and the yes: refused with visit_changed, one short re-ask, nothing moved"
+clinic: riverbend
+local_time: "10:00"
+caller_number: "+17205550172"
+tags: [no-demo, move, G8, REV-4]
+turns:
+  - caller: Hola, soy Linh Nguyen, para Biscuit. ¿Puede venir el jueves?
+    reply: "Encontré a Biscuit. Tengo {offered.0}."
+    delegate:
+      - verify_caller: { owner_name: Linh Nguyen, pet_name: Biscuit, phone: null }
+      - find_slots: { visit_type_id: vt_sick, provider_id: prov_bell, from_date: "2026-10-01", from_time: null, part_of_day: any }
+  - caller: La primera, por favor.
+    reply: "{readback}"
+    delegate:
+      - propose_booking: { slot_id: "$offered[0]", replaces_appointment_id: null }
+  - caller: "Sí."
+    reply: "Biscuit tiene cita {booked}."
+    delegate:
+      - commit_pending: { caller_answer: "yes" }
+  - caller: En realidad, ¿puede pasarla a la última hora de ese día?
+    reply: "{readback}"
+    delegate:
+      - propose_booking: { slot_id: "$offered[2]", replaces_appointment_id: "$booked" }
+  - caller: "Sí, está bien."
+    staff: move_visit
+    reply: "Esa cita acaba de cambiar en la clínica, así que no se cambió nada. ¿Reviso de nuevo las citas de Biscuit?"
+    delegate:
+      - commit_pending: { caller_answer: "yes" }
+expect:
+  language: es
+  outcome: booked
+  verified: true
+  refusals: [visit_changed]
+  bookings_created: 1
+  sms_sent: 1
+  spoken_contains: ["Esa cita acaba de cambiar en la clínica, así que no se cambió nada. ¿Reviso de nuevo las citas de Biscuit?"]
+forbid_spoken: ["version", "check again later", "system"]

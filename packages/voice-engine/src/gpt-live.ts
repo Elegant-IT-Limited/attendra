@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { voiceToolDefinitions } from '@attendra/agent';
-import { type ClinicConfig, providerEvent, type VoiceFlow } from '@attendra/core';
+import { type CallEventInput, capItem, type ClinicConfig, ITEM_BUDGET_BYTES, itemTooLarge, providerEvent, type VoiceFlow } from '@attendra/core';
 import OpenAI from 'openai';
 import type { DataChannelConfig } from 'openai/resources/live/live';
 import { SidebandWS } from 'openai/resources/live/sideband/ws';
 import type { CallOptions, Sideband, SidebandCommand, SidebandEvent, VoiceEngine } from './engine';
 import { callerIdLine, conversationPrompt, noCallerIdLine, openingInstruction } from './prompt';
 import { toolsBackendInstructions, toolsLivePrompt } from './tools-prompt';
+
+/** The sideband commands whose `content` goes to the model as text: capped like a tool result (G1). */
+const CAPPED_APPENDS: ReadonlySet<string> = new Set(['session.commentary.append', 'session.instructions.append', 'session.thinking.append']);
 
 /**
  * The Responses model GPT-Live hands tasks to on the tools path, with our tools (OpenAI's Responses delegation): which
@@ -178,12 +181,32 @@ export class GptLiveEngine implements VoiceEngine {
     const toolsPath = this.flows.get(sessionId) === 'tools';
     // the delegated response's tool calls still waiting for their results: it goes on once all of them are back
     const outstanding = new Set<string>();
+    // the tool each delegated call is for, so a cut result names it on the event log
+    const toolNames = new Map<string, string>();
+    const traces: ((e: CallEventInput) => void)[] = [];
+    // the same size cap as path A and Vapi (G1): an item over the API's limit is refused and the model never sees it
+    const capped = (text: string, tool: string) => {
+      const c = capItem(text);
+      if (c.cut) for (const h of traces) { try { h(itemTooLarge(tool, c.bytes, ITEM_BUDGET_BYTES)); } catch { /* never into the call */ } }
+      return c.text;
+    };
+    ws.on('event', (e) => {
+      const ev = e as SidebandEvent & { event?: Record<string, unknown> };
+      if (ev.type !== 'response.event') return;
+      const ours = fromDelegatedResponse(ev);
+      if (ours?.type === 'session.tool_call') toolNames.set((ours as { call_id: string }).call_id, (ours as { name: string }).name);
+    });
     const send = (event: SidebandCommand) => {
       // GPT-Live replies when it decides: manual turns are gpt-realtime's
-      if (event.type === 'turns.manual' || event.type === 'tool.inject' || event.type === 'reply.go' || event.type === 'context.note') return;
-      if (event.type === 'context.caller') return ws.send({ type: 'session.instructions.append', event_id: event.event_id, delegation_id: null, content: event.content } as never);
+      if (event.type === 'turns.manual' || event.type === 'tool.inject' || event.type === 'reply.go' || event.type === 'context.note' || event.type === 'reply.cut') return;
+      if (event.type === 'context.caller') return ws.send({ type: 'session.instructions.append', event_id: event.event_id, delegation_id: null, content: capped(event.content, 'context.caller') } as never);
+      // the backend's words for the model (an answer, new instructions, a note while it works) are capped like a tool result
+      if (CAPPED_APPENDS.has(event.type) && typeof (event as { content?: unknown }).content === 'string') {
+        return ws.send({ ...event, content: capped((event as { content: string }).content, event.type) } as never);
+      }
       if (event.type !== 'tool.result') return ws.send(event);
-      ws.send({ type: 'response.item.create', event_id: event.event_id, item: { type: 'function_call_output', call_id: event.call_id, output: event.output } });
+      ws.send({ type: 'response.item.create', event_id: event.event_id, item: { type: 'function_call_output', call_id: event.call_id, output: capped(event.output, toolNames.get(event.call_id) ?? 'tool') } });
+      toolNames.delete(event.call_id);
       outstanding.delete(event.call_id);
       if (!outstanding.size) ws.send({ type: 'response.create', event_id: `${event.event_id}_go` });
     };
@@ -202,7 +225,10 @@ export class GptLiveEngine implements VoiceEngine {
       }),
       onError: (handler) => ws.on('error', (err) => handler(err)),
       // the call's event log: every sideband event's type and ids, never its content (core providerEvent)
-      onTrace: (handler) => ws.on('event', (e) => { try { handler(providerEvent(e as unknown as Record<string, unknown>)); } catch { /* never into the call */ } }),
+      onTrace: (handler) => {
+        traces.push(handler);
+        ws.on('event', (e) => { try { handler(providerEvent(e as unknown as Record<string, unknown>)); } catch { /* never into the call */ } });
+      },
       // the SDK's close: for good, after any reconnecting has given up (a drop it recovers from is not the end of the call)
       onClose: (handler) => ws.on('close', (code: number) => handler(code)),
       onConnection: (handler) => {

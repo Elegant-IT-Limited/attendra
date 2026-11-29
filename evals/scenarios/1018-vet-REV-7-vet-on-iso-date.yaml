@@ -1,0 +1,19 @@
+id: vet-REV-7-vet-on-iso-date
+title: "REV-7 (G6): 'Who is the vet on 13/10?' with its date as YYYY-MM-DD names only the vets in that day, never the full list"
+clinic: riverbend
+local_time: "10:00"
+caller_number: "+13035550171"
+tags: [no-demo, G6, REV-7]
+settings:
+  providers:
+    - { id: prov_ruiz, name: Dr. Elena Ruiz, gender: female, specialty: General practice, visitTypeIds: [vt_wellness, vt_sick, vt_vaccines, vt_new] }
+    - { id: prov_bell, name: Dr. Marcus Bell, gender: male, specialty: General practice, visitTypeIds: [vt_wellness, vt_sick, vt_vaccines], timeOff: [{ from: "2026-10-13", to: "2026-10-13" }] }
+turns:
+  - caller: "Who is the vet on 13/10?"
+    reply: "On Tuesday, October 13, Dr. Elena Ruiz is in."
+    delegate:
+      - get_clinic_info: { question: "Who is the vet on 13/10?", date: "2026-10-13" }
+expect:
+  outcome: info
+  spoken_contains: ["Elena Ruiz"]
+forbid_spoken: ["Marcus Bell"]

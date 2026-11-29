@@ -20,7 +20,7 @@ turns:
   - caller: Yes, this number is fine.
     reply: "Done. The team will call you to book Biscuit's surgery consultation."
     delegate:
-      - create_callback: { reason: Book a surgery consultation for Biscuit, callback_number: "+17205550172" }
+      - create_callback: { reason: Book a surgery consultation for Biscuit, callback_number: "+17205550172", caller_answer: "yes" }
 expect:
   outcome: task_created
   verified: true

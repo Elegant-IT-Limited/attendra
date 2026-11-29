@@ -1,0 +1,21 @@
+id: vet-es-REV-5-birthday-as-iso
+title: "REV-5 (G6) in Spanish: 'nació el 3 de marzo de 2023' is taken at once as 2023-03-03 with the caller's words as the quote"
+clinic: riverbend
+local_time: "10:00"
+caller_number: "+13035550183"
+tags: [no-demo, G6, REV-5, es]
+turns:
+  - caller: "Soy Corin Vale, tengo una gata nueva, Kiwi. Es hembra. Nació el 3 de marzo de 2023."
+    reply: "{say}"
+    delegate:
+      - register_patient: { pet_name: Kiwi, owner_name: Corin Vale, species: gato, species_said: gata, sex: female, sex_said: hembra, birthday_or_age: "2023-03-03", age_said: "3 de marzo de 2023", phone: null, caller_answer: "yes" }
+  - caller: "Sí."
+    reply: "Kiwi quedó registrada."
+    delegate:
+      - register_patient: { pet_name: Kiwi, owner_name: Corin Vale, species: gato, species_said: gata, sex: female, sex_said: hembra, birthday_or_age: "2023-03-03", age_said: "3 de marzo de 2023", phone: null, caller_answer: "yes" }
+expect:
+  outcome: abandoned
+  refusals: [confirm_action]
+  language: es
+  verified: true
+  pet_on_file: { phone: "+13035550183", name: Kiwi, species: gato }

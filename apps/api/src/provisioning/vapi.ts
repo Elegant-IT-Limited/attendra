@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { ClinicConfig, OPENAI_ENGINES, type OpenAiEngine, type VapiLink, type VapiVoiceChoice } from '@attendra/core';
+import { ClinicConfig, OPENAI_ENGINES, type OpenAiEngine, VAPI_INTERNAL_ONLY, vapiAllowed, type VapiLink, type VapiVoiceChoice } from '@attendra/core';
 import { type Database, type FrontDeskRepository, type PhiCipher, saveVapiSecret, schema, vapiSecretOf } from '@attendra/db';
 import type { Alerter, Logger } from '@attendra/observability';
 import { type VapiClient, VapiError, vapiAssistant, vapiAssistantHash, vapiPhoneNumber, vapiServerUrl, vapiSipUri } from '@attendra/voice-engine';
@@ -112,6 +112,11 @@ export class VapiLocations {
       const client = this.client();
       if (!this.setup.credentialId) throw new VapiRefusal(503, 'vapi_sip_credential_missing');
       const stored = await this.clinic(clinicId);
+      // only internal clinics are set up at Vapi (H4): nothing is sent to Vapi for another
+      if (!vapiAllowed(stored)) {
+        this.log.warn({ clinic_id: clinicId, reason: 'not_internal' }, 'vapi: not set up for a clinic not marked internal');
+        throw new VapiRefusal(409, 'vapi_internal_only', { message: VAPI_INTERNAL_ONLY });
+      }
       const voice = opts.voice === null ? undefined : opts.voice ?? stored.vapi?.voice;
       const clinic = ClinicConfig.parse({ ...stored, vapi: { ...stored.vapi, voice } });
       const number = await this.numberOf(clinic, opts.number);
@@ -198,6 +203,8 @@ export class VapiLocations {
       const clinic = ClinicConfig.parse(stored);
       const id = clinic.vapi?.assistantId;
       if (!id) return false;
+      // a clinic not marked internal is not kept in sync at Vapi (H4): it does not use the Vapi path
+      if (!vapiAllowed(clinic)) { this.log.warn({ clinic_id: clinicId, reason: 'not_internal' }, 'vapi: assistant not updated for a clinic not marked internal'); return false; }
       const secret = await this.secretOf(clinicId);
       const assistant = this.body(clinic, secret);
       const hash = vapiAssistantHash(assistant);

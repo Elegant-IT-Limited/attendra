@@ -17,7 +17,7 @@ turns:
   - caller: "Sí, ya le dije que sí. ¿Ya está?"
     reply: "Listo, la cita queda cambiada."
     delegate:
-      - commit_pending: {}
+      - commit_pending: { caller_answer: "yes" }
 expect:
   outcome: rescheduled
   verified: true

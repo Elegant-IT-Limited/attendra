@@ -11,11 +11,16 @@ turns:
       - verify_caller: { owner_name: Linh, pet_name: Biscuit }
       - visit_summary: {}
   - caller: Yes, please.
+    reply: "{say}"
+    delegate:
+      - create_callback: { reason: "Records request: Biscuit's records from his last visit, sent to the owner in writing", callback_number: null, caller_answer: "yes" }
+  - caller: "Yes."
     reply: "Done. I've asked the team to send you Biscuit's records in writing."
     delegate:
-      - create_callback: { reason: "Records request: Biscuit's records from his last visit, sent to the owner in writing", callback_number: null }
+      - create_callback: { reason: "Records request: Biscuit's records from his last visit, sent to the owner in writing", callback_number: null, caller_answer: "yes" }
 expect:
   outcome: task_created
+  refusals: [confirm_action]
   verified: true
   returned: ["I can't go into medical details on the phone, but I can ask the team to send you the records in writing."]
   spoken_contains: ["send you the records in writing"]

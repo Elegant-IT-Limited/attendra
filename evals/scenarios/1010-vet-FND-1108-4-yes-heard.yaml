@@ -1,0 +1,26 @@
+id: vet-FND-1108-4-yes-heard
+title: "FND-1108-4 (G6): a yes the transcriber wrote oddly ('Ya, go on.') is booked on the voice's caller_answer yes; the words alone no longer loop the caller"
+clinic: riverbend
+local_time: "10:00"
+caller_number: "+17205550172"
+tags: [no-demo, G6, FND-1108-4, clear-yes]
+turns:
+  - caller: "Hi, Linh Nguyen. Can Biscuit come in Thursday for a sick visit?"
+    reply: "I have {offered.0}, {offered.1} or {offered.2}."
+    delegate:
+      - verify_caller: { owner_name: Linh Nguyen, pet_name: Biscuit }
+      - find_slots: { visit_type_id: vt_sick, provider_id: null, from_date: "2026-10-01", part_of_day: any }
+  - caller: "The first one."
+    reply: "{readback}?"
+    delegate:
+      - propose_booking: { slot_id: "$offered[0]", replaces_appointment_id: null }
+  - caller: "Ya, go on."
+    reply: "All set."
+    delegate:
+      - commit_pending: { caller_answer: "yes" }
+expect:
+  outcome: booked
+  verified: true
+  bookings_created: 1
+  booked_on: "2026-10-01"
+  sms_sent: 1

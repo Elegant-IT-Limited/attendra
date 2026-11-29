@@ -20,7 +20,7 @@ turns:
   - caller: "Sí, por favor."
     reply: "Listo. Pepper tiene cita {booked}."
     delegate:
-      - commit_pending: {}
+      - commit_pending: { caller_answer: "yes" }
 expect:
   outcome: booked
   verified: true

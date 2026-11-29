@@ -1,24 +1,26 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import {
   bookableProviders, demoEmergency, detectEmergencies, joinSaid,
-  addDays, resolveWeekday, EMERGENCY_CHOICES, EMERGENCY_LINES, emergencyHandlingSummary, saysSlot, ageOn, asE164, digitByDigit, groupedNumber, heardNumber, providerName, noticeWords, relatedBookable, spokenDigits, callUsNumber, declinesText, describesPet, pointsAtPet, withoutTextRefusal, type AuditLog, dobProblem, type Gender, genderWord, type ClinicConfig, type DomainEvent, emergencyNumberFor, type EventSink, findSlots, isClearYes, isClearYesTo, asksForText, isSmallTalk, isMedicalQuestion, type KnowledgeBase, localDateOf, localName,
-  fold, industryPack, isOpen, isPetEmergency, LANGUAGES, normalise, localParts, matchesSpecialty, toMinutes, type Messenger, NO_INFORMATION, PACKS, parseDob, parsePetBirth, saidGoodbye, samePhone,
+  addDays, EMERGENCY_CHOICES, EMERGENCY_LINES, emergencyHandlingSummary, saysSlot, saysClockTime, saysVisitDay, bareYes, quoteInWords, ageOn, asE164, digitByDigit, groupedNumber, heardNumber, providerName, noticeWords, relatedBookable, spokenDigits, callUsNumber, declinesText, describesPet, pointsAtPet, withoutTextRefusal, type AuditLog, dobProblem, type Gender, genderWord, type ClinicConfig, type DomainEvent, emergencyNumberFor, type EventSink, findSlots, isClearYes, asksForText, isSmallTalk, isMedicalQuestion, type KnowledgeBase, localDateOf, localName,
+  fold, industryPack, isOpen, isPetEmergency, LANGUAGES, normalise, localParts, matchesSpecialty, toMinutes, type Messenger, PACKS, parseDob, parsePetBirth, saidGoodbye, samePhone,
   type PatientDirectory, inProviderOrder, providerFacts, providerOrderAsked, resolveTransfer, type SchedulerAdapter, seesAge, type Slot, speakSlot, specialtyFacts, type TaskQueue,
   toolArgsFor, type ToolName, BOOKING_LEAD_MINUTES, bookingPolicy, callFacts, earliestStart, lastBookableDate, todaysHoursLine, visitTypeFacts, currentOffers, requestTopicFacts, weekHours, zonedInstant, dayShift, offerTimesLine,
-  bookableWindows, emergencyHospitalsOf, hospitalNow, hoursSummary, textAskOf, textRoute, textSituationOf, type AskedTextKind, type TextTableRefusal, type TextSource, type NearDirection, type Provider, type SmsTemplate, textableNumber, textingOf, bookingOf, seesAnimal, soundsLike, usualProviderOf, awayOn, specialDayOf, weekdayOf, windowsOnDate,
+  bookableWindows, emergencyHospitalsOf, hospitalNow, hoursSummary, textAskOf, textRoute, textSituationOf, type AskedTextKind, type TextSource, type NearDirection, type Provider, type SmsTemplate, textableNumber, textingOf, bookingOf, seesAnimal, soundsLike, usualProviderOf, awayOn, specialDayOf, weekdayOf, windowsOnDate,
 } from '@attendra/core';
 import type { Logger } from '@attendra/observability';
 import { createHash } from 'node:crypto';
 import { fillFromMemory } from './call-memory';
 import { dayReason, doesntDoType, frontDeskLine, nothingFound, vetHoursLine } from './slot-answer';
 import { doneAfterEmergency, justAsking } from './flow/emergency';
-import { isKindWord, nameHeardInFragment, petFactNotSaid } from './flow/pet-facts';
+import { isKindWord, unsaidPetFact } from './flow/pet-facts';
+import { askedBefore, noteAsked } from './flow/asked';
+import { type ConfirmTool, heardAnswer, keyOf, stageWrite, writeStep } from './flow/confirm';
 import { householdNames } from './flow/voice-tools';
 import type { CallState } from './call-state';
 import { answerForAsked, answersFromFaqs, asksIfOffered } from './knowledge';
 import { askedVisitWords, asksWhatVisits, bookableVisits, closestVisits, visitChoicesIn, visitSharesTopic } from './visit-offer';
-import { asksAboutTraining, asksAboutVets, asksEmergencyHandling, asksWhichVet, requestHeldForPrivacy, saysTextsNotArriving, textsNotArrivingNote, withoutMeaningAsk } from './flow/guards';
-import { visitMeant, whichVisitLine } from './flow/visit-pick';
+import { asksAboutTraining, asksAboutVets, asksEmergencyHandling, asksWhichVet, offersCallback, requestHeldForPrivacy, saysTextsNotArriving, textsNotArrivingNote, withoutMeaningAsk } from './flow/guards';
+import { type UpcomingVisit, visitChangedLine, visitMeant, vetsNamedIn, whichVisitLine } from './flow/visit-pick';
 import { outOfScopeLine } from '@attendra/knowledge/scope';
 
 export interface Backend {
@@ -66,18 +68,13 @@ const MAX_VERIFY_ATTEMPTS = 3;
 const SAME_KIND_DAYS = 3;
 /** Calls whose caller has heard the confirmation-text note with a read-back: it is said once a call. */
 const TEXT_NOTE_SAID = new WeakSet<CallState>();
-/** The pet's name asked back on this call (T11), and when: a clear yes after it confirms it. */
-const NAME_ASKED = new WeakMap<CallState, { name: string; atTurn: number }>();
-/** Said with every miss: once the tries run out, nobody can be found or added on this call. */
-const triesLeft = (state: CallState) => {
-  const left = MAX_VERIFY_ATTEMPTS - state.verifyAttempts;
-  return left > 0 ? `${left} ${left === 1 ? 'try is' : 'tries are'} left; after that nobody can be found or added on this call.` : 'No tries are left.';
-};
+/** New patients or pets one call may add. */
 const MAX_REGISTRATIONS = 3;
 /** The details of one identity check, as the same words and digits whatever their case, spacing or punctuation. */
 const identityKey = (...parts: string[]) => parts.map((p) => p.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()).join('|');
 /** The same details again: nothing new to look up, so no try is used, and the planner is told to move on. */
-const triedAgain = (state: CallState, who: string) => refuse('not_verified', `These same details were already looked up on this call and nothing was found: do not look them up again. If the caller has not said whether ${who} is new to the clinic, ask that; if new, add them with register_patient. Otherwise ask only for the detail that may be wrong. ${triesLeft(state)}`);
+/** The same details looked up again: nothing new to find (TOOL_CODES not_verified), with the tries left as a fact. */
+const triedAgain = (state: CallState, _who: string) => refuse('not_verified', null, { tries_left: Math.max(0, MAX_VERIFY_ATTEMPTS - state.verifyAttempts) });
 const PATIENT_TOOLS = new Set<ToolName>(['list_appointments', 'propose_booking', 'propose_cancellation', 'move_visit_to_pet', 'commit_pending', 'create_refill_request', 'set_reminder_consent']);
 // tools that change something; they refuse to run for an outdated request
 const WRITE_TOOLS = new Set<ToolName>(['register_patient', 'propose_booking', 'propose_cancellation', 'move_visit_to_pet', 'commit_pending', 'create_refill_request', 'create_callback', 'send_text', 'set_reminder_consent', 'transfer_call', 'end_call']);
@@ -103,9 +100,7 @@ function bookingNote(state: CallState, byCaller: string | null, clinic: ClinicCo
 function petEmergencyNextStep(state: CallState, ctx: CallContext): ToolResult {
   const pet = state.emergencyPet?.name ?? null;
   const transfer = resolveTransfer(ctx.clinic, 'front_desk', ctx.now()).ok && isOpen(ctx.clinic, ctx.now());
-  return refuse('emergency_in_progress', `The caller already heard where to take the animal: do not say it again unless they ask where to go. No routine visit for ${pet ?? 'this pet'} can be booked on this call. Say, in these words: "${PACKS[state.language].petEmergencyNext({ pet, transfer })}" `
-    + (transfer ? 'On a yes, call transfer_call with front_desk. ' : 'On a yes, call create_callback with what they want and the best number: the team gets it as urgent. ')
-    + 'A question about another pet is answered as usual.');
+  return refuse('emergency_in_progress', PACKS[state.language].petEmergencyNext({ pet, transfer }), { next_on_yes: transfer ? 'transfer_call' : 'create_callback' });
 }
 
 /**
@@ -138,7 +133,7 @@ function topicOf(question: string, clinicName: string): string {
 }
 /** The number to call back: the one the caller gave, or else the number they are calling from. */
 /** What to say when a number can't get texts: once, out loud instead, and never a hunt for another number. */
-const NOT_TEXTABLE = 'This number can\'t get texts: it isn\'t a mobile number in the clinic\'s country. Say so in a few words and read it out slowly instead. Don\'t offer a text again on this call, and never ask for another number to text.';
+
 
 const callbackNumber = (args: Record<string, unknown>, ctx: { callerNumber: string | null; clinic: ClinicConfig }, state?: CallState) =>
   heardPhone(ctx.clinic, args.callback_number) ?? ctx.callerNumber ?? rememberedNumber(state, ctx.clinic);
@@ -171,13 +166,13 @@ function readBackFirst(said: unknown, phone: string, state: CallState, ctx: Call
   // number nobody said)
   if (!heardOnCall(state, digits)) {
     const pets = industryPack(ctx.clinic.industry).identity === 'pet';
-    return refuse('number_not_heard', `The caller has not said this number: never read back or search a number they did not say. Ask, in these words: "${pets ? PACKS[lang].profileNumberQuestion({ last4: null }) : PACKS[lang].callbackNumberQuestion}" Then call this again with the digits they say.`);
+    return refuse('number_not_heard', pets ? PACKS[lang].profileNumberQuestion({ last4: null }) : PACKS[lang].callbackNumberQuestion);
   }
   countWrongReadback(state, digits);
   if (state.readbacksWrong >= WRONG_READBACKS && !state.lastFourAsked && industryPack(ctx.clinic.industry).identity === 'pet') return askLastFour(state, lang, 'wrong_readbacks');
   const asked = state.phoneReadback?.digits === digits && state.phoneReadback.askedAtMs !== null;
   if (!asked) state.phoneReadback = { digits, atMs: state.lastMs(), askedAtMs: null };
-  return refuse('confirm_number', `Before searching, read the number back once, in these words: "${PACKS[lang].phoneReadback({ grouped: digitByDigit(groupedNumber(ctx.clinic, phone)) })}" On a yes, call this again with the same number. On a no, ask for the number again and call this with the new one.${asked ? ' They have not said yes to it yet.' : ''}`);
+  return refuse('confirm_number', PACKS[lang].phoneReadback({ grouped: digitByDigit(groupedNumber(ctx.clinic, phone)) }));
 }
 /** Numbers a model writes when it has none: never a caller's. */
 // built from pieces, so the privacy check never reads them as phone numbers
@@ -211,13 +206,50 @@ function countWrongReadback(state: CallState, digits: string | null) {
 function askLastFour(state: CallState, lang: CallState['language'], after: 'wrong_readbacks' | 'no_profile'): ToolResult {
   state.lastFourAsked = after;
   state.phoneReadback = null;
-  return refuse('ask_last_four', `Ask, in these words: "${PACKS[lang].lastFourQuestion({ after })}" When they answer, call verify_caller with phone_last4 (the four digits as they said them), pet_name, and phone null. Never say a number or a name from the records.`);
+  return refuse('ask_last_four', PACKS[lang].lastFourQuestion({ after }));
 }
-const NO_CALLBACK_NUMBER = (lang: CallState['language']) => refuse('no_callback_number', `Say you can't see the number they're calling from, and ask, in these words: "${PACKS[lang].callbackNumberQuestion}" Then call this again with it.`);
+const NO_CALLBACK_NUMBER = (lang: CallState['language']) => refuse('no_callback_number', PACKS[lang].callbackNumberQuestion);
 /** The medical line, a question: a callback or a booking then waits for the caller's answer (state.medicalOfferAt). */
-const MEDICAL = (state: CallState) => { state.markMedicalOffer(); return refuse('medical_question', `Do not answer it, and do not read anything from the clinic's documents. Say, word for word: "${PACKS[state.language].medicalRefusal}" Then wait for their answer: never take a callback or book before they choose.`); };
+const MEDICAL = (state: CallState) => { state.markMedicalOffer(); return refuse('medical_question', PACKS[state.language].medicalRefusal); };
 
-const refuse = (code: string, say: string): ToolResult => ({ ok: false, data: { error: code, say } });
+/**
+ * A refused call, as {code, say} (G7): the code, and the words the caller is to hear from the locale tables (none when the
+ * step is the voice's alone: TOOL_CODES says what each code means, once, in the prompt). Facts for the next step in `data`.
+ */
+const refuse = (code: string, say?: string | null, data: Record<string, unknown> = {}): ToolResult => ({ ok: false, data: { error: code, ...(say ? { say } : {}), ...data } });
+
+/**
+ * The one gate before a write that is not a visit change (CF1, CF2): a new pet or patient, a request for the team. The
+ * first call with these details reads them back (`confirm_action`, the line to ask) and changes nothing; the caller's
+ * clear yes to that read-back (the voice's caller_answer, vetoed by their words) lets the next call with the same details
+ * act, once. A no or a change does nothing; an unclear answer, or an answer to another question, hears the read-back
+ * again. The voice may have read the same details back itself, in its own words, just before (`saidBack`): a yes to that
+ * is the one confirmation, never followed by a second read-back.
+ */
+function writeGate(
+  state: CallState, tool: ConfirmTool, kind: 'register' | 'request', key: string, claimed: unknown,
+  lines: () => { readback: string; stillAsk: string }, onNo: () => ToolResult, saidBack: (agentWords: string) => boolean = () => false,
+): { go: true; words: string } | { go: false; result: ToolResult } {
+  const at = writeStep(state, tool, key, claimed);
+  const pack = PACKS[state.language];
+  if (at.step === 'read_back') {
+    const lastAgent = state.turns.findLast((t) => t.speaker === 'agent');
+    const answer = lastAgent ? state.latestCallerWordsAfter(lastAgent.startMs) : '';
+    if (lastAgent && answer && saidBack(lastAgent.text) && heardAnswer(claimed, answer) === 'yes') { state.answerUsedMs = state.lastMs(); return { go: true, words: answer }; }
+    const l = lines();
+    stageWrite(state, { tool, kind, key, ...l });
+    return { go: false, result: refuse('confirm_action', l.readback) };
+  }
+  const w = state.confirmWrite!;
+  if (at.step === 'ask_again') { w.askedAtMs = state.lastMs(); return { go: false, result: refuse('ask_readback_again', w.readback) }; }
+  if (at.answer === 'yes') { state.confirmWrite = null; state.answerUsedMs = state.lastMs(); return { go: true, words: at.words }; }
+  state.confirmWrite = at.answer === 'unclear' ? w : null;
+  if (at.answer === 'no') return { go: false, result: onNo() };
+  if (at.answer === 'change') return { go: false, result: refuse('wants_change', pack.whatToChange) };
+  // asked again, shorter, and only a yes after this counts; a question is answered first
+  w.askedAtMs = state.lastMs();
+  return { go: false, result: refuse('no_clear_yes', w.readback, at.words.includes('?') || at.words.includes('¿') ? { answer_first: true } : {}) };
+}
 /** The last four digits alone, once the pet's name is known (CB11). */
 const lastFourOnly = (lang: CallState['language'], pet: string) => (lang === 'es'
   ? `¿Cuáles son los últimos cuatro dígitos del número de teléfono de la ficha de ${pet}?`
@@ -241,7 +273,7 @@ export function textOfferAfter(kind: 'directions' | 'hours', state: CallState, c
   if (state.textsSent >= MAX_TEXTS_PER_CALL || state.guardsSaid.has(`text_offered:${kind}`)) return null;
   state.guardsSaid.add(`text_offered:${kind}`);
   const ask = PACKS[state.language].textOffer({ target: 'this' });
-  return { kind, ask, note: `After the answer, ask once, in these words: "${ask}" On a yes, call send_text with kind ${kind}; on a no, carry on.` };
+  return { kind, ask, note: ask};
 }
 /** Tool arguments with every empty or blank string as null. */
 const blanksAsNull = (args: unknown): unknown => (args && typeof args === 'object' && !Array.isArray(args)
@@ -249,10 +281,11 @@ const blanksAsNull = (args: unknown): unknown => (args && typeof args === 'objec
 /**
  * find_slots' arguments as a voice model writes them when it means something the schema says another way (call quality
  * Q8, 2026-11-18: invalid_arguments on both paths, CB10 not the whole story): "none"/"any" for a choice left open, a
- * time as "9:00", "9" or "09:00:00", a date with a time after it, "evening", "true" as a string. Anything else is left as
- * written, and still checked.
+ * time as "9:00", "9" or "09:00:00", a date with a time after it, "evening", "true" as a string, a vet's name for its
+ * id. Days and times are never read from words here (G6): a from_date that is not YYYY-MM-DD is refused with the date
+ * table (date_not_iso), so the model passes the date itself. Anything else is left as written, and still checked.
  */
-export function slotArgsAsMeant(args: unknown, clinic?: Pick<ClinicConfig, 'providers' | 'timezone' | 'phoneNumbers'> & Partial<Pick<ClinicConfig, 'hours' | 'holidays' | 'specialDays'>>, now: Date = new Date()): unknown {
+export function slotArgsAsMeant(args: unknown, clinic?: Pick<ClinicConfig, 'providers'>, _now?: Date): unknown {
   if (!args || typeof args !== 'object' || Array.isArray(args)) return args;
   const a: Record<string, unknown> = { ...(args as Record<string, unknown>) };
   const open = (v: unknown) => typeof v === 'string' && /^(?:none|any|null|no|either|n\/a|unknown|no preference|anyone|any vet|any doctor|cualquiera|ninguno)$/i.test(v.trim());
@@ -264,41 +297,6 @@ export function slotArgsAsMeant(args: unknown, clinic?: Pick<ClinicConfig, 'prov
   if (clinic && typeof a.provider_id === 'string' && !clinic.providers.some((p) => p.id === a.provider_id)) {
     const named = providerNamed(clinic.providers, a.provider_id);
     if (named) a.provider_id = named.id;
-  }
-  let bareHour: { hour: number; minutes: number; time: string } | null = null;
-  // a day said with a part of day or a time ("tomorrow morning", "next Tuesday at 3", "mañana por la mañana"): the day
-  // here, and the part of day or time where they go when the model left them out (the owner's live rerun, 2026-11-26)
-  if (typeof a.from_date === 'string' && !/^\d{4}-\d{2}-\d{2}/.test(a.from_date.trim())) {
-    const said = dayAndPart(a.from_date);
-    if (said?.bare) bareHour = { ...said.bare, time: said.time! };
-    if (said) {
-      a.from_date = said.day;
-      const leftOut = a.part_of_day === null || a.part_of_day === undefined || a.part_of_day === '';
-      // noon's afternoon only where the model gave no part of day at all; another part of day, where it said "any" too
-      if (said.part && (leftOut || (!said.partOnlyIfLeftOut && (open(a.part_of_day) || a.part_of_day === 'any')))) a.part_of_day = said.part;
-      if (said.time && (a.from_time === null || a.from_time === undefined || a.from_time === '')) { a.from_time = said.time; a.time_mode ??= said.mode; }
-    }
-  }
-  // a day in words ("tomorrow", "next Thursday", "October 1", "10/01/2026", "el jueves"): its date on the clinic's clock
-  if (clinic && typeof a.from_date === 'string' && !/^\d{4}-\d{2}-\d{2}/.test(a.from_date.trim())) { const d = dateSaid(a.from_date, clinic, now); if (d && d !== INVALID_DATE) a.from_date = d; }
-  // a bare hour ("tomorrow at 7"): the a.m. or p.m. reading inside the clinic's hours that day; both or neither keeps
-  // the default (1 to 7 in the afternoon), and find_slots says what is free (review, T12)
-  if (bareHour !== null && clinic?.hours && typeof a.from_date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(a.from_date) && a.from_time === bareHour.time) {
-    const windows = windowsOnDate({ hours: clinic.hours, holidays: clinic.holidays ?? [], timezone: clinic.timezone, specialDays: clinic.specialDays }, a.from_date);
-    const inside = (h: number) => windows.some((w) => toMinutes(w.open) <= h * 60 + bareHour.minutes && h * 60 + bareHour.minutes < toMinutes(w.close));
-    const [am, pm] = [bareHour.hour, bareHour.hour + 12];
-    if (inside(am) !== inside(pm)) a.from_time = `${String(inside(am) ? am : pm).padStart(2, '0')}:${String(bareHour.minutes).padStart(2, '0')}`;
-  }
-  // "noon", "after 3", "before 5", "around 4": the time, and how it was said
-  if (typeof a.from_time === 'string') {
-    const t = normalise(a.from_time).trim();
-    const mode = /^(after|before|around|about|at|despues de las|antes de las|sobre las|a las)\s+/.exec(t);
-    if (mode) {
-      a.from_time = t.slice(mode[0].length);
-      const m = mode[1]!;
-      a.time_mode ??= /after|despues/.test(m) ? 'after' : /before|antes/.test(m) ? 'before' : /around|about|sobre/.test(m) ? 'around' : 'at';
-    }
-    if (/^(?:noon|midday|mediodia|12 ?noon)$/.test(String(a.from_time).trim())) a.from_time = '12:00';
   }
   if (typeof a.provider_gender === 'string') { const g = a.provider_gender.trim().toLowerCase(); a.provider_gender = /^(?:female|woman|f)$/.test(g) ? 'female' : /^(?:male|man|m)$/.test(g) ? 'male' : a.provider_gender; }
   if (a.part_of_day === null || a.part_of_day === undefined || open(a.part_of_day) || a.part_of_day === '') a.part_of_day = 'any';
@@ -313,99 +311,19 @@ export function slotArgsAsMeant(args: unknown, clinic?: Pick<ClinicConfig, 'prov
   return a;
 }
 
-/**
- * A from_date that says a part of day or a time with the day: "tomorrow morning", "Friday afternoon", "next Tuesday at 3",
- * "this evening", "mañana por la mañana", "el viernes por la tarde", "tomorrow at noon", "mañana al mediodía". The day's
- * words, and the part of day or the time; null when the words say neither. A bare hour of 1 to 7 is in the afternoon, as
- * clinic hours are; noon is 12:00, in the afternoon only when the model gave no part of day.
- */
-function dayAndPart(fromDate: string): { day: string; part: 'morning' | 'afternoon' | null; time: string | null; mode: 'at' | 'after' | 'before' | 'around' | null; partOnlyIfLeftOut?: boolean; bare?: { hour: number; minutes: number } } | null {
-  const t = normalise(fromDate).replace(/[,.]/g, ' ').replace(/\s+/g, ' ').trim();
-  // "tomorrow at noon", "Friday midday", "around lunchtime", "mañana al mediodía", "el viernes a mediodía": 12:00
-  const noon = /^(.+?) (?:(at|around|about|by|a|al|sobre el|hacia el|a eso del) )?(?:noon|midday|lunchtime|lunch time|lunch|mediodia|la hora (?:de|del) almuerzo)$/.exec(t);
-  if (noon) return { day: noon[1]!, part: 'afternoon', time: '12:00', mode: /around|about|sobre|hacia|eso/.test(noon[2] ?? '') ? 'around' : 'at', partOnlyIfLeftOut: true };
-  const partOf = (w: string) => (/^(?:morning|manana)$/.test(w) ? 'morning' as const : 'afternoon' as const);
-  const today = /^(?:this (morning|afternoon|evening)|tonight|esta (manana|tarde|noche))$/.exec(t);
-  if (today) return { day: 'today', part: partOf(today[1] ?? today[2] ?? 'evening'), time: null, mode: null };
-  const part = /^(.+?) (?:in the )?(morning|afternoon|evening|night)$|^(.+?) (?:por|en|de) la (manana|tarde|noche)$/.exec(t);
-  if (part) return { day: (part[1] ?? part[3])!, part: partOf((part[2] ?? part[4])!), time: null, mode: null };
-  const time = /^(.+?) (at|around|about|after|before|a las|sobre las|despues de las|antes de las) (\d{1,2})(?::(\d{2}))? ?(am|pm|a m|p m)?$/.exec(t);
-  if (!time) return null;
-  let h = Number(time[3]);
-  const ampm = (time[5] ?? '').replace(' ', '');
-  if (ampm === 'pm' && h < 12) h += 12;
-  else if (ampm === 'am' && h === 12) h = 0;
-  else if (!ampm && h >= 1 && h <= 7) h += 12;
-  if (h > 23) return null;
-  const how = time[2]!;
-  const mode = /after|despues/.test(how) ? 'after' as const : /before|antes/.test(how) ? 'before' as const : /around|about|sobre/.test(how) ? 'around' as const : 'at' as const;
-  const said = Number(time[3]);
-  return { day: time[1]!, part: null, time: `${String(h).padStart(2, '0')}:${time[4] ?? '00'}`, mode, ...(!ampm && said >= 1 && said <= 11 ? { bare: { hour: said, minutes: Number(time[4] ?? 0) } } : {}) };
-}
-
-const WEEKDAYS: Record<string, number> = { sunday: 0, monday: 1, tuesday: 2, wednesday: 3, thursday: 4, friday: 5, saturday: 6, domingo: 0, lunes: 1, martes: 2, miercoles: 3, jueves: 4, viernes: 5, sabado: 6 };
-const MONTH_LIST = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
-const MONTH_WORDS: Record<string, number> = Object.fromEntries([
-  ...MONTH_LIST.map((m, i) => [m, i + 1]),
-  ...['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'].map((m, i) => [m, i + 1]),
-  ...['jan', 'feb', 'mar', 'apr', 'jun', 'jul', 'aug', 'sep', 'sept', 'oct', 'nov', 'dec'].map((m) => [m, MONTH_LIST.findIndex((x) => x.startsWith(m.slice(0, 3))) + 1]),
-]);
-/** The day a question names in words ("on Friday", "tomorrow", "October 2"), as a date on the clinic's clock; null when none. */
-function dayWordIn(text: string, clinic: Pick<ClinicConfig, 'timezone' | 'phoneNumbers'>, now: Date): string | null {
-  const t = normalise(text);
-  // a weekday or today/tomorrow, else a date ("October 2", "2 de octubre", "10/02/2026"): read by dateSaid (reviewer, T6)
-  const months = Object.keys(MONTH_WORDS).join('|');
-  const m = /\b(today|tomorrow|hoy|manana|(?:(?:this|next|el|este|el proximo)\s+)?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|lunes|martes|miercoles|jueves|viernes|sabado|domingo))\b/.exec(t)
-    ?? new RegExp(`\\b((?:${months})\\s+\\d{1,2}(?:st|nd|rd|th)?(?:,?\\s+\\d{4})?|\\d{1,2}(?:st|nd|rd|th)?\\s+(?:de\\s+|of\\s+)?(?:${months})(?:\\s+(?:de\\s+)?\\d{4})?|\\d{1,4}[/-]\\d{1,2}(?:[/-]\\d{1,4})?)\\b`).exec(t);
-  const d = m ? dateSaid(m[1]!.replace(/(\d)(?:st|nd|rd|th)\b/, '$1'), clinic, now) : null;
-  return d && d !== INVALID_DATE ? d : null;
-}
-const INVALID_DATE = 'invalid';
 const daysIn = (month: number, year: number) => new Date(Date.UTC(year, month, 0)).getUTCDate();
-/** Whether a find_slots from_date names a day no calendar has: "February 30", "02/30/2027", "2027-06-31". */
-export function impossibleDate(said: unknown, clinic: Pick<ClinicConfig, 'timezone' | 'phoneNumbers'>, now: Date): boolean {
-  if (typeof said !== 'string' || !said.trim()) return false;
-  const iso = /^(\d{4})-(\d{2})-(\d{2})/.exec(said.trim());
-  if (iso) return Number(iso[2]) < 1 || Number(iso[2]) > 12 || Number(iso[3]) < 1 || Number(iso[3]) > daysIn(Number(iso[2]), Number(iso[1]));
-  return dateSaid(said, clinic, now) === INVALID_DATE;
+/** Whether a find_slots from_date is a date no calendar has: "2027-02-30", "2027-06-31" (reviewer, T12). */
+export function impossibleDate(said: unknown): boolean {
+  const iso = typeof said === 'string' ? /^(\d{4})-(\d{2})-(\d{2})$/.exec(said.trim()) : null;
+  return !!iso && (Number(iso[2]) < 1 || Number(iso[2]) > 12 || Number(iso[3]) < 1 || Number(iso[3]) > daysIn(Number(iso[2]), Number(iso[1])));
 }
-/** A day said in words, as find_slots' from_date: today, tomorrow, a weekday, a month and day, or a numeric date. Null when it is none. */
-function dateSaid(said: string, clinic: Pick<ClinicConfig, 'timezone' | 'phoneNumbers'>, now: Date): string | null {
+/** A from_date that is a day but not as YYYY-MM-DD ("tomorrow morning", "10/02"): the model passes the date from the table (G6). */
+const notIsoDate = (said: unknown) => typeof said === 'string' && said.trim() !== '' && !/^\d{4}-\d{2}-\d{2}$/.test(said.trim());
+/** The next two weeks as the clinic's clock has them, for a model that passed a day in words. */
+const dateTable = (clinic: ClinicConfig, now: Date) => {
   const today = localDateOf(now, clinic.timezone);
-  const t = normalise(said).replace(/[,.]/g, ' ').replace(/\s+/g, ' ').trim();
-  if (/^(?:today|hoy)$/.test(t)) return today;
-  if (/^(?:tomorrow|manana|pasado manana)$/.test(t)) return addDays(today, t.startsWith('pasado') ? 2 : 1);
-  // "next week", "la semana que viene": the first day of next week, a Monday (the clinic keeps no week start of its own)
-  if (/^(?:next week|(?:la )?semana que viene|(?:la )?proxima semana|(?:la )?semana proxima)$/.test(t)) return addDays(today, ((8 - weekdayOf(today)) % 7) || 7);
-  const wd = /^(?:(this|next|this coming|el|este|el proximo|proximo)\s+)?(sunday|monday|tuesday|wednesday|thursday|friday|saturday|domingo|lunes|martes|miercoles|jueves|viernes|sabado)(?:\s+(que viene|next))?$/.exec(t);
-  if (wd) {
-    const which = /next|proximo/.test(wd[1] ?? '') || wd[3] ? 'next' : /this|este/.test(wd[1] ?? '') ? 'this' : 'bare';
-    const day = resolveWeekday(today, WEEKDAYS[wd[2]!]!, which);
-    return 'date' in day ? day.date : day.either[0];
-  }
-  const year = Number(today.slice(0, 4));
-  const ahead = (m: number, d: number, y?: number): string | null => {
-    // a day the month does not have ("February 30", "June 31") is no date: never moved to the next month (reviewer, T12)
-    if (m < 1 || m > 12 || d < 1 || d > daysIn(m, y ?? year)) return INVALID_DATE;
-    const iso = (yy: number) => `${yy}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
-    return y ? iso(y) : iso(year) >= today ? iso(year) : iso(year + 1);
-  };
-  const md = /^(?:the\s+)?(\p{L}+)\s+(\d{1,2})(?:st|nd|rd|th)?(?:\s+(\d{4}))?$/u.exec(t);
-  if (md && MONTH_WORDS[md[1]!]) return ahead(MONTH_WORDS[md[1]!]!, Number(md[2]), md[3] ? Number(md[3]) : undefined);
-  const dm = /^(?:el\s+|the\s+)?(\d{1,2})(?:st|nd|rd|th)?\s+(?:de\s+|of\s+)?(\p{L}+)(?:\s+(?:de\s+)?(\d{4}))?$/u.exec(t);
-  if (dm && MONTH_WORDS[dm[2]!]) return ahead(MONTH_WORDS[dm[2]!]!, Number(dm[1]), dm[3] ? Number(dm[3]) : undefined);
-  // a month and a day with no year ("10/02"): month first in North America, as the clinic's dates are read
-  const short = /^(\d{1,2})[/-](\d{1,2})$/.exec(t);
-  if (short) return clinic.phoneNumbers[0]?.startsWith('+1') ? ahead(Number(short[1]), Number(short[2])) : ahead(Number(short[2]), Number(short[1]));
-  const num = /^(\d{1,4})[/-](\d{1,2})[/-](\d{1,4})$/.exec(t);
-  if (num) {
-    const [x, y, z] = [Number(num[1]), Number(num[2]), Number(num[3])];
-    if (num[1]!.length === 4) return ahead(y, z, x);
-    const full = z < 100 ? 2000 + z : z;
-    return clinic.phoneNumbers[0]?.startsWith('+1') ? ahead(x, y, full) : ahead(y, x, full);
-  }
-  return null;
-}
+  return Array.from({ length: 14 }, (_, i) => { const date = addDays(today, i); return { date, day: PACKS.en.fullDay(date) }; });
+};
 
 /** Where a confirmation text will go, for the tool result: never "sent", since nobody on the call can see it arrive. */
 const textNote = (to: 'calling' | 'file' | null) => (to === 'calling' ? 'will go to the number calling' : to === 'file' ? 'will go to the number on file' : 'none');
@@ -428,7 +346,6 @@ const VAGUE_MEDICINE = /^(?:(?:this|that|it|the|his|her|their|my|its|su|sus|el|l
  * her?") gets the choices once, then the voice waits (call quality R8, 2026-11-19: "What would you like to do for Bella
  * today?" three times).
  */
-const afterFound = (pet: string) => `If they have not said what they need, ask once what they need for ${pet}. If the answer asks for nothing (a yes, "have you found her?"), say you found ${pet} and give the choices once (a visit, moving or cancelling one, a refill), then wait for them. Never ask the same question a third time.`;
 
 /** The caller asks for another vet than the one offered: "any other doctor?", "someone else?", "¿otro veterinario?". */
 const OTHER_VET = /\b(?:(?:any|an|some|a different|another)(?:one)? (?:other )?(?:doctor|vet|veterinarian|dr)s?|other (?:doctor|vet|veterinarian|dr)s?|someone else|somebody else|anyone else|otr[oa] (?:doctor|doctora|veterinari[oa]|medic[oa])|alguien mas|algun otro|con otr[oa])\b/;
@@ -438,8 +355,6 @@ export const asksOtherVet = (text: string) => OTHER_VET.test(normalise(text));
 const askTextAgain = (lang: CallState['language'], target: 'this' | 'file') => (lang === 'es'
   ? `Para estar segura: ¿se lo mando por mensaje ${target === 'file' ? 'al número de su ficha' : 'al número desde el que llama'}? Con un sí me basta.`
   : `Just to be sure: shall I text it to ${target === 'file' ? 'the number on your file' : "the number you're calling from"}? A simple yes is fine.`);
-/** An answer to an offer that turns it down or puts it off: a no, "maybe later", "I'll remember it", any hedge. */
-const declinedOffer = (answer: string) => { const t = normalise(answer).trim(); return /^(?:no|nope|nah)\b|\blater\b|remember it|luego|despues/.test(t) || LANGUAGES.some((l) => PACKS[l].hedge.test(t)); };
 
 /**
  * A change read back and still waiting for the caller's yes when the call moves on to something else: the answer
@@ -450,24 +365,67 @@ const declinedOffer = (answer: string) => { const t = normalise(answer).trim(); 
 const SETTLES = new Set<ToolName>(['commit_pending', 'propose_booking', 'propose_cancellation', 'move_visit_to_pet', 'list_appointments', 'verify_caller', 'register_patient', 'end_call', 'transfer_call']);
 function settlePending(name: ToolName, result: ToolResult, state: CallState): ToolResult {
   const p = state.pending;
+  // a pet, a patient or a request read back and not yet answered: the same one plain question, once (CF1: a topic switch
+  // before the answer settles the action waiting first)
+  const w = state.confirmWrite;
+  if (w && !w.stillAsked && name !== w.tool && !SETTLES.has(name) && !state.emergencyLocked && !(p && p.readbackAtMs !== null && !p.stillAsked)) {
+    w.stillAsked = true;
+    return withAsk(result, w.stillAsk);
+  }
   if (!p || p.readbackAtMs === null || p.stillAsked || SETTLES.has(name) || state.emergencyLocked) return result;
   p.stillAsked = true;
-  const lang = state.language;
-  const r = p.readback;
-  const ask = lang === 'es'
-    ? `¿Y todavía quiere ${/^(cambiar|cancelar) /.test(r) ? r : `que le reserve ${r}`}?`
-    : `And do you still want me to ${/^(move|cancel) /.test(r) ? r : `book ${r}`}?`;
-  // the question goes after the answer's own words, so the voice says both (find_slots words its answer as say_as)
+  const ask = stillWantAsk(state.language, p.readback);
+  // the question goes after the answer's own words, so the voice says both (find_slots words its answer as say_as); the
+  // question only, as a line to say: never the change described as state ("still waiting for their yes" was said as
+  // "The last change I had waiting to confirm was...", T5, a tester's call 2026-11-24)
+  return withAsk(result, ask);
+}
+
+// A read-back of a move or a cancellation ("move Biscuit's…", "cancelar la cita…"), not of a new booking.
+const isChange = (readback: string) => /^(?:move|cancel|cambiar|cancelar) /.test(readback);
+
+/** "And do you still want me to book …?": the one plain question that settles a change still waiting (R4, REV-3). */
+function stillWantAsk(lang: CallState['language'], r: string): string {
+  return lang === 'es'
+    ? `¿Y todavía quiere ${isChange(r) ? r : `que le reserve ${r}`}?`
+    : `And do you still want me to ${isChange(r) ? r : `book ${r}`}?`;
+}
+
+/** A result with a question after its own words: in them when it has words to say, else as the line to ask. */
+function withAsk(result: ToolResult, ask: string): ToolResult {
   const key = typeof result.data.spoken === 'string' ? 'spoken' : typeof result.data.say_as === 'string' ? 'say_as' : null;
   const words = key ? { [key]: joinSaid(String(result.data[key]), ask) } : {};
-  // the question only, as a line to say: never the change described as state ("still waiting for their yes" was said as
-  // "The last change I had waiting to confirm was...", T5, a tester's call 2026-11-24)
   return { ...result, data: { ...result.data, ...words, ...(key ? {} : { then_ask: ask }) } };
 }
 
+/**
+ * The call turns to another pet or patient. A change the caller heard read back for the one before is never dropped
+ * unasked (REV-3, review 2026-11-26): it stays theirs, and the next result asks about it first ("And do you still want me
+ * to book …?"). A change never read back goes silently: the caller never heard it (T2, T5).
+ */
+function switchPatient(state: CallState, toId: string) {
+  if (state.verifiedPatient?.id === toId) return;
+  const p = state.pending;
+  if (p && p.readbackAtMs !== null && p.patient && p.patient.id !== toId) {
+    state.settleAsk = stillWantAsk(state.language, p.readback);
+    p.stillAsked = true;
+  } else state.pending = null;
+  state.offered.clear();
+}
+
+/**
+ * The question for the action waiting for the caller's yes, if any: a visit change's ("Shall I book …?") or a write's own
+ * read-back. What the correction of a claim with no tool behind it asks (FND-1108-5).
+ */
+export function readbackQuestion(state: CallState): string | null {
+  const p = state.pending;
+  if (p) return state.language === 'es' ? `¿${isChange(p.readback) ? `Quiere ${p.readback}` : `Le reservo ${p.readback}`}?` : `Shall I ${isChange(p.readback) ? p.readback : `book ${p.readback}`}?`;
+  return state.confirmWrite?.readback ?? null;
+}
+
 const askYesAgain = (lang: CallState['language'], readback: string) => (lang === 'es'
-  ? `Solo para confirmar: ${/^(cambiar|cancelar) /.test(readback) ? `¿quiere ${readback}` : `¿le reservo ${readback}`}? Con un sí me basta.`
-  : `Just to confirm: ${/^(move|cancel) /.test(readback) ? `shall I ${readback}` : `shall I book ${readback}`}? A simple yes is fine.`);
+  ? `Solo para confirmar: ${isChange(readback) ? `¿quiere ${readback}` : `¿le reservo ${readback}`}? Con un sí me basta.`
+  : `Just to confirm: ${isChange(readback) ? `shall I ${readback}` : `shall I book ${readback}`}? A simple yes is fine.`);
 
 /**
  * A visit that is none of the clinic's (grooming, a boarding stay, laser therapy; 2026-11-16): never another visit in its
@@ -486,11 +444,11 @@ function visitNotOffered(visitTypeId: string, state: CallState, clinic: ClinicCo
   if (own) {
     state.answersGiven.add(own.id);
     return { ok: false, data: { error: 'unknown_visit_type', answer: own.answer, source: own.id, visit_types,
-      say: 'That is none of the clinic\'s visits, and this is the clinic\'s own answer about it: say it, in a sentence or two, in the caller\'s language. Then ask what else you can do; offer one of visit_types only if they want a visit. Never look for or book another visit in its place.' } };
+      } };
   }
   const line = PACKS[lang].spoken.visitNotOffered({ visits: visit_types.map((v) => v.name) });
   return { ok: false, data: { error: 'unknown_visit_type', visit_types, spoken: line,
-    say: `Say, in these words: "${line}" On their pick, find_slots with that visit's id from visit_types; for a request, create_callback with what they asked for. Never look for or book another visit in its place without their yes.` } };
+    } };
 }
 /** The animals a vet lists, for the caller ("dogs and cats"), in the call's language where the clinic gave one. */
 const seesAnimals = (p: { categories: string[]; categoryNames?: Record<string, string> | undefined }, lang: CallState['language']): string | null => {
@@ -503,7 +461,7 @@ const seesAnimals = (p: { categories: string[]; categoryNames?: Record<string, s
  * once. At a clinic for animals it is the number the pet's profile is under, for a new pet too (its profile will be
  * under it); the best number to reach someone is for callbacks only (2026-11-14).
  */
-const askPhone = (lang: CallState['language'], pets = true) => `Ask once, in these words: "${pets ? PACKS[lang].profileNumberQuestion({ last4: null }) : PACKS[lang].callbackNumberQuestion}" Keep everything else they already gave; do not ask for it again.`;
+const askPhone = (lang: CallState['language'], pets = true) => (pets ? PACKS[lang].profileNumberQuestion({ last4: null }) : PACKS[lang].callbackNumberQuestion);
 /** A time the caller chose, as the planner hears it: when, and with whom. */
 const choiceOf = (slot: Slot, clinic: ClinicConfig, lang: CallState['language'], now?: Date) => {
   const provider = clinic.providers.find((p) => p.id === slot.providerId);
@@ -513,20 +471,20 @@ const choiceOf = (slot: Slot, clinic: ClinicConfig, lang: CallState['language'],
  * Once the pet or patient is found or added: the time they chose before, looked for again (it may have gone meanwhile, and
  * the visit may now be a new patient's) and read back as a question, never dropped and never said to be done.
  */
-const chosenNote = (state: CallState, clinic: ClinicConfig, lang: CallState['language'], now?: Date): { say?: string } => {
+const chosenNote = (state: CallState, clinic: ClinicConfig, lang: CallState['language'], now?: Date): { chosen?: Record<string, string> } => {
   const slot = state.chosen;
   if (!slot) return {};
   const local = localParts(slot.start, clinic.timezone);
   const time = `${String(Math.floor(local.minutes / 60)).padStart(2, '0')}:${String(local.minutes % 60).padStart(2, '0')}`;
-  return { say: ` Before this, the caller chose ${choiceOf(slot, clinic, lang, now)}. Look for it again now with find_slots (from_date ${local.date}, from_time ${time}, provider_id ${slot.providerId}); if it is still free, propose_booking it, so it is read back as a question for their yes. If it was taken meanwhile, say so and offer the times find_slots returns.` };
+  // the time as facts, for the next step (TOOL_CODES: chosen): look for it again, and read it back if it is still free
+  return { chosen: { when: choiceOf(slot, clinic, lang, now), from_date: local.date, from_time: time, provider_id: slot.providerId, visit_type_id: slot.visitTypeId } };
 };
 
 /** What to ask when a date of birth is refused: the one part that is wrong, keeping everything else the caller said. */
-function dobAgain(said: string, now: Date, monthFirst: boolean): string {
+/** What is wrong with a date of birth as said ("it is in the future"), for the voice to say: a fact, never an instruction. */
+function dobAgain(said: string, now: Date, monthFirst: boolean): Record<string, unknown> {
   const problem = dobProblem(said, now, monthFirst ? 'mdy' : 'dmy');
-  return problem
-    ? `Say that ${problem}, and ask them to check the date of birth. Keep the name and phone they already gave; do not ask for them again.`
-    : 'Ask for the date of birth again, month, day and year. Keep the name and phone they already gave; do not ask for them again.';
+  return problem ? { problem } : {};
 }
 
 const northAmerica = (clinic: ClinicConfig) => clinic.phoneNumbers[0]!.startsWith('+1');
@@ -547,8 +505,9 @@ function withPhoneAsGiven(result: ToolResult, rawArgs: unknown, state: CallState
   const digits = phone.replace(/\D/g, '');
   if (state.phoneAsGiven === digits) return result;
   state.phoneAsGiven = digits;
-  const line = `The number they gave is not a whole number here, so it is kept as they gave it. Read it back once, in these words: "${PACKS[state.language].phoneAsGiven({ digits: phone })}" Then carry on; never ask for the number again or for its area code.`;
-  return { ...result, data: { ...result.data, say: [line, typeof result.data.say === 'string' ? result.data.say : ''].filter(Boolean).join(' ') } };
+  // the number read back once, as given (words from the locale table): never asked again, nor its area code
+  const line = PACKS[state.language].phoneAsGiven({ digits: phone });
+  return { ...result, data: { ...result.data, say: joinSaid(line, typeof result.data.say === 'string' ? result.data.say : null) } };
 }
 const sameFirstWord = (spoken: string, firstName: string) => fold(spoken).toLowerCase().split(/\s+/)[0] === fold(firstName).toLowerCase().split(/\s+/)[0];
 const key = (...parts: (string | number)[]) => createHash('sha256').update(parts.join('|')).digest('base64url').slice(0, 32);
@@ -599,7 +558,7 @@ export function whyNot(clinic: ClinicConfig, q: { date: string | null; provider?
     const first = localDateOf(earliestStart(bookingPolicy({ noticeHours: q.noticeHours }, 'assistant'), q.now), clinic.timezone);
     if (!date || date < first) reasons.push(`This visit needs ${q.noticeHours} hours' notice, so the first day it can be booked for is ${first}.`);
   }
-  return reasons.length ? `${reasons.join(' ')} Say this in a few words before the times.` : null;
+  return reasons.length ? reasons.join(' ') : null;
 }
 
 /** The one listed vet a name fits (titles and articles dropped, accents folded): "Dr. Khan", "Vance", "la doctora Mara Vance". Null when none or several fit. */
@@ -620,7 +579,7 @@ export function vetDayAsked(clinic: Pick<ClinicConfig, 'providers'>, text: strin
   const words = new Set(t.replace(/[^a-z\s'-]/g, ' ').split(/\s+/));
   return bookableProviders(clinic.providers).some((p) => normalise(p.name).replace(/[^a-z\s'-]/g, ' ').split(/\s+/).some((w) => w.length > 2 && !TITLES.has(w) && words.has(w)));
 }
-export const VET_DAY_NOTE = 'Whether this vet is in, away, fully booked or free on that day comes only from find_slots with their provider_id and that from_date: call it now and say its say_as. Never work it out from these hours, and never say the clinic is closed on a day the vet works.';
+
 
 /** Words that ask where the clinic is, or for its address or directions (EN/ES). */
 const WHERE = /\b(?:address|where (?:are you|exactly|is the clinic|is your clinic)|where's the clinic|located|location|directions|find you|get there|direcci[oó]n|d[oó]nde (?:est[aá]n|queda|est[aá] la cl[ií]nica)|ubicaci[oó]n|ubicad[oa]s?|c[oó]mo llego|c[oó]mo llegar)\b/i;
@@ -638,6 +597,9 @@ export function specialtyIsTheVisit(specialty: string, clinic: Pick<ClinicConfig
   }));
 }
 
+/** The most document passages a tool result carries (G1); the clinic's own answers are at most 3 too (answersFromFaqs). */
+export const MAX_PASSAGES = 3;
+
 export async function runTool(
   name: ToolName, rawArgs: unknown, state: CallState, ctx: CallContext, backend: Backend, revision = state.revision,
 ): Promise<ToolResult> {
@@ -645,8 +607,14 @@ export async function runTool(
   const { args, filled } = fillFromMemory(name, rawArgs, state.memory, { industry: ctx.clinic.industry, verifiedPatient: !!state.verifiedPatient, callerNumber: ctx.callerNumber, ownerOnFile: state.memory.verified ? state.memory.owner : null, timeZone: ctx.clinic.timezone, petFactsFrom: state.newFromTurn });
   if (filled.length) ctx.log?.info({ call_id: ctx.callId, tool: name, filled_from_memory: filled }, 'arguments filled from the call memory');
   if (args && typeof args === 'object') state.memory.fromToolArgs(name, args as Record<string, unknown>, ctx.clinic, ctx.callerNumber, state.turns.length);
+  const before = askedBefore(state);
   const done0 = await toolCall(name, args, state, ctx, backend, revision);
-  const done = settlePending(name, done0, state);
+  const settled = settlePending(name, done0, state);
+  // the change left waiting for another pet, asked about first (REV-3)
+  const done = state.settleAsk ? withAsk(settled, state.settleAsk) : settled;
+  // the question this result asks, if any, is the one waiting now (G5)
+  noteAsked(name, before, done, state);
+  state.settleAsk = null;
   // what the tools said, for "why?" and for the claim guard (flow/guards.ts)
   const error = done.ok ? null : String((done.data as { error?: unknown }).error ?? 'refused');
   state.toolLog.push({ name, ok: done.ok, error });
@@ -662,18 +630,28 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
   // an empty string for a detail the caller did not give is that detail left out: null, where the tool takes null
   // (a voice model sent "" for "none" and a move's slot search came back invalid_arguments, 2026-11-16)
   // a day no calendar has is said so, never moved to another day (reviewer, T12)
-  if (name === 'find_slots' && rawArgs && typeof rawArgs === 'object' && impossibleDate((rawArgs as { from_date?: unknown }).from_date, ctx.clinic, ctx.now())) {
-    return refuse('invalid_date', `Say, in these words: "${PACKS[state.language].invalidDate({ said: String((rawArgs as { from_date: unknown }).from_date) })}"`);
+  // a day in words where the date goes: the date table, so the next call passes it as YYYY-MM-DD (G6, in place of reading
+  // "tomorrow morning" or "10/02" here; T12 is then never invalid_arguments)
+  const meant = name === 'find_slots' ? slotArgsAsMeant(rawArgs, ctx.clinic, ctx.now()) as { from_date?: unknown; from_time?: unknown } | undefined : undefined;
+  if (meant && notIsoDate(meant.from_date)) {
+    const r = refuse('date_not_iso');
+    return { ...r, data: { ...r.data, days: dateTable(ctx.clinic, ctx.now()) } };
+  }
+  if (meant && typeof meant.from_time === 'string' && meant.from_time.trim() && !/^([01]\d|2[0-3]):[0-5]\d$/.test(meant.from_time.trim())) {
+    return refuse('time_not_iso');
+  }
+  if (name === 'find_slots' && rawArgs && typeof rawArgs === 'object' && impossibleDate((rawArgs as { from_date?: unknown }).from_date)) {
+    return refuse('invalid_date', PACKS[state.language].invalidDate({ said: String((rawArgs as { from_date: unknown }).from_date) }));
   }
   // after the medical line (a question), a request or a booking waits for the caller to answer it: the voice took a
   // callback in the same breath, unasked (the owner's live rerun, 2026-11-26)
   // a staff member's or another client's private details: never given, and no request for the team unless the caller asks
   // for one in their words or says yes to the offer (the faithful live run filed a callback unasked)
   if ((name === 'create_callback' || name === 'create_refill_request') && requestHeldForPrivacy(state)) {
-    return refuse('ask_first', 'Not yet: the caller asked for someone\'s private details, which are never given, and did not ask for a callback. Say in a few words that you can\'t share that, and offer to take a message for the team if they want one; take it only on their yes.');
+    return refuse('ask_first', PACKS[state.language].tool.privateDetails);
   }
   if (ASK_FIRST.has(name) && state.medicalOfferOpen) {
-    return refuse('ask_first', `Not yet: the caller has not answered your offer. If you have not said it, say, word for word: "${PACKS[state.language].medicalRefusal}" Then wait for their answer, and take a callback or book only for what they choose.`);
+    return refuse('ask_first', PACKS[state.language].medicalRefusal);
   }
   // a vet's name or a day in words for find_slots passes the schema as a string: read as meant first (T12)
   const first = schema.safeParse(name === 'find_slots' ? slotArgsAsMeant(rawArgs, ctx.clinic, ctx.now()) : rawArgs);
@@ -685,7 +663,7 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
     const raw = (rawArgs && typeof rawArgs === 'object' ? rawArgs : {}) as Record<string, unknown>;
     const fields = parsed.error.issues.map((i) => { const k = String(i.path[0] ?? ''); const v = raw[k]; return `${i.path.join('.') || 'args'}:${i.code}:${v === null ? 'null' : Array.isArray(v) ? 'array' : typeof v}`; });
     ctx.log?.warn({ call_id: ctx.callId, tool: name, invalid_fields: fields }, 'tool arguments did not fit');
-    const r = refuse('invalid_arguments', `These arguments do not fit the tool (${parsed.error.issues.map((i) => i.path.join('.')).filter(Boolean).join(', ') || 'their shape'}). Call it again with what the caller already said; ask the caller only for a detail they have not given yet.`);
+    const r = refuse('invalid_arguments');
     return { ...r, data: { ...r.data, invalid_fields: fields } };
   }
   // an animal's red flag waits for the caller's answer to the one question: no times or booking for that pet until then
@@ -700,24 +678,24 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
     const sign = detectEmergencies(state.lastTurn('caller'), trade.emergency?.phrases).some((m) => m.kind !== 'general');
     if (!sign && (asksEmergencyHandling(asked) || asksEmergencyHandling(state.lastTurn('caller')) || justAsking(state.lastTurn('caller')))) state.emergencyCase = null;
     // the question already said is never said again: it was doubled in one turn (R2)
-    else if (flagged.saidAtMs !== null) return refuse('emergency_question', 'The caller has not answered whether this is still an emergency yet: wait for their answer. Do not ask it again, and say nothing about hours, the clinic or the emergency handling until they answer.');
-    else return refuse('emergency_question', `Not yet: the caller has not answered whether this is still an emergency. Ask it now, word for word: "${EMERGENCY_LINES.question(state.language)}" and wait for the answer. Say nothing about hours, the clinic or the emergency handling until then.`);
+    else if (flagged.saidAtMs !== null) return refuse('emergency_question');
+    else return refuse('emergency_question', EMERGENCY_LINES.question(state.language));
   }
   if (trade.identity === 'pet' && flagged && flagged.kind !== 'borderline' && (flagged.stage === 'flagged' || flagged.stage === 'asked') && WAITS_FOR_ANSWER.has(name)
     && aboutPetInDanger(name, parsed.data as Record<string, unknown>, state, flagged.pet)) {
-    return refuse('pet_flagged', `The caller has not yet answered whether this is still an emergency. Do not look for times or book for ${flagged.pet?.name ?? 'this pet'}. If the question has not been asked, ask it now, word for word: "${EMERGENCY_LINES.question(state.language)}" and wait for the answer.`);
+    return refuse('pet_flagged', EMERGENCY_LINES.question(state.language));
   }
   if (state.emergencyLocked && !EMERGENCY_ALLOWED.has(name)) {
-    if (trade.identity !== 'pet') return refuse('emergency_in_progress', `Do not continue the task. Repeat that if this is an emergency they should call ${emergencyNumberFor(ctx.clinic, state.language)}.`);
+    if (trade.identity !== 'pet') return refuse('emergency_in_progress', PACKS[state.language].tool.callIfEmergency({ number: emergencyNumberFor(ctx.clinic, state.language) }));
     // where to take the animal comes first, and is said once (two test calls repeated the hospital four times)
-    if (!state.emergencyScriptSaid) return refuse('emergency_in_progress', 'Do not continue the task yet. Say where to take the animal now, once, and that a person in danger should call ' + emergencyNumberFor(ctx.clinic, state.language) + '.');
+    if (!state.emergencyScriptSaid) return refuse('emergency_in_progress');
     // After the pet warning has been said once, never a loop (a tester clinic, 2026-11-03): finding who they are and another pet's
     // needs go on as usual; a routine visit for the pet in danger stays refused, with the next step, the team now or an
     // urgent request for them. The hospital again only when the caller asks for it.
     if (aboutPetInDanger(name, parsed.data as Record<string, unknown>, state)) {
       // the caller said it is no longer an emergency: the one line to confirm it, not the next step (note 49 B1)
       const c = state.emergencyCase;
-      if (c?.confirming) return refuse('emergency_confirm', `Not yet: the caller was asked to confirm it is no longer an emergency. If you have not asked yet, ask word for word: "${EMERGENCY_LINES.clearConfirm(state.language, c.pet?.name ?? null)}" Then wait for their answer; booking works once they confirm.`);
+      if (c?.confirming) return refuse('emergency_confirm', EMERGENCY_LINES.clearConfirm(state.language, c.pet?.name ?? null));
       return petEmergencyNextStep(state, ctx);
     }
   }
@@ -726,35 +704,32 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
   if (name === 'transfer_call' && (parsed.data as { target?: unknown }).target === 'on_call' && state.emergencyLocked && trade.identity === 'pet'
     && [...state.emergencyKinds].every((k) => isPetEmergency(k) || k === 'general')) {
     return state.emergencyScriptSaid ? petEmergencyNextStep(state, ctx)
-      : refuse('emergency_in_progress', 'Do not transfer. Say where to take the animal now, once, and that a person in danger should call ' + emergencyNumberFor(ctx.clinic, state.language) + '.');
+      : refuse('emergency_in_progress');
   }
   // an animal's emergency goes where the emergency machine sends it (the clinic's mode, after the caller's answer), never
   // through the voice model's own transfer: a live run on path A put callers through to the on-call line in refer mode and
   // after a clear no (batch 1b matrix)
   if (name === 'transfer_call' && (parsed.data as { target?: unknown }).target === 'on_call' && trade.identity === 'pet' && flagged) {
-    if (flagged.stage === 'cleared') return refuse('emergency_cleared', 'The caller said it is not an emergency now. Do not transfer. Carry on with what they want; if it comes back, the clinic\'s line was already said.');
-    if (flagged.stage === 'escalated') return state.emergencyScriptSaid ? petEmergencyNextStep(state, ctx) : refuse('emergency_in_progress', 'Do not transfer: the emergency is already being handled. Say only the line you were given.');
-    return refuse('pet_flagged', `The caller has not yet answered whether this is still an emergency. Do not transfer. If the question has not been asked, ask it now, word for word: "${EMERGENCY_LINES.question(state.language)}" and wait for the answer.`);
+    if (flagged.stage === 'cleared') return refuse('emergency_cleared');
+    if (flagged.stage === 'escalated') return state.emergencyScriptSaid ? petEmergencyNextStep(state, ctx) : refuse('emergency_in_progress');
+    return refuse('pet_flagged', EMERGENCY_LINES.question(state.language));
   }
   if (WRITE_TOOLS.has(name) && revision !== state.revision) {
-    return refuse('superseded', 'The caller has asked for something else since; do not act on this request.');
+    return refuse('superseded');
   }
   // a pet's visits only once it is found by its owner, its name and the phone: the number alone, or the owner's name, is not enough
   if (name === 'visit_summary' && !state.verifiedPatient) {
-    return refuse('not_verified', 'Nothing about a pet\'s visits can be said before the pet is found. Find it first with verify_caller (the owner\'s first name, the pet\'s name, the phone), asking only for what the caller has not said yet; say nothing about any visit until then.');
+    return refuse('not_verified');
   }
   // the record (next and last visit, the usual vet) only for a caller the number knows: caller ID, or the owner's name matched
   if (name === 'visit_summary' && trade.identity === 'pet' && !state.memory.verified) {
-    return refuse('not_verified', 'Details from the pet\'s record (its visits, its vet) are given only once the pet is found under the owner\'s number and name. Say, kindly and in a few words, the real reason: for privacy you can only go into a pet\'s details once you have found them under the owner\'s number and name. Then say you can still book, move or cancel a visit, or have the team call back. Never say a name from the records.');
+    return refuse('not_verified', PACKS[state.language].tool.recordsPrivacy);
   }
   if (PATIENT_TOOLS.has(name) && !state.verifiedPatient) {
     // a time the caller chose before the pet or patient is found is kept, and read back once they are
     const chosen = name === 'propose_booking' ? state.offered.get(String((parsed.data as { slot_id?: unknown }).slot_id)) : undefined;
     if (chosen) state.chosen = chosen;
-    const keep = chosen ? `The caller chose ${choiceOf(chosen, ctx.clinic, state.language, ctx.now())}: that choice is kept, and the backend says how to book it once ${trade.identity === 'pet' ? 'the pet is found or added' : 'they are found or added'}. Say you will book it right after that, never that it is done or taken care of. ` : '';
-    return refuse('identity_required', keep + (trade.identity === 'pet'
-      ? 'Before that, find the pet with verify_caller, or add it with register_patient when the caller said it is new, asking only for what the caller has not said yet (the owner\'s first name, the pet\'s name).'
-      : 'Before that, ask for the caller\'s full name and date of birth.'));
+    return refuse('identity_required', null, chosen ? { chosen: choiceOf(chosen, ctx.clinic, state.language, ctx.now()) } : {});
   }
   // a visit the clinic does not offer is said so at any hour: closed or not, it is never booked here (2026-11-16)
   if (name === 'find_slots' && !ctx.clinic.visitTypes.some((v) => v.id === (parsed.data as { visit_type_id?: unknown }).visit_type_id)) {
@@ -764,7 +739,7 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
   // times are looked up either, so none is ever read out and then refused. A cancellation
   // still goes ahead: it frees a slot and needs no one's judgement.
   if ((name === 'find_slots' || name === 'propose_booking') && ctx.clinic.afterHours === 'requests' && !isOpen(ctx.clinic, ctx.now())) {
-    return refuse('after_hours', 'The clinic is closed and books during opening hours only. Do not offer any times. Say so, and offer to take a request for the team to call back in the morning with create_callback: what they want, and the best number. Cancelling an existing visit is still fine.');
+    return refuse('after_hours', PACKS[state.language].tool.afterHours);
   }
   const { clinic } = ctx;
   const args = parsed.data as Record<string, unknown>;
@@ -843,28 +818,48 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
    * the one they meant ("it" right after a booking is the visit just booked), or else the question naming each (a test
    * call, 2026-11-16, moved and cancelled the wrong visits). Null when this is the one, or the pet has only one.
    */
-  const notPicked = (target: { id: string; start: Date }, upcoming: { id: string; start: Date }[], change: 'move' | 'cancel'): ToolResult | null => {
+  const notPicked = (target: UpcomingVisit, upcoming: UpcomingVisit[], change: 'move' | 'cancel', picked?: unknown): ToolResult | null => {
     // a pet's visits (the call bugs were a vet's); a person's own visits keep the rules they had
     if (upcoming.length < 2 || trade.identity !== 'pet') return null;
-    const meant = visitMeant(state, upcoming, clinic.timezone, ctx.now(), clinic.providers);
+    // the visit as the voice says the caller picked it (by its vet, date or time, in their own words): code checks the words
+    // are the caller's and pick exactly that visit (G6); the words read alone only when the voice gave no pick
+    const meant = pickedVisit(picked, upcoming) ?? visitMeant(state, upcoming, clinic.timezone, ctx.now(), clinic.providers);
     if (meant?.id === target.id) return null;
-    const again = change === 'move' ? 'propose_booking again with replaces_appointment_id' : 'propose_cancellation again with appointment_id';
-    const verb = change === 'move' ? 'moved' : 'cancelled';
     const meantVisit = meant ? upcoming.find((a) => a.id === meant.id) : undefined;
     if (meant && meantVisit) {
       // the visit they mean, and nothing about why: told the reason ("the visit booked on this call"), the voice said it
       // ("I'll cancel the one booked on this call instead", T5, a tester's call 2026-11-24)
-      return refuse('which_visit', `Not ${when(target.start)}: the caller means ${when(meantVisit.start)}. Call ${again} ${meant.id} now, saying nothing before it: its read-back names the visit. A visit the caller did not pick is never ${verb}.`);
+      return refuse('which_visit', null, { meant: meant.id, meant_when: when(meantVisit.start) });
     }
     const sorted = [...upcoming].sort((a, b) => a.start.getTime() - b.start.getTime());
     const pet = trade.identity === 'pet' ? state.verifiedPatient?.firstName ?? null : null;
     const line = whichVisitLine(lang, change, pet, sorted.map((a) => when(a.start)));
-    return refuse('which_visit', `Say, in these words: "${line}" Then call ${again} of the one they pick: ${sorted.map((a) => `${when(a.start)} (${a.id})`).join(', ')}. A visit the caller did not pick is never ${verb}.`);
+    return refuse('which_visit', line);
+  };
+  /** The one visit a `picked_visit` names, when its words are the caller's and pick exactly one; null otherwise. */
+  const pickedVisit = (picked: unknown, upcoming: UpcomingVisit[]): { id: string } | null => {
+    const p = picked && typeof picked === 'object' ? picked as { by?: unknown; said?: unknown } : null;
+    if (!p || typeof p.said !== 'string' || !quoteInWords(p.said, state.lastTurn('caller', 3))) return null;
+    const said = p.said;
+    const picks = (a: UpcomingVisit) => (p.by === 'time' ? saysClockTime(said, a.start, clinic.timezone)
+      : p.by === 'date' ? saysVisitDay(said, a.start, clinic.timezone, ctx.now())
+      : p.by === 'vet' ? !!a.providerId && vetsNamedIn(said, clinic.providers, state.memory.pets).has(a.providerId) : false);
+    const matching = upcoming.filter(picks);
+    return matching.length === 1 ? { id: matching[0]!.id } : null;
   };
   // A change waiting for a yes that a new proposal replaces is dropped silently: the new read-back is all the caller hears.
   // Told to say that the old one "will not be done", the voice said "The earlier tentative change won't be used" and "I
   // can't finalize the booking from here. Please contact the clinic directly" for a time it could book (T2, T5, a
   // tester's call 2026-11-24).
+
+  /**
+   * G8 (REV-4): the visit a move or a swap was read back for is no longer as it was (the team moved or cancelled it):
+   * nothing changed, the call forgets that visit (a fresh look finds where it is now), and the caller hears one short line.
+   */
+  const visitChanged = (appointmentId: string, pet: string | null): ToolResult => {
+    if (state.memory.visit?.appointmentId === appointmentId) { state.memory.visit = null; state.memory.visitAtTurn = null; }
+    return refuse('visit_changed', visitChangedLine(lang, trade.identity === 'pet' ? pet : null));
+  };
 
   /** A visit given to another pet: cancelled for the first, booked for the other at the same time, one text (T8). */
   const commitSwap = async (pending: Extract<NonNullable<CallState['pending']>, { kind: 'book' }> & { swap: NonNullable<Extract<NonNullable<CallState['pending']>, { kind: 'book' }>['swap']> }, noText: boolean): Promise<ToolResult> => {
@@ -872,9 +867,11 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
     state.pending = null;
     // one step, in one transaction: the other pet's visit is booked and this one cancelled together, or nothing changes
     // (reviewer, T8: a cancel, then a booking, then an unchecked re-booking if it failed)
-    const booked = await backend.scheduler.book(clinic.id, { patientId: swap.toPatient.id, slot, callId: ctx.callId, idempotencyKey: key(ctx.callId, 'swap', swap.fromAppointmentId, pending.seq), replacesAppointmentId: swap.fromAppointmentId, replacesPatientId: swap.fromPatient.id });
-    if (booked.status === 'patient_busy') return refuse('patient_busy', `Say, in a few words, that ${swap.toPatient.firstName} already has a visit at that time, so nothing was changed and ${swap.fromPatient.firstName} keeps it. Offer another time for ${swap.toPatient.firstName}.`);
-    if (booked.status !== 'booked' && booked.status !== 'already_done') return refuse('swap_failed', `Say, in a few words, that it could not be moved and nothing was changed: ${swap.fromPatient.firstName} keeps the visit. Offer another time for ${swap.toPatient.firstName}.`);
+    // only the visit as it was read back (G8): moved or cancelled by the team since, nothing changes
+    const booked = await backend.scheduler.book(clinic.id, { patientId: swap.toPatient.id, slot, callId: ctx.callId, idempotencyKey: key(ctx.callId, 'swap', swap.fromAppointmentId, pending.seq), replacesAppointmentId: swap.fromAppointmentId, replacesPatientId: swap.fromPatient.id, expectedStartsAt: slot.start, expectedProviderId: slot.providerId });
+    if (booked.status === 'visit_changed') return visitChanged(swap.fromAppointmentId, swap.fromPatient.firstName);
+    if (booked.status === 'patient_busy') return refuse('patient_busy', PACKS[lang].tool.swapBusy({ to: swap.toPatient.firstName, from: swap.fromPatient.firstName }));
+    if (booked.status !== 'booked' && booked.status !== 'already_done') return refuse('swap_failed', PACKS[lang].tool.swapFailed({ from: swap.fromPatient.firstName }));
     // the first pet's visit was no longer there to give: the other pet has the time, and the caller is told so
     const oldGone = booked.status === 'booked' && !booked.replaced;
     if (!oldGone) await emit({ type: 'appointment.cancelled', key: swap.fromAppointmentId, data: { appointmentId: swap.fromAppointmentId, patientId: swap.fromPatient.id, by: 'assistant', callId: ctx.callId, reason: 'patient_asked' } });
@@ -888,7 +885,7 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
     state.outcome = 'booked';
     const textTo = booked.status === 'booked' ? await confirmByText('booking_confirmed', a.start, a.id, { providerId: a.providerId, visitTypeId: a.visitTypeId }, noText) : null;
     state.done.push(`moved to another pet: ${pending.readback}`);
-    return { ok: true, data: { booked: true, appointment_id: a.id, when: pending.readback, confirmation_text: textNote(textTo), spoken: pack.spoken.done({ kind: 'rescheduled', textTo, then: pack.spoken.anythingElse }), ...(oldGone ? { say: `${swap.toPatient.firstName} now has the visit; ${swap.fromPatient.firstName}'s was no longer booked. Say both in a few words.` } : {}) } };
+    return { ok: true, data: { booked: true, appointment_id: a.id, when: pending.readback, confirmation_text: textNote(textTo), spoken: pack.spoken.done({ kind: 'rescheduled', textTo, then: pack.spoken.anythingElse }), ...(oldGone ? { } : {}) } };
   };
 
   switch (name) {
@@ -896,57 +893,62 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
       if (trade.identity === 'pet') return verifyPet(args, state, ctx, backend, lang);
       // the number on their file, as they said it, or else the number they are calling from
       const phone = heardPhone(clinic, args.phone) ?? ctx.callerNumber;
-      if (!phone) return refuse('phone_required', 'Ask for the phone number on their file, with the area code.');
+      if (!phone) return refuse('phone_required', PACKS[state.language].tool.phoneOnFile);
       // numeric dates are month first only in North America
       const dob = parseDob(String(args.date_of_birth), ctx.now(), northAmerica(clinic) ? 'mdy' : 'dmy');
-      if (!dob) return refuse('unclear_date_of_birth', dobAgain(String(args.date_of_birth), ctx.now(), northAmerica(clinic)));
+      if (!dob) return refuse('unclear_date_of_birth', null, dobAgain(String(args.date_of_birth), ctx.now(), northAmerica(clinic)));
       // the patient already verified: nothing to do. Someone else (a parent's second child) is checked like anyone
       const current = state.verifiedPatient;
       if (current && current.dob === dob && sameFirstWord(String(args.full_name), current.firstName)) return { ok: true, data: { verified: true, first_name: current.firstName } };
       if (state.verifyAttempts >= MAX_VERIFY_ATTEMPTS) {
-        return refuse('too_many_attempts', 'Offer to have the front desk call them back, and take a callback number.');
+        return refuse('too_many_attempts', PACKS[state.language].tool.tooManyAttempts);
       }
       const tried = identityKey(String(args.full_name), dob, phone.replace(/\D/g, '').slice(-10));
       if (state.identitiesTried.has(tried)) return triedAgain(state, 'the patient');
       const found = await backend.patients.findByIdentity(clinic.id, String(args.full_name), dob, phone);
       if (found.status === 'found') {
-        if (current?.id !== found.patient.id) { state.pending = null; state.offered.clear(); }
+        switchPatient(state, found.patient.id);
         state.verifiedPatient = found.patient;
         state.newFromTurn = state.turns.length;
         return { ok: true, data: { verified: true, first_name: found.patient.firstName, age: ageOn(found.patient.dob, localDateOf(ctx.now(), clinic.timezone)), ...chosenNote(state, clinic, lang, ctx.now()) } };
       }
       state.verifyAttempts++;
-      if (found.status === 'ambiguous') return refuse('needs_staff', 'Say you need a colleague to confirm their record, and offer a callback.');
+      if (found.status === 'ambiguous') return refuse('needs_staff', PACKS[state.language].tool.needsStaff);
       state.notFound = true;
       state.identitiesTried.add(tried);
       // same answer for "no such patient", "wrong DOB" and "wrong phone": never confirm a record exists
-      return refuse('not_verified', `Say you could not find a match. ${state.identitiesTried.size > 1 ? 'They have given these details before: do not ask again whether they are new.' : 'If they have not said whether they are new to the clinic, ask that first: someone new is added with register_patient.'} Someone who is not new is asked to spell their last name and repeat their date of birth and the phone number on their file, one detail at a time. ${triesLeft(state)}`);
+      return refuse('not_verified', PACKS[state.language].tool.notFound);
     }
 
     case 'register_patient': {
       if (trade.identity === 'pet') return registerPet(args, state, ctx, backend, emit, lang);
       // a new patient is added only after the check found nobody, and never as a way round its limit
-      if (!state.notFound) return refuse('verify_first', 'First look them up with verify_caller: name, date of birth and the phone on file.');
-      if (state.verifyAttempts >= MAX_VERIFY_ATTEMPTS) return refuse('too_many_attempts', 'Offer to have the front desk call them back, and take a callback number.');
-      if (state.registrations >= MAX_REGISTRATIONS) return refuse('too_many_registrations', 'Say the front desk will help with anyone else, and offer a callback.');
+      if (!state.notFound) return refuse('verify_first');
+      if (state.verifyAttempts >= MAX_VERIFY_ATTEMPTS && state.confirmWrite?.tool !== 'register_patient') return refuse('too_many_attempts', PACKS[state.language].tool.tooManyAttempts);
+      if (state.registrations >= MAX_REGISTRATIONS) return refuse('too_many_registrations', PACKS[state.language].tool.othersByDesk);
       const phone = heardPhone(clinic, args.phone) ?? ctx.callerNumber;
       if (!phone) return refuse('phone_required', askPhone(lang, false));
       const dob = parseDob(String(args.date_of_birth), ctx.now(), northAmerica(clinic) ? 'mdy' : 'dmy');
-      if (!dob) return refuse('unclear_date_of_birth', dobAgain(String(args.date_of_birth), ctx.now(), northAmerica(clinic)));
+      if (!dob) return refuse('unclear_date_of_birth', null, dobAgain(String(args.date_of_birth), ctx.now(), northAmerica(clinic)));
       const today = localDateOf(ctx.now(), clinic.timezone);
       const age = ageOn(dob, today);
       const guardian = (args.guardian_name as string | null)?.trim() || null;
-      if (age < 18 && !guardian) return refuse('guardian_required', 'They are under 18: ask for the name of the parent or guardian.');
+      if (age < 18 && !guardian) return refuse('guardian_required', PACKS[state.language].tool.guardianName);
       const first = String(args.first_name).trim();
       const last = String(args.last_name).trim();
       const gender = args.gender as Gender;
+      // read back and added only on the caller's clear yes to it (CF1)
+      const gate = writeGate(state, 'register_patient', 'register', keyOf(first, last, dob, gender, phone, guardian), args.caller_answer, () => ({
+        readback: pack.tool.registerPatientReadback({ name: `${first} ${last}`, born: dob }), stillAsk: pack.tool.stillRegister({ pet: first }),
+      }), () => refuse('wants_change', pack.whatToChange));
+      if (!gate.go) return gate.result;
       const result = await backend.patients.register(clinic.id, { firstName: first, lastName: last, dob, gender, phone, guardianName: guardian, callId: ctx.callId });
-      if (result.status === 'limited') return refuse('daily_registration_limit', 'Say the front desk will help add anyone else, and offer a callback.');
-      if (state.verifiedPatient?.id !== result.patient.id) { state.pending = null; state.offered.clear(); }
+      if (result.status === 'limited') return refuse('daily_registration_limit', PACKS[state.language].tool.othersByDesk);
+      switchPatient(state, result.patient.id);
       state.verifiedPatient = result.patient;
       state.newFromTurn = state.turns.length;
       // the same details as someone on file: as good as a verification, and counted like one, so it is no way round the limit
-      if (result.status === 'exists') { state.verifyAttempts++; return { ok: true, data: { verified: true, first_name: result.patient.firstName, age, already_a_patient: true, say: `They are already a patient here: carry on as for any patient.${chosenNote(state, clinic, lang, ctx.now()).say ?? ''}` } }; }
+      if (result.status === 'exists') { state.verifyAttempts++; return { ok: true, data: { verified: true, first_name: result.patient.firstName, age, already_a_patient: true, ...chosenNote(state, clinic, lang, ctx.now())} }; }
       state.registrations++;
       // the front desk checks every patient the assistant adds
       const task = await backend.tasks.create(clinic.id, {
@@ -961,21 +963,21 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
       });
       if (task.created) await emit({ type: 'request.created', key: task.id, data: { requestId: task.id, number: task.number, type: 'review', patientId: result.patient.id, callId: ctx.callId } });
       const newVisits = clinic.visitTypes.filter((v) => v.audience !== 'existing').map((v) => localName(v, lang));
-      return { ok: true, data: { registered: true, first_name: first, age, say: `They are now registered as a new patient. A first visit is usually ${newVisits.find((v) => /new/i.test(v)) ?? newVisits[0]}: ${state.chosen ? `use it for the time they chose.${chosenNote(state, clinic, lang, ctx.now()).say}` : `look for its times now, with any provider, unless they asked for something else (${newVisits.join(', ')}). Do not ask which provider.`}` } };
+      return { ok: true, data: { registered: true, first_name: first, age, first_visit: newVisits.find((v) => /new/i.test(v)) ?? newVisits[0] } };
     }
 
     case 'get_clinic_info': {
       const question = String(args.question);
       // a greeting or "how are you?" alone: answered in kind, never with the hours (call quality Q10, 2026-11-18)
       if (isSmallTalk(state.lastTurn('caller')) && (isSmallTalk(question) || /^(?:greeting|small talk|how are you)$/i.test(question.trim()))) {
-        return { ok: true, data: { spoken: pack.spoken.smallTalk, say: `They only greeted you or asked how you are. Say, in these words: "${pack.spoken.smallTalk}" Say nothing about the time, the hours or the clinic.` } };
+        return { ok: true, data: { spoken: pack.spoken.smallTalk} };
       }
       // texts that are not arriving are not a question about the clinic: where texts go, once a turn (2026-11-16: the
       // caller heard the address). Asked again in the same turn, it answers the rest of what they asked
       if ((saysTextsNotArriving(question) || saysTextsNotArriving(state.lastTurn('caller'))) && !state.guardsSaid.has(`no_texts_info:${state.turns.length}`)) {
         state.guardsSaid.add(`no_texts_info:${state.turns.length}`);
         const note = textsNotArrivingNote(state, clinic);
-        return { ok: true, data: { spoken: /"([^"]+)"/.exec(note)![1]!, say: `${note} If they also asked something about the clinic, call get_clinic_info again with just that.` } };
+        return { ok: true, data: { spoken: /"([^"]+)"/.exec(note)![1]!} };
       }
       // the medical-advice rule wins over anything the FAQ or a document says. It checks
       // what the caller said too: the model may pass on a question it has softened
@@ -987,13 +989,14 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
       if (!whichVet && (isMedicalQuestion(meaning(question)) || isMedicalQuestion(meaning(state.recentCallerText()), { quantities: false }))) return MEDICAL(state);
       // not about the clinic (the weather, how the assistant is made): the one polite line, nothing searched (batch 2)
       const outOfScope = outOfScopeLine(question);
-      if (outOfScope && !whichVet) return { ok: true, data: { passages: [], say: `Say exactly: "${outOfScope}"` } };
+      if (outOfScope && !whichVet) return { ok: true, data: { passages: [], out_of_scope: true, spoken: outOfScope } };
       const hours = todaysHoursLine(callFacts(clinic, ctx.now(), null));
       const topic = topicOf(question, clinic.name);
       // the clinic's own answers, the specific before the broad, one for each thing asked (note 52 B1)
       const found = answersFromFaqs(clinic.faqs, topic);
       const answer = found[0] ?? null;
-      const passages = !answer && backend.knowledge ? await backend.knowledge.search(clinic.id, topic) : [];
+      // at most 3 document passages: more never fit in a sentence or two, and made results too long to send (G1)
+      const passages = !answer && backend.knowledge ? (await backend.knowledge.search(clinic.id, topic)).slice(0, MAX_PASSAGES) : [];
       // a question about the clinic (its hours, doctors, visits, or its own answers) is a call the assistant handled
       if (state.outcome === 'abandoned') state.outcome = 'info';
       // an answer from the clinic's own list may be texted afterwards, by its id
@@ -1014,7 +1017,8 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
       const people = bookableProviders(clinic.providers).filter((p) => p.kind !== 'room');
       // a day or a date with it ("who is the vet on Friday?"): only the vets in that day, by their hours and time off,
       // never the whole list (reviewer, T6). Whether one is fully booked is find_slots' to say
-      const dayAsked = vetsAsked ? dayWordIn(asked, clinic, ctx.now()) : null;
+      // the day comes from the model as YYYY-MM-DD ("13/02" is the model's to read as a date; REV-7), checked here
+      const dayAsked = vetsAsked && typeof args.date === 'string' && !impossibleDate(args.date) ? args.date : null;
       const inThatDay = dayAsked ? people.filter((p) => bookableWindows(clinic, p, dayAsked).windows.length > 0 && !awayOn(p, dayAsked)) : null;
       const vetsLine = inThatDay
         ? PACKS[lang].vetsOnDay({ day: PACKS[lang].fullDay(dayAsked!), vets: inThatDay.map((p) => providerName(p, lang)), pets: trade.identity === 'pet' })
@@ -1046,7 +1050,7 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
           ...(ownAnswer ? { answer_voice: 'This is the clinic\'s own answer and you speak for the clinic: say it as "we" and "our" ("Yes, we offer ..."), never "they" or "the clinic".' } : {}),
           ...(offer ? { text_offer: offer.note } : {}),
           // more than one thing asked ("boarding and grooming?"): each has its own answer, and each is said
-          ...(ownAnswer && found.length > 1 ? { answers: found.map((f) => ({ question: f.question, answer: f.answer, source: f.id })), answers_note: 'The clinic\'s own answers, one for each thing they asked: answer each from its own answer. Never answer one from another\'s answer or from the visit types.' } : {}),
+          ...(ownAnswer && found.length > 1 ? { answers: found.map((f) => ({ question: f.question, answer: f.answer, source: f.id }))} : {}),
           ...(clinic.address ? { address: clinic.address } : {}), ...(clinic.website ? { website: clinic.website } : {}),
           // the clinic's own line, the one its clients know, for "what's your number?"
           phone: callUsNumber(clinic),
@@ -1066,8 +1070,8 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
           // which vet sees what: the vets' listed specialties and animals, said as clinic information; the medical side is the team's
           // "is Dr. Vance in on Tuesday?": the vet's day from the schedule, never worked out from these hours (live runs said
           // "she's away Friday" of a vet who was fully booked, and "the clinic is closed on Sundays" of a vet who works them)
-          ...(vetDayAsked(clinic, `${question} ${state.lastTurn('caller')}`) ? { vet_day: VET_DAY_NOTE } : {}),
-          ...(whichVet ? { which_vet: `Answer from the providers' listed specialties and the animals they see, in a sentence or two ("Dr. Green's listed specialty is dermatology"). Say plainly that the team decides the medical side; say nothing about the condition itself. If none is listed for it, say so and offer a visit with any of them.` } : {}),
+          ...(vetDayAsked(clinic, `${question} ${state.lastTurn('caller')}`) ? { vet_day: true } : {}),
+          ...(whichVet ? { which_vet: true} : {}),
           ...(currentOffers(clinic, today).length ? { current_offers: currentOffers(clinic, today) } : {}),
           ...(clinic.requestTopics?.length ? { request_topics: requestTopicFacts(clinic) } : {}),
           // what may be texted on request: offered only after the caller has heard it
@@ -1077,9 +1081,9 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
           // test call heard "the information returned is only an address")
           // "what can I book?": the visits by name, in the caller's language, unless the clinic's own answer covers it (2026-11-16)
           ...(visitsLine ? { visits_answer: visitsLine } : {}),
-          ...(vetsLine && !visitsLine ? { spoken: vetsLine, say: 'They asked about the vets: say spoken as written, once, then ask how you can help. Nothing more about them.' } : {}),
-          ...(visitsLine ? { say: 'They asked what they can book: say visits_answer as written, in a sentence or two, then take their pick to find_slots. A visit booked_by the team is a request for the team, never a time.' }
-            : !answer && !passages.length && !vetsLine ? { say: `Answer from one of these facts in a sentence or two if it answers the question. If none does, say: "${NO_INFORMATION}" Never tell the caller what these facts include or leave out.` } : {}),
+          ...(vetsLine && !visitsLine ? { spoken: vetsLine} : {}),
+          ...(visitsLine ? { }
+            : !answer && !passages.length && !vetsLine ? { no_answer: true } : {}),
         },
       };
     }
@@ -1088,9 +1092,9 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
       const question = String(args.question);
       if (isMedicalQuestion(question) || isMedicalQuestion(state.recentCallerText(), { quantities: false })) return MEDICAL(state);
       const outOfScope = outOfScopeLine(question);
-      if (outOfScope) return { ok: true, data: { passages: [], say: `Say exactly: "${outOfScope}"` } };
+      if (outOfScope) return { ok: true, data: { passages: [], out_of_scope: true, spoken: outOfScope } };
       const topic = topicOf(question, clinic.name);
-      const passages = backend.knowledge ? await backend.knowledge.search(clinic.id, topic) : [];
+      const passages = backend.knowledge ? (await backend.knowledge.search(clinic.id, topic)).slice(0, MAX_PASSAGES) : [];
       if (!passages.length) {
         // the clinic's own common questions (the address, parking) answer it as well as a document would
         const found = answersFromFaqs(clinic.faqs, topic);
@@ -1098,16 +1102,16 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
         if (answer) {
           for (const f of found) state.answersGiven.add(f.id);
           if (state.outcome === 'abandoned') state.outcome = 'info';
-          return { ok: true, data: { passages: [], answer: answer.answer, source: answer.id, ...(found.length > 1 ? { answers: found.map((f) => ({ question: f.question, answer: f.answer, source: f.id })) } : {}), say: `This is one of the clinic's common questions. If it answers theirs, answer from it in a sentence or two, in the caller's language; if not, say: "${NO_INFORMATION}" Never add advice of your own.` } };
+          return { ok: true, data: { passages: [], answer: answer.answer, source: answer.id, ...(found.length > 1 ? { answers: found.map((f) => ({ question: f.question, answer: f.answer, source: f.id })) } : {})} };
         }
-        return { ok: true, data: { passages: [], say: `Nothing in the clinic's documents answers this. For the hours, the address or the ${trade.identity === 'pet' ? 'vets' : 'doctors'}, use get_clinic_info. Otherwise say: "${NO_INFORMATION}" Offer to take a callback.` } };
+        return { ok: true, data: { passages: [], no_answer: true } };
       }
       if (state.outcome === 'abandoned') state.outcome = 'info';
       return {
         ok: true,
         data: {
           passages: passages.map((p) => ({ title: p.title, text: p.text })),
-          say: 'Answer only from these passages, in a sentence or two, in the caller\'s language. If they do not answer the question, say you do not have that information and offer a callback. Never add advice of your own.',
+          
         },
       };
     }
@@ -1120,15 +1124,15 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
         // why, the notice the clinic set, then both next steps (a test call asked for surgery and heard only "not the surgery itself")
         const related = relatedBookable(clinic, visitType);
         const line = PACKS[lang].teamBooks({ visit: localName(visitType, lang), notice: visitType.noticeHours ? noticeWords(visitType.noticeHours) : null, related: related ? localName(related, lang) : null });
-        return refuse('staff_books', `Say, in these words: "${line}" A request: create_callback with topic "${localName(visitType, lang)}", and in the reason the pet and the timing they want.${related ? ` The other visit: find_slots with visit_type_id ${related.id}.` : ''}`);
+        return refuse('staff_books', line);
       }
       const patient = state.verifiedPatient;
       // a caller who said they (or the pet) are new is looked for with a new patient's visit from the start, so a time they pick still fits once they are added
       if ((patient?.isNew || (!patient && state.saidNew() === 'new')) && visitType.audience === 'existing') {
-        return refuse('new_patient_visit_type', `New patients book one of these first: ${clinic.visitTypes.filter((v) => v.audience !== 'existing').map((v) => localName(v, lang)).join(', ')}.`);
+        return refuse('new_patient_visit_type', PACKS[lang].tool.newPatientVisits({ visits: clinic.visitTypes.filter((v) => v.audience !== 'existing').map((v) => localName(v, lang)) }));
       }
       if (patient && !patient.isNew && visitType.audience === 'new') {
-        return refuse('existing_patient_visit_type', `They are already a patient. Offer one of these: ${clinic.visitTypes.filter((v) => v.audience !== 'new').map((v) => localName(v, lang)).join(', ')}.`);
+        return refuse('existing_patient_visit_type', PACKS[lang].tool.existingPatientVisits({ visits: clinic.visitTypes.filter((v) => v.audience !== 'new').map((v) => localName(v, lang)) }));
       }
       // a vet named the way the caller says it ("Dr. Khan", "Vance", "la doctora Vance") is that vet when only one fits:
       // a live run lost a model round on unknown_provider for "Dr. Khan" on almost every vet-specific request (batch 1c)
@@ -1137,7 +1141,7 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
         if (named) args.provider_id = named.id;
       }
       let providers = args.provider_id ? clinic.providers.filter((p) => p.id === args.provider_id) : bookableProviders(clinic.providers);
-      if (args.provider_id && !providers.length) return refuse('unknown_provider', `No vet here is called that. The vets: ${bookableProviders(clinic.providers).map((p) => `${providerName(p)} (${p.id})`).join(', ')}.`);
+      if (args.provider_id && !providers.length) return refuse('unknown_provider', null, { vets: bookableProviders(clinic.providers).map((p) => ({ name: providerName(p), provider_id: p.id })) });
       // a vet named who does not do this visit: the true reason, and who does (a caller heard "fully booked for two weeks")
       if (args.provider_id && !providers[0]!.visitTypeIds.includes(visitType.id)) {
         const line = doesntDoType(clinic, providers[0]!, visitType, lang);
@@ -1145,7 +1149,7 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
         // are the next look, not other vets (live evals: "Dr. Vance doesn't do wellness exams" to a caller with a sick dog)
         const theirs = providers[0]!.visitTypeIds.filter((id) => clinic.visitTypes.some((v) => v.id === id && !v.staffOnly));
         return { ok: true, data: { slots: [], reason: 'doesnt_do_type', say_as: line, their_visit_type_ids: theirs,
-          note: `If the caller named this visit, say say_as as written; on a yes, find_slots again with the vet they pick, or with provider_id null for any of them. If you chose the visit yourself, do not say say_as: call find_slots again with this vet and the one of their_visit_type_ids that fits what the caller described (${theirs.join(', ')}), or ask what the visit is for.` } };
+          } };
       }
       // the kind of doctor or department the caller asked for, matched to the clinic's own list only
       // a clinic that lists no specialties or categories for anyone: everyone sees everything
@@ -1156,23 +1160,20 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
       if (args.specialty && providers.some((p) => p.specialty || p.categories.length)) {
         providers = providers.filter((p) => matchesSpecialty(p, String(args.specialty)));
         if (!providers.length) {
-          const list = specialtyFacts(clinic, lang).map((s) => `${s.specialty} (${s.doctors.join(', ')})`).join('; ');
-          return refuse('no_provider_for_specialty', `No doctor here is listed for ${String(args.specialty)}. Say so, without guessing why, and offer what the clinic has: ${list}. Or offer a callback.`);
+          return refuse('no_provider_for_specialty', PACKS[lang].tool.noSpecialty({ specialty: String(args.specialty), list: specialtyFacts(clinic, lang).map((s) => s.specialty) }));
         }
       }
       // a caller who asks for a female or a male doctor
       if (args.provider_gender) {
         providers = providers.filter((p) => p.gender === args.provider_gender);
-        if (!providers.length) return refuse('no_provider_of_gender', `No ${String(args.provider_gender)} doctor here offers that. Say so, and offer the clinic's other doctors.`);
+        if (!providers.length) return refuse('no_provider_of_gender', PACKS[lang].tool.noGender({ gender: args.provider_gender === 'male' ? 'male' : 'female' }));
       }
       // once we know who the visit is for: only doctors who see their age, and take new patients if they are new
       if (patient) {
         const age = ageOn(patient.dob, localDateOf(ctx.now(), clinic.timezone));
         providers = providers.filter((p) => seesAge(p, age) && (!patient.isNew || p.acceptingNewPatients));
         if (!providers.length) {
-          return refuse('no_provider_for_patient', args.provider_id
-            ? 'That doctor does not see this patient (their age, or they are not taking new patients). Offer the clinic\'s other doctors from get_clinic_info.'
-            : 'None of the clinic\'s doctors can see this patient for that visit. Offer a callback.');
+          return refuse('no_provider_for_patient', null, { asked_for_one: !!args.provider_id });
         }
       }
       // the clinic's rules for whoever the caller did not name (Settings, Booking rules)
@@ -1187,7 +1188,7 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
           return {
             ok: false,
             data: {
-              error: 'no_provider_for_animal', say: `None of the clinic's vets is listed for a ${patient.species}. Say so, without guessing why, and offer a callback for the team to arrange it.`,
+              error: 'no_provider_for_animal',
               // the whole answer, in the backend's words: the vet's limit, then the request offered
               spoken: pack.spoken.noVetForAnimal({ vet: only ? localName(only, lang) : null, animals: only ? seesAnimals(only, lang) : null, pet: patient.firstName }),
             },
@@ -1202,7 +1203,7 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
       // a day already gone is never searched from: a model with no date of its own (a Vapi call, 2026-11-09) searched
       // from a day two years back, heard "fully booked on Friday, June 7" and booked the wrong day
       if (args.from_date && String(args.from_date) < today) {
-        return refuse('date_in_past', `Today at the clinic is ${todayIs}, so ${String(args.from_date)} has already gone. Work out the day the caller meant counting from today (clinic_now's days list has the dates) and call find_slots again with it, or with from_date null for the next openings. Never say a past date to the caller.`);
+        return refuse('date_in_past', null, { today: todayIs });
       }
       // "next Wednesday" said early in a week could be this week's or the next: asked once, never guessed
       const said = state.memory.fact('day');
@@ -1210,7 +1211,7 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
         && (!args.from_date || said.value.either.includes(String(args.from_date)))) {
         state.memory.whichWeekAsked = true;
         const [first, second] = said.value.either;
-        return refuse('which_week', `"Next ${DAY_NAMES[weekdayOf(first)]}" could be either. Ask once, in these words: "${pack.whichWeek({ first, second })}" Then call find_slots with the day they pick (${first} or ${second}).`);
+        return refuse('which_week', pack.whichWeek({ first, second }));
       }
       const requested = (args.from_date as string | null) ?? today;
       const from = requested < today ? today : requested;
@@ -1219,7 +1220,7 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
       const lastDay = lastBookableDate(policy, now, clinic.timezone);
       if (lastDay && from > lastDay) {
         const line = pack.slots.tooFarAhead({ visit: localName(visitType, lang).toLowerCase(), days: policy.maxDaysAhead!, lastDate: lastDay });
-        return { ok: false, data: { error: 'too_far_ahead', reason: 'too_far_ahead', say_as: line, say: `Say, in these words: "${line}" Offer to look before then, or take a request for the team with create_callback.` } };
+        return { ok: false, data: { error: 'too_far_ahead', reason: 'too_far_ahead', say_as: line} };
       }
       // a day the caller named is looked at up to 60 days on (its nearest times, then the same time on the next working
       // days); with no day, the next two weeks
@@ -1270,13 +1271,14 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
       const target = near ? toMinutes(near.time) : 0;
       const exactSlot = near && near.direction !== 'before' ? sameDay.find((s) => localParts(s.start, clinic.timezone).minutes === target) : undefined;
       const hhmm = (s: Slot) => { const m = localParts(s.start, clinic.timezone).minutes; return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`; };
-      const nearest = near && !exactSlot && sameDay.length
-        ? ` Nothing is free at exactly ${fromTime} on ${PACKS.en.fullDay(from)}; the nearest that day are ${sameDay.map(hhmm).join(' and ')}: say so, then offer them.` : '';
+      // nothing at exactly the time asked: the nearest that day, as facts (say_as already leads with "not at …")
+      const nearest = near && !exactSlot && sameDay.length ? sameDay.map(hhmm) : null;
       // why the day or the vet asked for gave nothing: the true reason, said before the times; nothing at all: up to which day
       const one = named || providers.length === 1 ? providers[0] : undefined;
       const reason = dayReason(clinic, { date: args.from_date as string | null, providers, found: anyone, noticeHours: policy.noticeHours, visit: localName(visitType, lang).toLowerCase(), now, lang })
         ?? (anyone.length ? null : nothingFound(clinic, { providers, from, days, lang }));
-      let note = anyone.length ? `Offer these as written, in the words of say_as. Do not invent other times.${nearest}` : 'No openings: say say_as as written, then offer a callback.';
+      // facts for the voice's next step, never instructions (G7): what each means is in the prompt's result rules
+      const facts: Record<string, unknown> = nearest ? { nearest_that_day: nearest } : {};
       // nobody named: their usual vet first, when that vet is free soon enough
       // the usual vet is a fact of the record: said only to a caller the number knows
       const recordOpen = trade.identity !== 'pet' || !!state.memory.verified;
@@ -1290,10 +1292,9 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
           if (theirs.length) {
             const sooner = anyone.find((s) => s.providerId !== usual.id && s.start.getTime() < theirs[0]!.start.getTime());
             slots = sooner ? [...theirs, sooner] : theirs;
-            note = `The first ${theirs.length === 1 ? 'time is' : `${theirs.length} times are`} with ${name}, who usually sees ${patient.firstName}: offer ${theirs.length === 1 ? 'it' : 'them'} first.`
-              + (sooner ? ` The last one, with ${nameOf(sooner.providerId)}, is sooner: mention it only if none of ${name}'s suit.` : '') + ' Do not invent other times.';
+            facts.usual_vet = { name, first: theirs.length, ...(sooner ? { sooner_with: nameOf(sooner.providerId) } : {}) };
           } else if (anyone.length) {
-            note = `${name}, who usually sees ${patient.firstName}, has nothing in the next ${rules.usualWithinDays} ${rules.usualWithinDays === 1 ? 'day' : 'days'}. Say so, offer these with other ${trade.identity === 'pet' ? 'vets' : 'doctors'}, and offer to look later for ${name} if they would rather wait.`;
+            facts.usual_vet = { name, nothing_within_days: rules.usualWithinDays };
           }
         }
       }
@@ -1314,15 +1315,15 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
         state.upcomingSaid.add(patient.id);
         state.visitPutForward = sameKind.id;
         const has = pack.slots.alreadyBooked({ name: patient.firstName, visit: localName(visitType, lang).toLowerCase(), when: when(sameKind.start), provider: nameOf(sameKind.providerId) ?? null, more: 0 });
-        return { ok: true, data: { today: todayIs, slots: [], reason: 'same_visit_booked', say_as: `${has} ${pack.slots.moveOrAdd}`,
-          note: `Say say_as as written and wait for the answer; offer no times yet. To move that visit: find_slots for the day or time they want, then propose_booking with replaces_appointment_id ${sameKind.id}. To book another as well: find_slots again with the same visit.` } };
+        return { ok: true, data: { today: todayIs, slots: [], reason: 'same_visit_booked', move_instead: sameKind.id, say_as: `${has} ${pack.slots.moveOrAdd}`,
+          } };
       }
       for (const s of slots) state.offered.set(s.id, s);
       // the answer leads with "not at 9:30": the read-back need not say it again
       if (near && !exactSlot) state.askedTimeTold = near.time;
       // a caller who can't pick ("I don't know which time", "no sé qué hora"): the first one, for a yes. Live runs asked
       // them to choose again and again, then took a request or put them through to the desk (batch 1d)
-      if (slots.length > 1) note += ` If the caller can't choose ("I don't know which", "any is fine", "no sé"), offer the first time alone, ${when(slots[0]!.start)}, and ask whether to book it; never ask them to pick again.`;
+      if (slots.length > 1) facts.first_time = when(slots[0]!.start);
       // what else about the day or the vet asked for (closed, a half day, away, notice), for the planner to say in a few words
       const why = whyNot(clinic, { date: args.from_date as string | null, provider: one, providers, noticeHours: policy.noticeHours, now, today });
       // the answer in the caller's language, the direct one first: "Yes, 4:00 PM ... is free", "Not at 4:00, but 3:50 or 4:20 PM"
@@ -1335,7 +1336,7 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
       if (booked && patient) {
         state.upcomingSaid.add(patient.id);
         state.visitPutForward = next!.id;
-        note = `${note} ${patient.firstName} already has a visit booked (the first line of say_as): say it first. If they would rather move that visit than book another, move it with propose_booking and replaces_appointment_id ${next!.id}.`;
+        facts.move_instead = next!.id;
       }
       const sayAs = [booked, reason?.line, outside, frontDeskLine(clinic, slots, lang)].filter((x): x is string => !!x);
       const askedTime = { hour: Math.floor(target / 60), minute: target % 60 };
@@ -1361,7 +1362,7 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
           const before = [booked, frontDeskLine(clinic, [exact], lang)].filter(Boolean).join(' ') || null;
           if (proposed.ok) {
             return { ok: true, data: { today: todayIs, slots: found, proposed_slot_id: exact.id, ...(near ? { exact: { time: near.time, free: !!exactSlot } } : {}), ...proposed.data,
-              ...(before && typeof proposed.data.spoken === 'string' ? { spoken: `${before} ${proposed.data.spoken}`, say: `Say first, in these words: "${before}" Then: ${String(proposed.data.say)}` } : {}) } };
+              ...(before && typeof proposed.data.spoken === 'string' ? { spoken: `${before} ${proposed.data.spoken}`} : {}) } };
           }
         }
       }
@@ -1375,7 +1376,7 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
           // a time the caller named: whether it is free, so the answer leads with it
           ...(near ? { exact: { time: near.time, free: !!exactSlot } } : {}),
           ...(reason ? { reason: reason.code } : {}),
-          note,
+          ...facts,
           ...(why ? { why_not_as_asked: why } : {}),
         },
       };
@@ -1391,7 +1392,7 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
     }
 
     case 'visit_summary': {
-      if (trade.identity !== 'pet') return refuse('not_available', 'Visit details are not given by phone here. Offer to have the team call them back.');
+      if (trade.identity !== 'pet') return refuse('not_available', PACKS[lang].tool.noDetailsByPhone);
       const pet = state.verifiedPatient!;
       const now = ctx.now();
       const [upcoming, past] = await Promise.all([backend.scheduler.upcoming(clinic.id, pet.id, now), backend.scheduler.history?.(clinic.id, pet.id, now) ?? []]);
@@ -1412,25 +1413,41 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
           next_visits: upcoming.slice(0, 3).map((a) => ({ when: when(a.start), vet: nameOf(a.providerId) ?? null, visit: visitName(a.visitTypeId) })),
           last_visit: last ? { when: when(last.start), vet: nameOf(last.providerId) ?? null, visit: visitName(last.visitTypeId) } : null,
           usual_vet: usual ? nameOf(usual) ?? null : null,
-          say: `Answer only what the owner asked, in a sentence, from these facts. ${lastSeen ? `A past visit is said this way: "${lastSeen}"` : 'No earlier visit is booked or recorded here: say you can\'t see one, never that there was none.'} Never read the visits out as a list unasked and never count them: only the last and the next. Nothing medical (what was found, results, medicines, doses, weights, notes, invoices) and no copy of the records: for those say "${pack.recordsOffer}", and on a yes take create_callback with the reason starting "Records request:".`,
+          ...(lastSeen ? { last_visit_said: lastSeen } : {}), records_offer: pack.recordsOffer,
         },
       };
     }
 
     case 'propose_booking': {
       const slot = state.offered.get(String(args.slot_id));
-      if (!slot) return refuse('slot_not_offered', 'Only offer times returned by find_slots. Look up slots again.');
+      if (!slot) return refuse('slot_not_offered');
+      // a bare yes to several times offered picks none of them (G5, replays 1213/1214): asked which, never the first read back
+      const offer = state.memory.asked;
+      if (offer?.kind === 'slot_offer' && offer.options.length > 1 && offer.options.includes(slot.id)) {
+        const answer = state.latestCallerWordsAfter(offer.askedAt);
+        const choices = offer.options.map((id) => state.offered.get(id)).filter((x): x is Slot => !!x);
+        const names = choices.some((c) => saysClockTime(answer, c.start, clinic.timezone) || saysVisitDay(answer, c.start, clinic.timezone, ctx.now()));
+        // the voice put one of them to the caller on its own ("I can do Tuesday at 1:00. Shall I book it?"): the yes is to
+        // one time, and the read-back that follows names the time it books
+        const voice = [...state.turns].reverse().find((t) => t.speaker === 'agent' && t.startMs > offer.askedAt);
+        const putAlone = !!voice && choices.filter((c) => saysSlot(voice.text, c.start, clinic.timezone, ctx.now())).length === 1;
+        if (answer && !names && !putAlone && bareYes(answer, LANGUAGES)) {
+          return refuse('which_time', pack.whichTime({ times: choices.slice(0, 3).map((c) => speakSlot(c.start, clinic.timezone, lang, ctx.now())) }));
+        }
+      }
       const replaces = (args.replaces_appointment_id as string | null) ?? null;
       let replacing: string | null = null;
       let replacesStart: Date | null = null;
+      let replacesProviderId: string | null = null;
       if (replaces) {
         const upcoming = await backend.scheduler.upcoming(clinic.id, state.verifiedPatient!.id, ctx.now());
         const current = upcoming.find((a) => a.id === replaces);
-        if (!current) return refuse('unknown_appointment', 'Use list_appointments to find the appointment being moved.');
-        const wrong = notPicked(current, upcoming, 'move');
+        if (!current) return refuse('unknown_appointment');
+        const wrong = notPicked(current, upcoming, 'move', args.picked_visit);
         if (wrong) return wrong;
         replacing = when(current.start);
         replacesStart = current.start;
+        replacesProviderId = current.providerId;
       }
       const provider = nameOf(slot.providerId) ?? 'the provider';
       const providerKind = clinic.providers.find((x) => x.id === slot.providerId)?.kind ?? 'person';
@@ -1449,9 +1466,9 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
       // the same change proposed again after it was read back keeps its read-back, so the yes the caller gave still counts
       const same = state.pending;
       if (same?.kind === 'book' && same.slot.id === slot.id && same.replacesAppointmentId === replaces && same.readbackAtMs !== null) {
-        return { ok: true, data: { say: `This was already read back: ${readback}. If the caller said yes to it, call commit_pending now; otherwise ask for a clear yes.` } };
+        return { ok: true, data: { already_read_back: true} };
       }
-      state.pending = { kind: 'book', slot, replacesAppointmentId: replaces, replacesStart, readback, seq: ++state.proposals, proposedAtMs: state.lastMs(), readbackAtMs: null, when: { start: slot.start, timeZone: clinic.timezone, now: ctx.now() } };
+      state.pending = { kind: 'book', slot, replacesAppointmentId: replaces, replacesStart, replacesProviderId, readback, patient: state.verifiedPatient, seq: ++state.proposals, proposedAtMs: state.lastMs(), readbackAtMs: null, when: { start: slot.start, timeZone: clinic.timezone, now: ctx.now() } };
       state.chosen = null; // the time they chose is the one being read back now
       // the confirmation text is said before the yes, so the yes covers it and the caller can turn it down
       const target = confirmationTarget(replaces ? 'change_confirmed' : 'booking_confirmed');
@@ -1466,91 +1483,109 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
         && after && isClearYes(after, clinic.languages)) {
         state.pending.readbackAtMs = lastAgent.startMs;
         if (textNote) TEXT_NOTE_SAID.add(state);
-        return { ok: true, data: { say: `The caller already heard this and said yes: ${readback}. Call commit_pending now; do not read it back again.` } };
+        return { ok: true, data: { heard_yes: true} };
       }
       if (textNote) TEXT_NOTE_SAID.add(state);
       if (notFree) state.askedTimeTold = askedTime;
-      const first = notFree ? `Say first, in these words: "${notFree}" Then: ` : '';
-      return { ok: true, data: { say: `${first}${textNote ? `Read this back, say "${textNote}", and ask for a clear yes: ${readback}.` : `Read this back and ask for a clear yes: ${readback}.`}`, spoken: joinSaid(notFree, pack.spoken.readback({ readback, textNote, move: !!replaces })) } };
+      return { ok: true, data: { spoken: joinSaid(notFree, pack.spoken.readback({ readback, textNote, move: !!replaces })) } };
     }
 
     case 'propose_cancellation': {
       const upcoming = await backend.scheduler.upcoming(clinic.id, state.verifiedPatient!.id, ctx.now());
       const appt = upcoming.find((a) => a.id === args.appointment_id);
-      if (!appt) return refuse('unknown_appointment', 'Use list_appointments to find the appointment first.');
-      const wrong = notPicked(appt, upcoming, 'cancel');
+      if (!appt) return refuse('unknown_appointment');
+      const wrong = notPicked(appt, upcoming, 'cancel', args.picked_visit);
       if (wrong) return wrong;
       const readback = pack.readbackCancel({ when: when(appt.start) });
       const same = state.pending;
       if (same?.kind === 'cancel' && same.appointmentId === appt.id && same.readbackAtMs !== null) {
-        return { ok: true, data: { say: `This was already read back: ${readback}. If the caller said yes to it, call commit_pending now; otherwise ask for a clear yes.` } };
+        return { ok: true, data: { already_read_back: true} };
       }
-      state.pending = { kind: 'cancel', appointmentId: appt.id, start: appt.start, readback, seq: ++state.proposals, proposedAtMs: state.lastMs(), readbackAtMs: null, when: { start: appt.start, timeZone: clinic.timezone, now: ctx.now() } };
+      state.pending = { kind: 'cancel', appointmentId: appt.id, start: appt.start, readback, patient: state.verifiedPatient, seq: ++state.proposals, proposedAtMs: state.lastMs(), readbackAtMs: null, when: { start: appt.start, timeZone: clinic.timezone, now: ctx.now() } };
       const target = confirmationTarget('cancel_confirmed');
       const textNote = target ? pack.confirmTextNote({ target }) : null;
-      return { ok: true, data: { say: (textNote ? `Ask them to confirm, with a clear yes, that you should ${readback}, and say "${textNote}".` : `Ask them to confirm, with a clear yes, that you should ${readback}.`), spoken: pack.spoken.cancelReadback({ readback, textNote }) } };
+      return { ok: true, data: { spoken: pack.spoken.cancelReadback({ readback, textNote }) } };
     }
 
     case 'move_visit_to_pet': {
       // a visit given to another pet of the household, in one read-back and one yes (T8, a tester's call 2026-11-24: the
       // caller asked to swap a dental slot to another pet, and nothing could do it)
-      if (trade.identity !== 'pet') return refuse('not_available', 'This is only for pets. Offer to cancel the visit and book another.');
+      if (trade.identity !== 'pet') return refuse('not_available');
       const from = state.verifiedPatient!;
       const upcoming = await backend.scheduler.upcoming(clinic.id, from.id, ctx.now());
       const appt = upcoming.find((a) => a.id === args.appointment_id);
-      if (!appt) return refuse('unknown_appointment', 'Use list_appointments to find the visit first.');
+      if (!appt) return refuse('unknown_appointment');
       const toName = String(args.pet_name).trim();
-      if (soundsLike(toName, from.firstName)) return refuse('same_pet', `That visit is already ${from.firstName}'s. Ask which pet it should go to.`);
+      if (soundsLike(toName, from.firstName)) return refuse('same_pet', PACKS[lang].tool.samePet({ pet: from.firstName }));
       const found = from.phone ? await backend.patients.findPet(clinic.id, toName, from.phone, ctx.callId) : { status: 'not_found' as const };
-      if (found.status !== 'found') return refuse('pet_not_on_number', `Say first, in these words: "${PACKS[lang].notSeenPet({ pet: toName })}" If ${toName} is new, add it with register_patient, then call move_visit_to_pet again.`);
+      if (found.status !== 'found') return refuse('pet_not_on_number', PACKS[lang].notSeenPet({ pet: toName }));
       const to = found.patient;
       // the clinic's "match the kind of animal" rule (K1): a visit goes only to a pet its vet sees, else the vets who do
       const vet = clinic.providers.find((p) => p.id === appt.providerId);
       if (vet && to.species && bookingOf(clinic).matchAnimal && !seesAnimal(vet, to.species)) {
         const others = bookableProviders(clinic.providers).filter((p) => p.id !== vet.id && p.visitTypeIds.includes(appt.visitTypeId) && seesAnimal(p, to.species!)).map((p) => providerName(p, lang));
-        return refuse('vet_not_for_animal', `Say, in these words: "${pack.swapWrongVet({ vet: providerName(vet, lang), animals: seesAnimals(vet, lang), pet: to.firstName, others })}" Nothing was changed. On a yes, find_slots for ${to.firstName} with that vet after verify_caller with ${to.firstName}.`);
+        return refuse('vet_not_for_animal', pack.swapWrongVet({ vet: providerName(vet, lang), animals: seesAnimals(vet, lang), pet: to.firstName, others }));
       }
       const visitType = clinic.visitTypes.find((v) => v.id === appt.visitTypeId);
       const readback = pack.readbackSwap({ when: when(appt.start), provider: nameOf(appt.providerId) ?? 'the vet', visit: visitType ? localName(visitType, lang) : 'visit', from: from.firstName, to: to.firstName });
       const slot: Slot = { id: `swap:${appt.id}`, providerId: appt.providerId, visitTypeId: appt.visitTypeId, start: appt.start, end: appt.end };
-      state.pending = { kind: 'book', slot, replacesAppointmentId: null, replacesStart: null, readback, seq: ++state.proposals, proposedAtMs: state.lastMs(), readbackAtMs: null, when: { start: appt.start, timeZone: clinic.timezone, now: ctx.now() }, swap: { fromAppointmentId: appt.id, fromPatient: from, toPatient: to } };
+      state.pending = { kind: 'book', slot, replacesAppointmentId: null, replacesStart: null, readback, patient: from, seq: ++state.proposals, proposedAtMs: state.lastMs(), readbackAtMs: null, when: { start: appt.start, timeZone: clinic.timezone, now: ctx.now() }, swap: { fromAppointmentId: appt.id, fromPatient: from, toPatient: to } };
       const target = confirmationTarget('booking_confirmed');
       const textNote = target ? pack.confirmTextNote({ target }) : null;
-      return { ok: true, data: { say: `Read this back and ask for a clear yes: ${readback}.`, spoken: pack.spoken.readback({ readback, textNote, move: true }) } };
+      return { ok: true, data: { spoken: pack.spoken.readback({ readback, textNote, move: true }) } };
     }
 
     case 'commit_pending': {
       const pending = state.pending;
-      if (!pending) return refuse('nothing_pending', 'There is nothing to confirm. Propose the change first.');
-      if (pending.readbackAtMs === null) return refuse('not_read_back', `Read it back first: ${pending.readback}.`);
-      // an answer naming the time offered is a yes too ("okay, 9:20 is fine"; call quality Q3)
-      const at = pending.kind === 'cancel' ? pending.start : pending.slot.start;
+      if (!pending) return refuse('nothing_pending');
+      if (pending.readbackAtMs === null) return refuse('not_read_back');
+      // the caller was asked something newer since the read-back (other times, which pet, a text, a request read back):
+      // their answer is to that, never a yes to this change; nor is a yes another write already acted on (CF2: one
+      // confirmation per action). The read-back is asked again, and only a yes after it counts (G5)
+      const asked = state.memory.asked;
+      if ((asked && (asked.kind !== 'readback' || (asked.pendingAction && asked.pendingAction.tool !== 'commit_pending'))) || state.answerUsedMs > pending.readbackAtMs) {
+        pending.readbackAtMs = null;
+        pending.heard = '';
+        pending.proposedAtMs = state.lastMs();
+        return refuse('ask_readback_again', askYesAgain(lang, pending.readback));
+      }
       // "yes, but no text": a yes to the change, and no confirmation text. After the medical line, only the words before
       // the medical question answer the read-back ("Yes. Also, how much Benadryl…"; CallState.answerAfter)
       const answer = state.answerToReadback();
       const noText = declinesText(answer);
-      if (!isClearYesTo(noText ? withoutTextRefusal(answer) : answer, clinic.languages, { start: at, timeZone: clinic.timezone })) {
+      const words = noText ? withoutTextRefusal(answer) : answer;
+      // the answer the voice heard (caller_answer), vetoed only by a hedge, a no, or danger or medical words in the caller's
+      // own answer; with none from the model, no yes (CF2: required for every write, no word lists as the gate). After
+      // the medical line with nothing said before the medical question, the answer was to the medical offer
+      const judged = state.medicalTurnAfter(pending.readbackAtMs) && !words.trim() ? 'unclear' : heardAnswer(args.caller_answer, words);
+      if (judged === 'no') {
+        // a no settles it: nothing is changed and nothing waits for a yes any more
+        state.pending = null;
+        return { ok: true, data: { changed: false, spoken: pack.keptAsIs } };
+      }
+      if (judged === 'change') return refuse('wants_change', pack.whatToChange);
+      if (judged !== 'yes') {
         // the medical line came after the read-back and no yes came before the medical question: whatever the caller said
         // since answered the medical offer. The read-back is asked again, and only a yes after it counts (send-back)
         if (state.medicalTurnAfter(pending.readbackAtMs)) {
           pending.readbackAtMs = null;
           pending.heard = '';
           pending.proposedAtMs = state.lastMs();
-          return refuse('ask_readback_again', `Do not make the change yet: the caller's last answer was to your medical offer, not to this change. Ask again, in these words: "${askYesAgain(lang, pending.readback)}" and wait for their yes.`);
+          return refuse('ask_readback_again', askYesAgain(lang, pending.readback));
         }
         // never a set phrase to repeat: a test call asked four times for "yes, move it" (2026-11-16). A plain yes,
         // okay or sí is enough; a question is answered first
         const ask = askYesAgain(lang, pending.readback);
-        return refuse('no_clear_yes', /[?¿]/.test(answer)
-          ? `Do not make the change yet. The caller asked something rather than answering: answer it in a few words, then ask once, in these words: "${ask}" Never ask them to say particular words; a plain yes is enough.`
-          : `Say, in these words: "${ask}" Do not make the change yet, and never ask the caller to say particular words: a plain yes, okay, sure or sí is enough.`);
+        return refuse('no_clear_yes', ask, /[?¿]/.test(answer) ? { answer_first: true } : {});
       }
-      const patient = state.verifiedPatient!;
+      // the pet the change was read back for, even when the caller has turned to another pet since (REV-3)
+      const patient = pending.patient ?? state.verifiedPatient!;
+      state.answerUsedMs = state.lastMs();
 
       if (pending.kind === 'cancel') {
         const cancelled = await backend.scheduler.cancel(clinic.id, { patientId: patient.id, appointmentId: pending.appointmentId, callId: ctx.callId, idempotencyKey: key(ctx.callId, 'cancel', pending.appointmentId, pending.seq) });
         state.pending = null;
-        if (cancelled.status === 'not_found') return refuse('unknown_appointment', 'Say you could not find that appointment and offer a callback.');
+        if (cancelled.status === 'not_found') return refuse('unknown_appointment', PACKS[lang].tool.appointmentNotFound);
         state.outcome = 'cancelled';
         state.done.push(`cancelled ${pending.readback}`);
         if (cancelled.status === 'cancelled') {
@@ -1566,16 +1601,20 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
       const result = await backend.scheduler.book(clinic.id, {
         patientId: patient.id, slot: pending.slot, callId: ctx.callId, idempotencyKey: key(ctx.callId, 'book', pending.slot.id, pending.seq),
         replacesAppointmentId: pending.replacesAppointmentId,
+        // a move goes only if the visit is still where the caller heard it read back (G8)
+        expectedStartsAt: pending.replacesAppointmentId ? pending.replacesStart ?? null : null,
+        expectedProviderId: pending.replacesAppointmentId ? pending.replacesProviderId ?? null : null,
         ...bookingNote(state, byCaller, clinic),
       });
       state.pending = null;
+      if (result.status === 'visit_changed') return visitChanged(pending.replacesAppointmentId!, patient.firstName);
       if (result.status === 'slot_taken') {
         state.offered.delete(pending.slot.id);
-        return refuse('slot_taken', 'That time was just taken. Apologise and look up slots again.');
+        return refuse('slot_taken', PACKS[lang].tool.slotTaken);
       }
       if (result.status === 'patient_busy') {
         state.offered.delete(pending.slot.id);
-        return refuse('patient_busy', 'They already have an appointment at that time. Say so, and offer another time.');
+        return refuse('patient_busy', PACKS[lang].tool.busy({ pet: trade.identity === 'pet' ? patient.firstName : null }));
       }
       let oldStillActive = false;
       // the scheduler may have cancelled the old visit with the booking, in one step (an overlapping move)
@@ -1618,9 +1657,9 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
           booked: true, when: pending.readback, confirmation_text: textNote(textTo),
           // the visit booked (or moved to), by its id, so "move it" or "cancel it" next can name it (CQ2-VAPI8)
           ...(result.status === 'booked' || result.status === 'already_done' ? { appointment_id: result.appointment.id } : {}),
-          done: `This visit is booked. Say so once${textTo ? `, and that you'll text a confirmation to ${textTo === 'calling' ? 'the number they are calling from' : 'the number on file'}, in the future tense: nobody on the call can see a text arrive (asked about it, say where it goes and that you can't see when it arrives)` : ''}; do not look for times again or check it, and never say it was not completed. If the caller says goodbye, call end_call.`,
-          ...(oldStillActive ? { old_appointment_still_active: true, say: 'The new time is booked, but the old appointment could not be cancelled; offer a callback to sort it out.' } : {}),
-          ...(askReminder && !oldStillActive ? { say: `Say it is booked, then ask once: "${pack.reminderOffer}" and call set_reminder_consent with their answer.` } : {}),
+          
+          ...(oldStillActive ? { old_appointment_still_active: true, spoken: pack.tool.oldVisitStillOn} : {}),
+          ...(askReminder && !oldStillActive ? { } : {}),
           // the whole answer, in the backend's words: the model is not asked again unless something is left to explain
           ...(result.status === 'booked' && !oldStillActive ? { spoken: pack.spoken.done({ kind: state.outcome === 'rescheduled' ? 'rescheduled' : 'booked', textTo, then: askReminder ? pack.reminderOffer : pack.spoken.anythingElse }) } : {}),
         },
@@ -1630,22 +1669,29 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
     case 'create_refill_request': {
       const callback = callbackNumber(args, ctx, state);
       if (!callback) return NO_CALLBACK_NUMBER(state.language);
-      // the team's decision goes out by text only on a yes, asked before the request is logged
-      const textUpdates = typeof args.text_updates === 'boolean' ? args.text_updates : null;
-      if (textingOf(clinic).enabled && textUpdates === null) {
-        return refuse('ask_text_updates', `Ask once: "${pack.refillTextOffer}" Then call create_refill_request again with the same details and text_updates true or false.`);
-      }
       // one refill request per pet per call: the caller saying more about it ("let me finish: it's his carprofen") changes
       // that request, never makes a second (call quality Q7, 2026-11-18: R-50 and R-51 for one refill)
       const petId = state.verifiedPatient!.id;
       const before = state.refillRequests.get(petId);
+      // the team's decision goes out by text only on a yes: offered in the request's own read-back, so one yes covers the
+      // request and the texts (CF1: two steps asked together, one confirmation); "yes, but no text" is a yes without them
+      let textUpdates = typeof args.text_updates === 'boolean' ? args.text_updates : null;
+      if (!before) {
+        const texts = textingOf(clinic).enabled && textUpdates !== false;
+        const pet = trade.identity === 'pet' ? state.verifiedPatient!.firstName : null;
+        const gate = writeGate(state, 'create_refill_request', 'request', keyOf(petId, args.medication, callback, texts), args.caller_answer, () => ({
+          readback: pack.tool.refillReadback({ pet, medication: String(args.medication), texts }), stillAsk: pack.tool.stillRefill,
+        }), () => ({ ok: true, data: { created: false, spoken: pack.tool.requestNotSent } }), (said) => normalise(said).includes(normalise(String(args.medication))));
+        if (!gate.go) return gate.result;
+        if (textingOf(clinic).enabled) textUpdates = texts && !declinesText(gate.words);
+      }
       const medication = before ? sameRefill(before.details.medication ?? '', String(args.medication)) : String(args.medication);
       const pharmacySaid = args.pharmacy == null ? '' : String(args.pharmacy).trim();
       const pharmacy = pharmacySaid && !/^(?:null|none|unknown)$/i.test(pharmacySaid) ? pharmacySaid : before?.details.pharmacy ?? String(args.pharmacy);
       const details: Record<string, string> = { ...(before?.details ?? {}), medication, pharmacy, callback_number: asGiven(clinic, callback), ...(textUpdates !== null ? { texts: textUpdates ? 'yes' : 'no' } : {}) };
       if (before && backend.tasks.updateDetails && await backend.tasks.updateDetails(clinic.id, before.id, ctx.callId, details)) {
         before.details = details;
-        return { ok: true, data: { task_id: before.id, updated: true, say: 'The refill request this call made now has what they just said. Tell them it is updated and with the team; never say a second request was made.', spoken: pack.spoken.refillUpdated } };
+        return { ok: true, data: { task_id: before.id, updated: true, spoken: pack.spoken.refillUpdated } };
       }
       const task = await backend.tasks.create(clinic.id, {
         type: 'refill', callId: ctx.callId, patientId: petId,
@@ -1655,7 +1701,7 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
       state.refillRequests.set(petId, { id: task.id, details });
       state.outcome = 'task_created';
       if (task.created) await emit({ type: 'request.created', key: task.id, data: { requestId: task.id, number: task.number, type: 'refill', patientId: state.verifiedPatient!.id, callId: ctx.callId } });
-      return { ok: true, data: { task_id: task.id, say: `Tell them the request is with the ${trade.identity === 'pet' ? 'team' : 'care team'}, who will review it and get back to them. Say nothing about approval or how long it takes.`, spoken: pack.spoken.refillTaken } };
+      return { ok: true, data: { task_id: task.id, spoken: pack.spoken.refillTaken } };
     }
 
     case 'create_callback': {
@@ -1665,17 +1711,37 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
       const topic = asked ? clinic.requestTopics?.find((t) => same(t.name) === asked || t.id === args.topic) : undefined;
       const callback = callbackNumber(args, ctx, state);
       if (!callback) return NO_CALLBACK_NUMBER(state.language);
+      // a request only on the caller's clear yes (CF1, S3): to the offer of one ("Would you like the team to call you
+      // back?"), which was its read-back, or else to the read-back given now. Never one nobody asked for or agreed to.
+      // An animal's emergency is the exception: the urgent request is the emergency's own next step
+      // one callback per purpose (a topic, a privacy request, or anything else), as the request's own key says
+      const purpose = topic?.id ?? (/^privacy request/i.test(String(args.reason)) ? 'privacy' : 'general');
+      if (!state.emergencyLocked && !state.callbackKeys.has(purpose)) {
+        const offer = state.memory.asked?.kind === 'request_offer' ? state.memory.asked : null;
+        const toOffer = offer ? heardAnswer(args.caller_answer, state.answerAfter(offer.askedAt)) : null;
+        // a no to the offer: nothing is made, and it is never read back after it
+        if (toOffer === 'no') return { ok: true, data: { created: false, spoken: pack.tool.requestNotSent } };
+        if (toOffer === 'yes') state.answerUsedMs = state.lastMs();
+        else {
+          const same = !!ctx.callerNumber && samePhone(callback, ctx.callerNumber, clinic);
+          const gate = writeGate(state, 'create_callback', 'request', keyOf(same ? 'calling' : callback, topic?.id), args.caller_answer, () => ({
+            readback: pack.tool.callbackReadback({ number: same ? null : pack.speakPhone(asE164(clinic, callback)) }), stillAsk: pack.tool.stillCallback,
+          }), () => ({ ok: true, data: { created: false, spoken: pack.tool.requestNotSent } }), offersCallback);
+          if (!gate.go) return gate.result;
+        }
+      }
       const task = await backend.tasks.create(clinic.id, {
         type: 'callback', callId: ctx.callId, patientId: state.verifiedPatient?.id ?? null,
         // one callback per call for each purpose (a topic, a privacy request, or anything else): the team calls once
-        idempotencyKey: key(ctx.callId, 'callback', topic?.id ?? (/^privacy request/i.test(String(args.reason)) ? 'privacy' : 'general')),
+        idempotencyKey: key(ctx.callId, 'callback', purpose),
         details: { ...(topic ? { topic: topic.name } : {}), reason: String(args.reason), callback_number: asGiven(clinic, callback), ...(state.emergencyNotes.length ? { note: state.emergencyNotes.join(' ') } : {}) },
         // taken while an emergency holds the call: urgent, so it leads the Requests page and Today, and marked as from
         // an emergency call (REQ-2), like the one a transfer that did not go through leaves
         ...(state.emergencyLocked ? { urgent: true, origin: 'emergency' as const } : {}),
       });
+      state.callbackKeys.add(purpose);
       if (!state.emergencyLocked) state.outcome = 'task_created';
-      if (!task.created) return { ok: true, data: { task_id: task.id, already: true, say: 'The team already has a callback request from this call. Say it is noted and they will call; do not take another.' } };
+      if (!task.created) return { ok: true, data: { task_id: task.id, already: true, spoken: pack.tool.callbackNoted } };
       await emit({ type: 'request.created', key: task.id, data: { requestId: task.id, number: task.number, type: 'callback', patientId: state.verifiedPatient?.id ?? null, callId: ctx.callId } });
       // in a person's emergency the script around the callback is the model's; after an animal's script, the urgent request
       // taken is the answer; otherwise the request taken is the whole answer
@@ -1686,16 +1752,16 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
 
     case 'set_reminder_consent': {
       const offer = state.reminderOffer;
-      if (!offer || offer.patientId !== state.verifiedPatient!.id) return refuse('not_offered', 'Only after a booking, when you asked about reminder texts. Carry on with the call.');
-      if (offer.askedAtMs === null) return refuse('not_asked', `Ask first: "${pack.reminderOffer}"`);
+      if (!offer || offer.patientId !== state.verifiedPatient!.id) return refuse('not_offered');
+      if (offer.askedAtMs === null) return refuse('not_asked', pack.reminderOffer);
       state.reminderOffer = null; // asked once, answered once
       // a yes is the caller's own clear words after the question, never the model's reading of them
       if (!args.agreed || !isClearYes(state.answerAfter(offer.askedAtMs), clinic.languages)) {
-        return { ok: true, data: { reminders: false, say: 'No reminder texts. Carry on with the call.', spoken: pack.spoken.reminders({ agreed: false }) } };
+        return { ok: true, data: { reminders: false, spoken: pack.spoken.reminders({ agreed: false }) } };
       }
       await backend.patients.setTextConsent!(clinic.id, offer.patientId, ctx.callId);
       state.verifiedPatient!.textsOk = true;
-      return { ok: true, data: { reminders: true, say: 'Say they will get a reminder text before the visit.', spoken: pack.spoken.reminders({ agreed: true }) } };
+      return { ok: true, data: { reminders: true, spoken: pack.spoken.reminders({ agreed: true }) } };
     }
 
     case 'send_text': {
@@ -1714,18 +1780,18 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
       // (a clinic that does not text its address keeps sending its "where are you" answer as the answer it is)
       const where = picked === 'answer' && (state.emergencyLocked || texting.kinds.directions) && asksWhere(clinic.faqs.find((f) => f.id === ref)?.question ?? state.lastTurn('caller', 3));
       const route = textRoute(situation, textAskOf(picked, where));
-      if ('refuse' in route) return refuse(route.refuse, TEXT_REFUSALS[route.refuse]);
+      if ('refuse' in route) return refuse(route.refuse);
       const kind = route.kind;
       if (kind !== picked && picked === 'answer') ref = null;
       // the clinic does not text this: said once, in one short line, with a message for the team offered; never the
       // answer again, which the caller just heard (a test call, 2026-11-16, heard a vet's whole bio twice, word for word)
       if (!texting.enabled || !texting.kinds[kind]) {
-        if (state.guardsSaid.has('texting_off')) return refuse('texting_off', 'You already said this can\'t be texted: do not say it again, and do not repeat the answer they heard. Answer what the caller says now; if they want it sent, take a message for the team with create_callback (what they want, and the best number).');
+        if (state.guardsSaid.has('texting_off')) return refuse('texting_off');
         state.guardsSaid.add('texting_off');
-        return refuse('texting_off', `The clinic does not send this one by text. Say, in these words: "${cantTextLine(lang)}" Do not repeat the answer they already heard unless they ask for it again. On a yes, call create_callback with what they want sent and the best number. Never say texting is not set up or not available on this line.`);
+        return refuse('texting_off', cantTextLine(lang));
       }
       // the hospital's details go once a call (FRIDAY notes: text once, to a confirmed number)
-      if (kind === 'emergency_hospital' && state.emergencyTextSent) return refuse(picked === 'emergency_hospital' ? 'already_sent' : 'emergency_in_progress', 'The hospital\'s details were already texted on this call. Say they are on their phone; do not send them again.');
+      if (kind === 'emergency_hospital' && state.emergencyTextSent) return refuse(picked === 'emergency_hospital' ? 'already_sent' : 'emergency_in_progress');
       // only to the number they are calling from, or the one on their file: never another person's
       const asked = (args.to as string | null) ?? null;
       const onFile = state.verifiedPatient?.phone ?? null;
@@ -1733,20 +1799,20 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
       let target: 'this' | 'file' = 'this';
       if (asked) {
         if (ctx.callerNumber && samePhone(asked, ctx.callerNumber, clinic)) to = ctx.callerNumber;
-        else if (onFile && samePhone(asked, onFile, clinic)) { to = onFile; target = 'file'; } else return refuse('number_not_allowed', 'Texts go only to the number they are calling from or the number on their file. Offer those; never ask for another number.');
+        else if (onFile && samePhone(asked, onFile, clinic)) { to = onFile; target = 'file'; } else return refuse('number_not_allowed', PACKS[lang].tool.textOnlyTo);
       } else if (ctx.callerNumber) to = ctx.callerNumber;
-      if (!to) return refuse('no_number', 'Say you can\'t see the number they\'re calling from, and ask whether they\'d like it sent to the number on their file.');
+      if (!to) return refuse('no_number', PACKS[lang].tool.noCallerNumber);
       // a number abroad, premium or toll-free never gets a text: known before anything is asked
       if (!textableNumber(clinic, asE164(clinic, to))) {
         if (target === 'this') state.callerNotTextable = true;
-        return refuse('not_textable', NOT_TEXTABLE);
+        return refuse('not_textable', PACKS[state.language].tool.notTextable);
       }
       if (backend.messenger.optedOut && await backend.messenger.optedOut(clinic.id, to)) {
-        return refuse('opted_out', `Say: "${pack.textRefused({ reason: 'opted_out' })}" Then read it out, slowly.`);
+        return refuse('opted_out', pack.textRefused({ reason: 'opted_out' }));
       }
-      if (state.textsSent >= MAX_TEXTS_PER_CALL) return refuse('rate_limited', 'You have sent what can be sent by text on this call. Read it out instead.');
+      if (state.textsSent >= MAX_TEXTS_PER_CALL) return refuse('rate_limited', PACKS[lang].tool.textLimit);
       const content = textContent(kind, ref, clinic, state, ctx.now(), lang, route.source);
-      if (!content) return refuse('nothing_to_send', 'Say you can\'t text that one, and say it out loud instead.');
+      if (!content) return refuse('nothing_to_send', PACKS[lang].tool.cantTextThat);
 
       // consent, in the caller's own words, after the question was spoken: like a booking
       const offer = state.textOffer;
@@ -1759,42 +1825,45 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
         consentAtMs = lastCaller.startMs;
       } else if (same && offer.askedAtMs !== null) {
         const answer = state.answerToTextOffer();
+        // the caller's answer as the voice heard it, vetoed by their words; none is no yes (CF2: the same judgement as every write)
+        const heard = heardAnswer(args.caller_answer, answer);
         // the medical line came after the text offer: a yes since answered it, so the text is asked again first (send-back)
-        if (!isClearYes(answer, clinic.languages) && state.medicalTurnAfter(offer.askedAtMs)) {
+        if (heard !== 'yes' && state.medicalTurnAfter(offer.askedAtMs)) {
           offer.offeredAtMs = state.lastMs();
           offer.askedAtMs = null;
-          return refuse('text_yes_again', `Do not send it yet: the caller's last answer was to your medical offer. Ask once, in these words: "${askTextAgain(lang, target)}" On a yes, call send_text again with the same details.`);
+          return refuse('text_yes_again', askTextAgain(lang, target));
         }
-        if (!isClearYes(answer, clinic.languages)) {
+        if (heard !== 'yes') {
           // a plain no is a no; anything else unclear is asked about once more, plainly, never taken as a no
-          if (!answer.trim() || declinedOffer(answer) || offer.reasked) return refuse('no_clear_yes', 'Do not send it. Carry on with the call.');
+          if (!answer.trim() || heard === 'no' || offer.reasked) return refuse('no_clear_yes');
           offer.reasked = true;
           offer.offeredAtMs = state.lastMs();
           offer.askedAtMs = null;
-          return refuse('text_yes_again', `Do not send it yet, and do not tell them it will not be sent. Ask once, in these words: "${askTextAgain(lang, target)}" On a yes, call send_text again with the same details.`);
+          return refuse('text_yes_again', askTextAgain(lang, target));
         }
         consentAtMs = offer.askedAtMs;
       } else {
         // the assistant may have offered on its own (the emergency script ends with an offer): the yes after that counts
         const spoken = same ? null : state.spokenTextOfferMs(TEXT_OFFER_MARKER);
         // an offer whose yes already sent a text does not send another
-        if (spoken !== null && spoken > state.lastTextConsentMs && isClearYes(state.answerAfter(spoken), clinic.languages)) consentAtMs = spoken;
+        if (spoken !== null && spoken > state.lastTextConsentMs && heardAnswer(args.caller_answer, state.answerAfter(spoken)) === 'yes') consentAtMs = spoken;
         else {
           if (!same) state.textOffer = { kind, ref, to: target, offeredAtMs: state.lastMs(), askedAtMs: null };
-          return refuse('consent_required', `Ask exactly: "${pack.textOffer({ target })}" Then call send_text again with the same details once they say yes.`);
+          return refuse('consent_required', pack.textOffer({ target }));
         }
       }
       state.textOffer = null; // a yes counts once
+      state.answerUsedMs = state.lastMs();
       const sent = await backend.messenger.sendTemplate(clinic.id, {
         to, template: content.template, vars: { clinic: clinic.name, ...content.vars }, language: lang,
         idempotencyKey: key(ctx.callId, 'text', kind, ref ?? '', to.replace(/\D/g, '')),
         kind: 'asked', about: { callId: ctx.callId, patientId: state.verifiedPatient?.id ?? null }, consentAtMs,
       }).catch((err: unknown) => { ctx.log?.warn({ call_id: ctx.callId, err }, 'text failed'); return null; });
       if (!sent || sent.status === 'not_sent') {
-        if (sent?.reason === 'opted_out') return refuse('opted_out', `Say: "${pack.textRefused({ reason: 'opted_out' })}" Then read it out, slowly.`);
-        if (sent?.reason === 'rate_limited' || sent?.reason === 'monthly_limit') return refuse('rate_limited', 'Say the text can\'t be sent right now, and read it out instead.');
-        if (sent?.reason === 'not_textable') return refuse('not_textable', NOT_TEXTABLE);
-        return refuse('not_sent', 'Say the text didn\'t go through, and read it out instead.');
+        if (sent?.reason === 'opted_out') return refuse('opted_out', pack.textRefused({ reason: 'opted_out' }));
+        if (sent?.reason === 'rate_limited' || sent?.reason === 'monthly_limit') return refuse('rate_limited', PACKS[lang].tool.textNotSent);
+        if (sent?.reason === 'not_textable') return refuse('not_textable', PACKS[state.language].tool.notTextable);
+        return refuse('not_sent', PACKS[lang].tool.textNotSent);
       }
       if (sent.status === 'sent') state.textsSent++;
       if (sent.status === 'sent' && kind === 'emergency_hospital') { state.emergencyTextSent = true; state.emergencyResult = 'hospital_texted'; }
@@ -1802,7 +1871,7 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
       // the text has gone: a failed audit row is logged, never turned into "I couldn't do that"
       await backend.audit.record(clinic.id, { actor: 'voice-agent', action: 'sms.consent.asked', entity: 'call', entityId: ctx.callId, callId: ctx.callId })
         .catch((err: unknown) => ctx.log?.error({ call_id: ctx.callId, err }, 'text consent not audited'));
-      return { ok: true, data: { texted: true, template: content.template, consent_at_ms: consentAtMs, say: `Say: "${pack.textSent}"`, ...(state.emergencyLocked ? {} : { spoken: pack.spoken.textSent }) } };
+      return { ok: true, data: { texted: true, template: content.template, consent_at_ms: consentAtMs, say: pack.textSent, ...(state.emergencyLocked ? {} : { spoken: pack.spoken.textSent }) } };
     }
 
     case 'transfer_call': {
@@ -1810,27 +1879,25 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
       const resolved = resolveTransfer(clinic, target, ctx.now());
       if (!resolved.ok) {
         // said as it is, in the caller's language: the offer of a callback at once, never a question about a pet first (2026-10)
-        const refused = refuse(resolved.reason, resolved.reason === 'no_rule'
-          ? 'The clinic has no phone line set up for transfers. Do not say nobody is there. Offer to take a callback request for the team, with the reason and the best number.'
-          : 'That line only takes calls at other times. Offer to take a callback request for the team, with the reason and the best number.');
+        const refused = refuse(resolved.reason);
         return state.emergencyLocked ? refused : { ...refused, data: { ...refused.data, spoken: pack.spoken.noTransfer } };
       }
       // a browser test call cannot be transferred: say what would happen on a real call
       if (ctx.channel === 'web') {
-        return { ok: true, data: { test_call: true, say: `This is a test call from the browser, so it cannot be transferred. Say that on a real phone call you would connect them now to the ${target.replace('_', ' ')} line.` } };
+        return { ok: true, data: { test_call: true, spoken: pack.tool.testCallTransfer} };
       }
       await backend.audit.record(clinic.id, { actor: 'voice-agent', action: `call.transferred.${target}`, entity: 'call', entityId: ctx.callId, callId: ctx.callId });
       if (!state.emergencyLocked) state.outcome = 'transferred';
-      return { ok: true, data: { transferring: target, say: 'Tell them you are connecting them now.' }, action: { type: 'transfer', uri: resolved.uri } };
+      return { ok: true, data: { transferring: target, spoken: pack.tool.connecting}, action: { type: 'transfer', uri: resolved.uri } };
     }
 
     case 'end_call':
       // never hang up on a caller who has not finished: "I'm done" can end a phone number, not the call. After an
       // emergency line, "ya está bien, gracias" or "hang up" is a caller who is done (call quality Q9)
       if (!saidGoodbye(state.lastTurn('caller'), state.lastTurn('agent', 2)) && !(state.emergencyCase?.stage === 'escalated' && doneAfterEmergency(state.lastTurn('caller')))) {
-        return refuse('caller_not_finished', 'Do not end the call yet. If their request is not finished, say what you can still do or offer a callback. Otherwise ask: "Is there anything else I can help you with?" End the call only after they say no or goodbye.');
+        return refuse('caller_not_finished', PACKS[state.language].spoken.anythingElse);
       }
-      return { ok: true, data: { ending: true, say: 'Say goodbye warmly.', spoken: pack.spoken.goodbye }, action: { type: 'hangup' } };
+      return { ok: true, data: { ending: true, spoken: pack.spoken.goodbye }, action: { type: 'hangup' } };
   }
 }
 
@@ -1856,19 +1923,12 @@ function emergencyHospitalFacts(clinic: ClinicConfig) {
   return emergencyHospitalsOf(clinic.emergencies).map((h) => ({ name: h.name, phone: h.phone, address: h.address, hours: h.hours ? `${h.hours.open} to ${h.hours.close}` : 'open around the clock' }));
 }
 
-/** What the model is told when the table sends nothing; the caller hears its own words for it. */
-const TEXT_REFUSALS: Record<TextTableRefusal, string> = {
-  not_an_emergency: 'That text is only for an animal emergency. Read the hospital\'s details out instead if they ask.',
-  emergency_question: 'Not yet: the caller has not answered whether this is still an emergency. Ask the one question first, word for word, and wait for the answer. Text nothing now.',
-  emergency_in_progress: 'Do not text anything else now. Repeat where to take the animal.',
-  no_hospital: 'There is no hospital to text on this call. Do not text anything. Repeat that the team will call right away, and the emergency line if you gave one.',
-};
 
 /**
  * "The other one", "my cat": the caller said which pet, not its name. Nothing is looked up and no try is used, so an
  * owner with two pets on one number is never told a pet was not found for pointing at it.
  */
-const noPetName = () => refuse('pet_name', 'That is not the pet\'s name: the caller said which pet, not what it is called. Nothing was looked up and no try is used. Ask only for the pet\'s name; never say a pet was not found. Keep the owner\'s name and everything else they gave.');
+const noPetName = () => refuse('pet_name');
 
 /**
  * The veterinary pack's identity check: the number (caller ID, or one the caller says) is the household,
@@ -1877,17 +1937,19 @@ const noPetName = () => refuse('pet_name', 'That is not the pet\'s name: the cal
  * three tries, the same answer whichever detail was wrong, and two records only staff can tell apart
  * go to staff.
  */
-async function verifyPet(args: Record<string, unknown>, state: CallState, ctx: CallContext, backend: Backend, lang: CallState['language']): Promise<ToolResult> {
+async function verifyPet(given: Record<string, unknown>, state: CallState, ctx: CallContext, backend: Backend, lang: CallState['language']): Promise<ToolResult> {
   const { clinic } = ctx;
+  // the pet the caller picked from the household's, as the voice heard it, when no pet_name came with it (G6)
+  const picked = typeof given.picked_pet === 'string' && given.picked_pet.trim() ? given.picked_pet.trim() : null;
+  const args = !(given.pet_name as string | null)?.trim() && picked ? { ...given, pet_name: picked } : given;
   if (pointsAtPet(String(args.pet_name))) return noPetName();
   // "new" means added, never looked up: the registration checks the pet is not on file already
   // the one next thing the registration needs, in the backend's words: never the whole list at once (T10, a tester's call
   // 2026-11-24: every field was listed, then "I just need the owner's first name first")
-  if (state.saidNew() === 'new') {
+  // the voice heard the pet is new (is_new), or the caller's words since the last pet say so
+  if (args.is_new === true || state.saidNew() === 'new') {
     const ask = nextPetQuestion(state, args, lang);
-    return refuse('pet_is_new', ask
-      ? `The pet is new: do not look it up. Say, in these words: "${ask}" Then add it with register_patient. Keep everything else they already gave.`
-      : 'The pet is new: do not look it up. Add it with register_patient now, with what the caller said.');
+    return refuse('pet_is_new', ask);
   }
   // the second way to find the profile, once the backend asked for it: the last four digits and the pet's name
   if (typeof args.phone_last4 === 'string' && args.phone_last4.trim()) return byLastFour(args.phone_last4, args, state, ctx, backend, lang);
@@ -1900,7 +1962,7 @@ async function verifyPet(args: Record<string, unknown>, state: CallState, ctx: C
   // pet?", never the number again (T7, a tester's call 2026-11-24)
   if (!(args.pet_name as string | null)?.trim() && state.verifiedPatient?.phone && samePhone(phone, state.verifiedPatient.phone, clinic)) {
     const names = householdNames(state);
-    return { ok: true, data: { pets_on_number: names, say: `Ask, in these words: "${PACKS[lang].forWhichPet({ names })}" When they name one, call verify_caller with that pet's name; a new pet is added with register_patient. Never ask for the number again.` } };
+    return { ok: true, data: { pets_on_number: names, spoken: PACKS[lang].forWhichPet({ names })} };
   }
   // no pet named yet: the number's pets, to pick from
   if (!(args.pet_name as string | null)?.trim()) return whichPet(phone, state, ctx, backend, lang, args.phone);
@@ -1908,14 +1970,14 @@ async function verifyPet(args: Record<string, unknown>, state: CallState, ctx: C
   // Not after "Is this for Biscuit or Max, or a new pet?": that question already covered "new", and a call asks only one of the two
   if (!state.askedIfNew && !state.askedWhichPet && state.saidNew() === null && !state.askedWhetherNew() && describesPet(state.callerWordsSinceFound())) {
     state.askedIfNew = true;
-    return refuse('ask_if_new', `Before looking anything up, ask once, in these words: "${PACKS[lang].petNewQuestion({ pet: String(args.pet_name).trim() })}" If they say yes, add it with register_patient; if no, call verify_caller again with the same details.`);
+    return refuse('ask_if_new', PACKS[lang].petNewQuestion({ pet: String(args.pet_name).trim() }));
   }
   const pet = String(args.pet_name);
   // the number they call from has no pets and the last four digits were already asked for: a lookup of the pet on it can
   // only miss, so no try is spent and only the four digits are asked again (a test call, 2026-11-16, spent a try on it,
   // then asked whether the name or the number was wrong; it took three tries to find the pet)
   if (state.lastFourAsked === 'no_profile' && state.numbersWithoutPets.has(phone.replace(/\D/g, '')) && !state.verifiedPatient) {
-    return refuse('last_four_needed', `Ask only for the four digits, in these words: "${lastFourOnly(lang, pet.trim())}" Then call verify_caller with phone_last4 (the four digits as they said them), pet_name ${pet.trim()} and phone null. If they give a whole number instead, call verify_caller with it as phone. Keep everything else they gave; do not ask for it again.`);
+    return refuse('last_four_needed', lastFourOnly(lang, pet.trim()));
   }
   // the pet already found: nothing to do. Another of the household's pets is checked like any
   const current = state.verifiedPatient;
@@ -1925,14 +1987,14 @@ async function verifyPet(args: Record<string, unknown>, state: CallState, ctx: C
   if (current?.phone && samePhone(phone, current.phone, clinic) && householdNames(state).some((n) => soundsLike(pet, n))) {
     const again = await backend.patients.findPet(clinic.id, pet, current.phone, ctx.callId);
     if (again.status === 'found') {
-      if (again.patient.id !== current.id) { state.pending = null; state.offered.clear(); }
+      switchPatient(state, again.patient.id);
       state.verifiedPatient = again.patient;
       state.newFromTurn = state.turns.length;
       rememberPet(state, again.patient);
-      return { ok: true, data: { verified: true, pet_name: again.patient.firstName, species: again.patient.species ?? null, say: `Say first, in these words: "${PACKS[lang].foundPet({ pet: again.patient.firstName, species: again.patient.species ?? null })}" Then go on with what they want.` } };
+      return { ok: true, data: { verified: true, pet_name: again.patient.firstName, species: again.patient.species ?? null, spoken: PACKS[lang].foundPet({ pet: again.patient.firstName, species: again.patient.species ?? null })} };
     }
   }
-  if (state.verifyAttempts >= MAX_VERIFY_ATTEMPTS) return refuse('too_many_attempts', 'Offer to have the front desk call them back, and take a callback number.');
+  if (state.verifyAttempts >= MAX_VERIFY_ATTEMPTS) return refuse('too_many_attempts', PACKS[state.language].tool.tooManyAttempts);
   const tried = identityKey(pet, phone.replace(/\D/g, '').slice(-10));
   if (state.identitiesTried.has(tried)) return triedAgain(state, 'the pet');
   const readBack = readBackFirst(args.phone, phone, state, ctx, lang);
@@ -1952,12 +2014,12 @@ async function verifyPet(args: Record<string, unknown>, state: CallState, ctx: C
     }
     if (thanks) state.memory.greeted = true;
     const first = thanks + PACKS[lang].foundPet({ pet: found.patient.firstName, species: found.patient.species ?? null });
-    const chosen = chosenNote(state, clinic, lang, ctx.now()).say ?? '';
-    return { ok: true, data: { verified: true, pet_name: found.patient.firstName, species: found.patient.species ?? null, say: `Say first, in these words: "${first}" Then go on with what they want. ${afterFound(found.patient.firstName)}${chosen}` } };
+    const chosen = chosenNote(state, clinic, lang, ctx.now());
+    return { ok: true, data: { verified: true, pet_name: found.patient.firstName, species: found.patient.species ?? null, spoken: first, ...chosen} };
   }
-  if (found.status === 'ambiguous') return refuse('needs_staff', 'Say you need a colleague to confirm the pet\'s record, and offer a callback.');
+  if (found.status === 'ambiguous') return refuse('needs_staff', PACKS[state.language].tool.needsStaff);
   // the same answer whichever detail was wrong: never confirm what is on the number
-  return refuse('not_verified', `Say first, in these words: "${PACKS[lang].notSeenPet({ pet })}" ${state.identitiesTried.size > 1 ? 'They have given details before: do not ask again whether the pet is new.' : 'If the owner has not said whether the pet is new to the clinic, ask that; if new, add it with register_patient under this number.'} Otherwise ask whether the pet's name or the number is right, once. ${triesLeft(state)}`);
+  return refuse('not_verified', PACKS[lang].notSeenPet({ pet }));
 }
 
 /**
@@ -1974,10 +2036,10 @@ async function byLastFour(said: string, args: Record<string, unknown>, state: Ca
   // no counts too (a live eval, 2026-11-15)
   countWrongReadback(state, null);
   if (!state.lastFourAsked && state.readbacksWrong >= WRONG_READBACKS) state.lastFourAsked = 'wrong_readbacks';
-  if (!backend.patients.findPetByLastFour) return refuse('last_four_not_asked', 'Find the pet by the phone number its profile is under, with phone and phone_last4 null: the last four digits are only for when the backend asks for them.');
-  if (lastFour.length !== 4) return refuse('last_four_digits', `Ask again for just the last four digits, in these words: "${ask}" Keep the pet's name if they gave it.`);
+  if (!backend.patients.findPetByLastFour) return refuse('last_four_not_asked');
+  if (lastFour.length !== 4) return refuse('last_four_digits', ask);
   const pet = String(args.pet_name ?? '').trim();
-  if (!pet) return refuse('pet_name', 'Ask the pet\'s name. Keep the four digits they gave; do not ask for them again.');
+  if (!pet) return refuse('pet_name', PACKS[lang].tool.petNameQuestion);
   // Four digits the caller gave before anyone asked ("Emily Carter, Bella, the number ends 0101"; CB11 and 2026-11-18,
   // refused on both paths as not asked): searched with the owner's name too, so four digits and a pet's name alone never
   // open a profile. No owner's name yet: it is asked, once, and the digits and the pet are kept.
@@ -1985,9 +2047,9 @@ async function byLastFour(said: string, args: Record<string, unknown>, state: Ca
   const ownerSaid = String(args.owner_name ?? '').trim();
   const owner = volunteered && ownerSaid && firstWordOf(ownerSaid) !== firstWordOf(pet) ? ownerSaid : null;
   if (volunteered && !owner) {
-    return refuse('owner_for_last_four', `Ask, in these words: "${PACKS[lang].ownerNameQuestion}" Then call verify_caller again with owner_name as they say it, phone_last4 ${lastFour}, pet_name ${pet} and phone null. Keep everything else they gave; do not ask for it again.`);
+    return refuse('owner_for_last_four', PACKS[lang].ownerNameQuestion);
   }
-  if (state.verifyAttempts >= MAX_VERIFY_ATTEMPTS) return refuse('too_many_attempts', 'Offer to have the front desk call them back, and take a callback number.');
+  if (state.verifyAttempts >= MAX_VERIFY_ATTEMPTS) return refuse('too_many_attempts', PACKS[state.language].tool.tooManyAttempts);
   const tried = identityKey('last four', pet, lastFour);
   if (state.identitiesTried.has(tried)) return triedAgain(state, 'the pet');
   const found = await backend.patients.findPetByLastFour(ctx.clinic.id, lastFour, pet, ctx.callId, owner);
@@ -1996,17 +2058,17 @@ async function byLastFour(said: string, args: Record<string, unknown>, state: Ca
     state.identitiesTried.add(tried);
     // the caller offered the digits themselves: the whole number is still a way that can work, asked once (2026-11-18)
     if (volunteered && state.verifyAttempts < MAX_VERIFY_ATTEMPTS) { const again = askNumberAgain(state, lang, pet); if (again) return again; }
-    return refuse('last_four_no_match', `Say first, in these words: "${PACKS[lang].lastFourNoMatch}" Then offer to take a request for the team to find the profile and call them back, with create_callback (what they want, and the best number). Do not search again, and never say a number or a name from the records.`);
+    return refuse('last_four_no_match', PACKS[lang].lastFourNoMatch);
   }
-  if (state.verifiedPatient?.id !== found.patient.id) { state.pending = null; state.offered.clear(); }
+  switchPatient(state, found.patient.id);
   state.verifiedPatient = found.patient;
   state.verifiedOwner = found.patient.guardianName ?? state.verifiedOwner;
   state.newFromTurn = state.turns.length;
   state.foundByLastFour = true;
   rememberPet(state, found.patient);
   const first = PACKS[lang].foundPet({ pet: found.patient.firstName, species: found.patient.species ?? null });
-  const chosen = chosenNote(state, ctx.clinic, lang, ctx.now()).say ?? '';
-  return { ok: true, data: { verified: true, pet_name: found.patient.firstName, species: found.patient.species ?? null, say: `Say first, in these words: "${first}" Then go on with what they want. ${afterFound(found.patient.firstName)} Never say the number on file or the owner's name.${chosen}` } };
+  const chosen = chosenNote(state, ctx.clinic, lang, ctx.now());
+  return { ok: true, data: { verified: true, pet_name: found.patient.firstName, species: found.patient.species ?? null, spoken: first, ...chosen} };
 }
 
 /**
@@ -2016,10 +2078,10 @@ async function byLastFour(said: string, args: Record<string, unknown>, state: Ca
  * with no pets gets the plain question, with no name from the records.
  */
 async function whichPet(phone: string, state: CallState, ctx: CallContext, backend: Backend, lang: CallState['language'], said: unknown): Promise<ToolResult> {
-  const ask = refuse('pet_name', 'Ask which pet the call is about, by its name, or whether it is a new pet. Never say a pet\'s name the caller has not said. Keep what they already gave; do not ask for it again.');
+  const ask = refuse('pet_name', PACKS[lang].tool.whichPetOrNew);
   // "Is it new to us?" already asked this call: one question about "new" per call, so no pick question after it
   if (!backend.patients.petsOnNumber || state.askedIfNew) return ask;
-  if (state.verifyAttempts >= MAX_VERIFY_ATTEMPTS) return refuse('too_many_attempts', 'Offer to have the front desk call them back, and take a callback number.');
+  if (state.verifyAttempts >= MAX_VERIFY_ATTEMPTS) return refuse('too_many_attempts', PACKS[state.language].tool.tooManyAttempts);
   const readBack = readBackFirst(said, phone, state, ctx, lang);
   if (readBack) return readBack;
   const check = await checkOwner(phone, said, state, ctx, backend, lang);
@@ -2037,9 +2099,9 @@ async function whichPet(phone: string, state: CallState, ctx: CallContext, backe
     // the profile may be under another number: the second way, once, unless the caller said the pet is new (2026-11-15)
     if (!state.lastFourAsked && state.saidNew() !== 'new') {
       state.lastFourAsked = 'no_profile';
-      return refuse('no_pets_on_number', `Say first, in these words: "${PACKS[lang].noPetsOnNumber}" Then ask, in these words: "${PACKS[lang].lastFourQuestion({ after: 'no_profile' })}" With the last four digits and the pet's name, call verify_caller with phone_last4, pet_name and phone null; a new pet is added with register_patient under this number. Never say a pet's name the caller has not said.`);
+      return refuse('no_pets_on_number', joinSaid(PACKS[lang].noPetsOnNumber, PACKS[lang].lastFourQuestion({ after: 'no_profile' })));
     }
-    return refuse('no_pets_on_number', `Say first, in these words: "${PACKS[lang].noPetsOnNumber}" Then ask the pet's name and whether it is new to the clinic; a new pet is added with register_patient under this number. Never say a pet's name the caller has not said.`);
+    return refuse('no_pets_on_number', joinSaid(PACKS[lang].noPetsOnNumber, PACKS[lang].tool.whichPetOrNew));
   }
   state.askedWhichPet = true;
   state.memory.pets = pets.names;
@@ -2050,7 +2112,7 @@ async function whichPet(phone: string, state: CallState, ctx: CallContext, backe
     : PACKS[lang].whichPet(pets);
   return { ok: true, data: {
     verified: false, pets_on_number: pets.names, more: pets.more, ...(known?.owner ? { owner: known.owner } : {}),
-    say: `Ask, in these words: "${question}" When they name one, call verify_caller with that pet's name; a new pet is added with register_patient under this number (never ask for the owner's name: it is on file). Say nothing else about these pets until one is found.`,
+    spoken: question,
   } };
 }
 
@@ -2078,10 +2140,10 @@ function askNumberAgain(state: CallState, lang: CallState['language'], pet: stri
   const m = state.memory;
   if (m.nameCheck?.name) m.namesChecked.push({ digits: m.nameCheck.digits, name: m.nameCheck.name });
   m.nameCheck = null; m.nameAskedFor = null; m.verified = m.verified === 'caller_id' ? m.verified : null;
-  return refuse('number_again', `Say, in these words: "${PACKS[lang].numberAgain({ pet: pet?.trim() || null })}" Then call verify_caller with the whole number as they say it now (phone, digits and words as said: the backend reads it back first), the owner's name as they say it now, and the pet's name. This is not the last try: never tell them the profile can't be opened now, and never say a name or a number from the records.`);
+  return refuse('number_again', PACKS[lang].numberAgain({ pet: pet?.trim() || null }));
 }
 
-const numberNotOpened = (lang: CallState['language']) => refuse('number_not_opened', `Say first, in these words: "${PACKS[lang].numberNotOpened}" Then, if they want, take a request for the team to call them back with create_callback (what they want, and the best number to call). Do not look anything up again on this number, and never say a name, a pet or anything else from the records. A new pet is still added with register_patient if the caller says it is new.`);
+const numberNotOpened = (lang: CallState['language']) => refuse('number_not_opened', PACKS[lang].numberNotOpened);
 
 /**
  * Who the caller is to the number, checked once per number before its records are used (2026-11-14). Caller ID is
@@ -2112,7 +2174,7 @@ async function checkOwner(phone: string, said: unknown, state: CallState, ctx: C
     if (m.nameAskedFor === digits) { m.nameCheck = { digits, result: 'not_given', name: null }; return null; }
     m.nameAskedFor = digits;
     const question = ctx.clinic.industry === 'vet' ? PACKS[lang].ownerNameQuestion : PACKS[lang].yourNameQuestion;
-    return refuse('owner_check', `Ask, in these words: "${question}" When they answer, call verify_caller again with the same number and owner_name as they said it now, for this number: never a pet's name, and never a name given for another number. Never say a name from the records first, and never say you don't have their name.`);
+    return refuse('owner_check', question);
   }
   m.nameCheck = { digits, result, name };
   m.verified = result === 'match' ? 'name_match' : null;
@@ -2170,7 +2232,7 @@ async function knownHousehold(phone: string, state: CallState, ctx: CallContext,
 async function findPetOnce(pet: string, phone: string, tried: string, state: CallState, ctx: CallContext, backend: Backend) {
   const found = await backend.patients.findPet(ctx.clinic.id, pet, phone, ctx.callId);
   if (found.status === 'found') {
-    if (state.verifiedPatient?.id !== found.patient.id) { state.pending = null; state.offered.clear(); }
+    switchPatient(state, found.patient.id);
     state.verifiedPatient = found.patient;
     state.verifiedOwner = found.patient.guardianName ?? state.verifiedOwner;
     state.newFromTurn = state.turns.length;
@@ -2205,8 +2267,12 @@ function nextPetQuestion(state: CallState, args: Record<string, unknown>, lang: 
   const said = (k: 'species' | 'sex' | 'age') => { const f = state.memory.fact(k); return f?.source === 'caller' && f.atTurn >= state.newFromTurn ? f.value : null; };
   const owner = String(args.owner_name ?? '').trim() || state.memory.get('saidName') || state.verifiedOwner || state.memory.owner;
   if (!owner) return PACKS[lang].askOwnerName;
-  const facts = { species: said('species') ?? args.species, sex: said('sex') ?? args.sex, birthday_or_age: said('age') ?? args.birthday_or_age };
-  const notSaid = petFactNotSaid(state, facts);
+  // a detail the call memory heard from the caller needs no quote; one the voice passed keeps its own
+  const facts = {
+    species: said('species') ?? args.species, sex: said('sex') ?? args.sex, birthday_or_age: said('age') ?? args.birthday_or_age,
+    species_said: said('species') ? null : args.species_said, sex_said: said('sex') ? null : args.sex_said, age_said: said('age') ? null : args.age_said,
+  };
+  const notSaid = unsaidPetFact(state, facts);
   if (!facts.species || notSaid === 'species') return PACKS[lang].askPetSpecies({ pet });
   if (!facts.sex || notSaid === 'sex') return PACKS[lang].askPetSex({ pet });
   if (!facts.birthday_or_age || notSaid === 'age') return PACKS[lang].askPetAge({ pet });
@@ -2226,22 +2292,32 @@ function saidAsKind(name: string, state: CallState): boolean {
   return new RegExp(`\\b(?:a|an|un|una|my|mi|our|nuestro|nuestra)\\s+(?:new\\s+|nuev[oa]\\s+)?${n}\\b`).test(said);
 }
 
+// The kind of animal as the read-back says it: the caller's own word when quoted, else the record's, in Spanish on a Spanish call.
+function speciesWord(args: Record<string, unknown>, species: string, lang: CallState['language']): string {
+  const quoted = typeof args.species_said === 'string' ? args.species_said.trim() : '';
+  if (quoted && isKindWord(quoted)) return quoted.toLowerCase();
+  if (lang === 'en') return species;
+  return Object.entries(PACKS[lang].memory.species).find(([, english]) => english === species)?.[0] ?? species;
+}
+
+// The age as the read-back says it: the caller's own words when quoted, else a bare number as years, else as given.
+function ageWords(args: Record<string, unknown>): { age: string | null; years: number | null } {
+  const quoted = typeof args.age_said === 'string' ? args.age_said.trim() : '';
+  const given = String(args.birthday_or_age ?? '').trim();
+  if (quoted) return { age: quoted, years: null };
+  return given !== '' && Number.isInteger(Number(given)) ? { age: null, years: Number(given) } : { age: given || null, years: null };
+}
+
 /** A new pet, with its owner as the guardian on the record. The front desk checks every one. */
 async function registerPet(
   args: Record<string, unknown>, state: CallState, ctx: CallContext, backend: Backend, emit: (e: DomainEvent) => unknown, lang: CallState['language'],
 ): Promise<ToolResult> {
   const { clinic } = ctx;
   if (pointsAtPet(String(args.pet_name)) || saidAsKind(String(args.pet_name), state)) return noPetName();
-  if (state.verifyAttempts >= MAX_VERIFY_ATTEMPTS) return refuse('too_many_attempts', 'Offer to have the front desk call them back, and take a callback number.');
-  if (state.registrations >= MAX_REGISTRATIONS) return refuse('too_many_registrations', 'Say the front desk will help add any other pets, and offer a callback.');
-  // a name heard only in a short answer in another language is asked back once, and used on a clear yes (T11)
-  const named = String(args.pet_name).trim();
-  const asked = NAME_ASKED.get(state);
-  const confirmed = !!asked && soundsLike(asked.name, named) && isClearYes(state.turns.slice(asked.atTurn).filter((t) => t.speaker === 'caller').map((t) => t.text).join(' '), LANGUAGES);
-  if (!confirmed && nameHeardInFragment(state, named)) {
-    if (!asked || !soundsLike(asked.name, named)) NAME_ASKED.set(state, { name: named, atTurn: state.turns.length });
-    return refuse('confirm_pet_name', `Say, in these words: "${PACKS[lang].confirmPetName({ name: named })}" On a yes, call register_patient again; on a no, ask the pet's name. Keep everything else they already gave.`);
-  }
+  // the tries were counted when it was read back: its yes is no new try (CF1)
+  const readBack = state.confirmWrite?.tool === 'register_patient';
+  if (state.verifyAttempts >= MAX_VERIFY_ATTEMPTS && !readBack) return refuse('too_many_attempts', PACKS[state.language].tool.tooManyAttempts);
+  if (state.registrations >= MAX_REGISTRATIONS) return refuse('too_many_registrations', PACKS[state.language].tool.othersByDesk);
   const phone = heardPhone(clinic, args.phone) ?? ctx.callerNumber;
   if (!phone) return refuse('phone_required', askPhone(lang));
   // a number the caller said is checked by their name before a pet is added under its owner; caller ID needs nothing
@@ -2254,18 +2330,18 @@ async function registerPet(
   const ownerParts = owner.split(/\s+/);
   const petName = String(args.pet_name).trim();
   // only what is still missing once the call memory has filled what the caller already said, one thing at a time
-  if (!owner && !state.verifiedOwner) return refuse('owner_name', `Say, in these words: "${PACKS[lang].askOwnerName}" Keep everything else they already gave.`);
+  if (!owner && !state.verifiedOwner) return refuse('owner_name', PACKS[lang].askOwnerName);
   // the kind of animal, its sex and its age only as the caller said them: a value they did not say is asked for, never
   // guessed or carried over from another pet (T1, a tester's call 2026-11-24)
-  const notSaid = petFactNotSaid(state, args);
-  const askAgain = (code: string, line: string) => refuse(code, `Say, in these words: "${line}" Keep everything else they already gave.`);
+  const notSaid = unsaidPetFact(state, args);
+  const askAgain = (code: string, line: string) => refuse(code, line);
   if (!(args.species as string | null)?.trim()) return askAgain('pet_species', PACKS[lang].askPetSpecies({ pet: petName }));
   if (notSaid === 'species') return askAgain('ask_species', PACKS[lang].askPetSpecies({ pet: petName }));
   if (!args.sex) return askAgain('pet_sex', PACKS[lang].askPetSex({ pet: petName }));
   if (notSaid === 'sex') return askAgain('ask_sex', PACKS[lang].askPetSex({ pet: petName }));
   if (notSaid === 'age') return askAgain('ask_age', PACKS[lang].askPetAge({ pet: petName }));
   const birth = args.birthday_or_age ? parsePetBirth(String(args.birthday_or_age), ctx.now(), northAmerica(clinic) ? 'mdy' : 'dmy') : null;
-  if (!birth) return refuse('unclear_age', `Say, in these words: "${PACKS[lang].askPetAge({ pet: petName })}" A birthday needs its year. Keep everything else they already gave.`);
+  if (!birth) return refuse('unclear_age', PACKS[lang].askPetAge({ pet: petName }));
   const species = String(args.species).trim().toLowerCase();
   const sex = args.sex === 'unknown' ? 'undisclosed' : (args.sex as Gender);
   // A pet is added only when the identity check finds no such pet: a caller who said it is new is not made to wait for a
@@ -2274,20 +2350,28 @@ async function registerPet(
   const tried = identityKey(petName, phone.replace(/\D/g, '').slice(-10));
   if (!state.identitiesTried.has(tried)) {
     const found = await findPetOnce(petName, phone, tried, state, ctx, backend);
-    if (found.status === 'found') return { ok: true, data: { verified: true, pet_name: found.patient.firstName, already_a_patient: true, say: `The pet is already on file here: carry on as for any patient.${chosenNote(state, clinic, lang, ctx.now()).say ?? ''}` } };
-    if (found.status === 'ambiguous') return refuse('needs_staff', 'Say you need a colleague to confirm the pet\'s record, and offer a callback.');
+    if (found.status === 'found') return { ok: true, data: { verified: true, pet_name: found.patient.firstName, already_a_patient: true, ...chosenNote(state, clinic, lang, ctx.now())} };
+    if (found.status === 'ambiguous') return refuse('needs_staff', PACKS[state.language].tool.needsStaff);
   }
+  // read back in one line and added only on the caller's clear yes to it (CF1, S2: "Bella, a cat, 3 years old, right?",
+  // never three questions). A name heard only in a fragment is confirmed by the same line (G6, in place of its own question)
+  const ownerSaid = owner || state.verifiedOwner || null;
+  const gate = writeGate(state, 'register_patient', 'register', keyOf(petName, species, birth.dob, ownerSaid, phone), args.caller_answer, () => ({
+    readback: PACKS[lang].tool.registerPetReadback({ pet: petName, species: speciesWord(args, species, lang), ...ageWords(args), owner: ownerSaid ? ownerSaid.trim().split(' ')[0]! : null }),
+    stillAsk: PACKS[lang].tool.stillRegister({ pet: petName }),
+  }), () => refuse('wants_change', PACKS[lang].whatToChange), (said) => normalise(said).includes(normalise(petName)) && normalise(said).includes(normalise(speciesWord(args, species, lang))));
+  if (!gate.go) return gate.result;
   // under a number that has an owner, the pet joins that owner: the directory keeps the name on file
   const result = await backend.patients.register(clinic.id, {
     firstName: petName, lastName: ownerParts.length > 1 ? ownerParts.at(-1)! : '', dob: birth.dob, gender: sex, phone, guardianName: owner || state.verifiedOwner, callId: ctx.callId, species,
   });
-  if (result.status === 'limited') return refuse('daily_registration_limit', 'Say the front desk will help add any other pets, and offer a callback.');
-  if (state.verifiedPatient?.id !== result.patient.id) { state.pending = null; state.offered.clear(); }
+  if (result.status === 'limited') return refuse('daily_registration_limit', PACKS[state.language].tool.othersByDesk);
+  switchPatient(state, result.patient.id);
   state.verifiedPatient = result.patient;
   rememberPet(state, result.patient);
   state.verifiedOwner = result.patient.guardianName ?? owner ?? state.verifiedOwner;
   state.newFromTurn = state.turns.length;
-  if (result.status === 'exists') { state.verifyAttempts++; return { ok: true, data: { verified: true, pet_name: result.patient.firstName, already_a_patient: true, say: `The pet is already on file here: carry on as for any patient.${chosenNote(state, clinic, lang, ctx.now()).say ?? ''}` } }; }
+  if (result.status === 'exists') { state.verifyAttempts++; return { ok: true, data: { verified: true, pet_name: result.patient.firstName, already_a_patient: true, ...chosenNote(state, clinic, lang, ctx.now())} }; }
   state.registrations++;
   const task = await backend.tasks.create(clinic.id, {
     type: 'review', callId: ctx.callId, patientId: result.patient.id,
@@ -2304,7 +2388,7 @@ async function registerPet(
   // added under the number calling (caller ID): the caller is verified, as the call's record and the calls list read it
   // (T13, a tester's call 2026-11-24: three pets added on the calling number, and the call showed "Not verified")
   const onCallingNumber = !!ctx.callerNumber && samePhone(phone, ctx.callerNumber, clinic);
-  return { ok: true, data: { registered: true, ...(onCallingNumber ? { verified: true } : {}), pet_name: petName, say: `${petName} is now registered as a new patient. A first visit is usually ${newVisits.find((v) => /new/i.test(v)) ?? newVisits[0]}: ${state.chosen ? `use it for the time the owner chose.${chosenNote(state, clinic, lang, ctx.now()).say}` : `look for its times now, with any vet, unless the owner asked for something else (${newVisits.join(', ')}). Do not ask which vet.`}` } };
+  return { ok: true, data: { registered: true, ...(onCallingNumber ? { verified: true } : {}), pet_name: petName, spoken: PACKS[lang].tool.petAdded({ pet: petName }), first_visit: newVisits.find((v) => /new/i.test(v)) ?? newVisits[0], ...chosenNote(state, clinic, lang, ctx.now())} };
 }
 
 /**

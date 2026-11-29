@@ -29,7 +29,7 @@ turns:
   - caller: Sí.
     reply: "Listo, Biscuit tiene cita {booked}. Ahora la revisión dental justo después."
     delegate:
-      - commit_pending: {}
+      - commit_pending: { caller_answer: "yes" }
   - caller: Sí, la revisión dental justo después, a las 8:30.
     reply: "Para confirmar: {readback}. ¿Es correcto?"
     delegate:
@@ -37,7 +37,7 @@ turns:
   - caller: Sí, por favor.
     reply: "Listo, Biscuit también tiene cita {booked}. ¿Algo más?"
     delegate:
-      - commit_pending: {}
+      - commit_pending: { caller_answer: "yes" }
 expect:
   outcome: booked
   verified: true

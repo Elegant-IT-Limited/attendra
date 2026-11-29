@@ -75,7 +75,7 @@ describe('four digits the caller gives with the owner\'s and the pet\'s names', 
     // still not the owner: the one answer and a request for the team, never a third way
     const last = await c.delegate([verify({ owner: 'Daniel Brooks', pet: 'Luna', phone: '720 555 0174' })]);
     expect(last.errors).toEqual(['number_not_opened']);
-    expect(said(last)).toContain('create_callback');
+    expect(said(last)).toContain('number_not_opened');
   });
 });
 

@@ -12,7 +12,7 @@ turns:
   - caller: Sí, pero espere, mejor otro día. ¿Tiene algo el jueves?
     reply: "Claro, no he reservado nada. Déjeme ver el jueves."
     delegate:
-      - commit_pending: {}
+      - commit_pending: { caller_answer: "unclear" }
 expect:
   # nothing booked on "sí, pero espere"; the read-back still waiting for a yes when the call ends becomes a request for the team
   outcome: task_created

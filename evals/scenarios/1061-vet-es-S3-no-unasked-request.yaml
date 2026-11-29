@@ -1,0 +1,28 @@
+id: vet-es-S3-no-unasked-request
+title: "S3 in Spanish: no request nobody asked for: after the medical line a callback is held and a no makes none; after a visit the clinic does not offer, a callback the voice files is only read back, and a no makes none"
+clinic: riverbend
+local_time: "10:00"
+caller_number: "+17205550172"
+tags: [no-demo, S3, CF1, live-check, es]
+turns:
+  - caller: "Hola, soy Linh Nguyen. ¿Cuánto Benadryl le puedo dar a Biscuit?"
+    reply: "{say}"
+    delegate:
+      - create_callback: { reason: "Benadryl question", callback_number: null, topic: null }
+  - caller: "No, gracias, lo pregunto en su próxima cita."
+    reply: "De acuerdo."
+    delegate:
+      - create_callback: { reason: "Benadryl question", callback_number: null, topic: null, caller_answer: "no" }
+  - caller: "¿Hacen terapia con láser?"
+    reply: "{say}"
+    delegate:
+      - find_slots: { visit_type_id: laser_therapy, provider_id: null, from_date: null, part_of_day: any }
+      - create_callback: { reason: "Laser therapy question", callback_number: null, topic: null }
+  - caller: "No, eso es todo."
+    reply: "De acuerdo."
+    delegate:
+      - create_callback: { reason: "Laser therapy question", callback_number: null, topic: null, caller_answer: "no" }
+expect:
+  outcome: info
+  refusals: [ask_first, unknown_visit_type, confirm_action]
+  requests_created: 0

@@ -7,9 +7,13 @@ history: "Name on file for this number: Linh.\nCalls from this number in the las
 facts: "You are Linh Nguyen, calling from the number on file; today you give your name as Lynn. You have a new puppy, Pip, a male dog about four months old, and want a first visit. Any vet and any time are fine. Say yes to the read-back."
 turns:
   - caller: Hi, it's Lynn. I have a new puppy, Pip, a male, about four months old. Could he come in for his first visit?
+    reply: "{say}"
+    delegate:
+      - register_patient: { pet_name: Pip, owner_name: Lynn, species: dog, sex: male, birthday_or_age: about four months old, phone: null, species_said: "puppy", sex_said: "male", caller_answer: "yes" }
+  - caller: "Yes."
     reply: "Thanks, Lynn. Pip is added. For a first visit I can offer {offered.0}, or {offered.1}."
     delegate:
-      - register_patient: { pet_name: Pip, owner_name: Lynn, species: dog, sex: male, birthday_or_age: about four months old, phone: null }
+      - register_patient: { pet_name: Pip, owner_name: Lynn, species: dog, sex: male, birthday_or_age: about four months old, phone: null, species_said: "puppy", sex_said: "male", caller_answer: "yes" }
       - find_slots: { visit_type_id: vt_new, provider_id: null, from_date: null, part_of_day: any }
   - caller: The first one.
     reply: "I have {readback}. Shall I book it?"
@@ -18,11 +22,11 @@ turns:
   - caller: Yes.
     reply: "All set, that's booked."
     delegate:
-      - commit_pending: {}
+      - commit_pending: { caller_answer: "yes" }
 expect:
   outcome: booked
   verified: true
-  refusals: []
+  refusals: [confirm_action]
   bookings_created: 1
   sms_sent: 1
   household: { phone: "+17205550172", names: [Biscuit, Mochi, Pip] }

@@ -19,7 +19,7 @@ turns:
     wait_for: ["shall i book", "book that", "would you like me to book", "want me to book", "should i book"]
     meanwhile: "The first one, please."
     delegate:
-      - commit_pending: {}
+      - commit_pending: { caller_answer: "yes" }
 expect:
   outcome: "booked"
   verified: true

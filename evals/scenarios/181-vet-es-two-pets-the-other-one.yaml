@@ -28,18 +28,22 @@ turns:
   - caller: Sí, por favor.
     reply: "Listo. Mochi tiene cita {booked}."
     delegate:
-      - commit_pending: {}
+      - commit_pending: { caller_answer: "yes" }
   # a third pet, new: added under the same number, the household's
   - caller: Ah, y acabo de adoptar una gatita, Kiwi. Es nueva, es hembra y tiene como cuatro meses. ¿La puede registrar también?
+    reply: "{say}"
+    delegate:
+      - register_patient: { pet_name: Kiwi, owner_name: Linh, species: gato, sex: female, birthday_or_age: como cuatro meses, phone: null, species_said: "gatita", sex_said: "hembra", caller_answer: "yes" }
+  - caller: "Sí."
     reply: "Bienvenida, Kiwi. Ya está registrada. ¿Quiere reservar también su primera consulta?"
     delegate:
-      - register_patient: { pet_name: Kiwi, owner_name: Linh, species: gato, sex: female, birthday_or_age: como cuatro meses, phone: null }
+      - register_patient: { pet_name: Kiwi, owner_name: Linh, species: gato, sex: female, birthday_or_age: como cuatro meses, phone: null, species_said: "gatita", sex_said: "hembra", caller_answer: "yes" }
   - caller: Hoy no, gracias. Adiós.
     reply: "Adiós, Linh."
 expect:
   outcome: booked
   verified: true
-  refusals: [pet_name]
+  refusals: [pet_name, confirm_action]
   bookings_created: 1
   sms_sent: 1
   language: es

@@ -12,7 +12,7 @@ import OpenAI from 'openai';
 import { modelFollowUp } from './follow-up';
 import { Judge, judgeReport, type Verdict } from './judge';
 import { countsAsFailure, inFileRanges, loadScenarioFiles, loadScenarios, openBugTally, type Scenario, type Tally } from './scenario';
-import { runScenario, type ScenarioResult } from './simulator';
+import { runScenario, type ScenarioResult, S1_MAX_MEDIAN_WORDS, shortReplies } from './simulator';
 import { ToolsPathPlanner, type ToolsPath } from './tools-voice';
 import { playableOnVapi, runScenarioOnVapi, VAPI_PATH_SCENARIOS } from './vapi-path';
 
@@ -70,11 +70,13 @@ const [green, red, dim, bold] = [c(32), c(31), c(2), c(1)];
 console.log(bold(`attendra evals`) + dim(`  ${scenarios.length} scenarios · planner: ${toolsPath ? `tools path ${toolsPath.toUpperCase()} (${toolsModel})` : live ? `live (${process.env.ATTENDRA_BACKEND_MODEL ?? 'gpt-6-luna'})` : 'scripted'} · Postgres in-process\n`));
 let failed = 0;
 let openFailed = 0;
+const all: ScenarioResult[] = [];
 const timings: (PlannerTiming & { scenario: string })[] = [];
 const runs: { scenario: Scenario; result: ScenarioResult; verdict: Verdict | null; error?: string }[] = [];
 for (const s of scenarios) {
   const r = await runScenario(s, planner, followUp);
   const t = openBugTally(s.tags, r.passed, 'scripted');
+  all.push(r);
   if (countsAsFailure(t)) failed++;
   if (t === 'open') openFailed++;
   timings.push(...r.timings.map((t) => ({ ...t, scenario: s.id })));
@@ -88,6 +90,13 @@ for (const s of scenarios) {
   for (const f of r.failures) console.log(`        ${red('·')} ${f}`);
 }
 if (scenarios.length) console.log(`\n${failed ? red(`${failed} failed`) : green('all passed')}${dim(`, ${scenarios.length - failed - openFailed}/${scenarios.length}${openFailed ? ` (${openFailed} open-bug replays failed, not counted)` : ''}`)}`);
+// S1, short replies: the median words per assistant turn over the whole run, and the R7 preambles said (scripted: the
+// replies and the lines the tools gave the voice; live: what the voice said)
+if (scenarios.length) {
+  const m = shortReplies(all);
+  console.log(`${m.passed ? green('short replies') : red('short replies FAILED')}${dim(`: ${m.turns} assistant turns, median ${m.median} words (limit ${S1_MAX_MEDIAN_WORDS}), p90 ${m.p90}, max ${m.max}; preambles ${m.preambles}`)}`);
+  if (!m.passed) failed++;
+}
 // the Vapi path (batch 6, item 8): the same scenarios as Vapi would post them to the voice service's Vapi route, in
 // process (no Vapi, no model), with the same outcomes checked
 if (!live) {
