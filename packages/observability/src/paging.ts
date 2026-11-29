@@ -32,6 +32,8 @@ export const P0_KINDS: Readonly<Record<string, PageRule>> = {
   openai_quota: { after: 1, runbook: 'openai-quota' },
   twilio_balance_low: { after: 1, runbook: 'twilio-balance-low', recovery: 'checker' },
   vapi_credit_low: { after: 1, runbook: 'vapi-credit-low' },
+  // OpenAI or Vapi ended a live call itself (H3, N50): the caller was cut off by the provider, not by hanging up
+  provider_ended_call: { after: 1, runbook: 'provider-ended-call' },
   // the alert path's own test (deploy-prompts/tools/slack-p0-test.ts): a P0 from end to end, on purpose
   paging_test: { after: 1, runbook: 'paging-test' },
 };
@@ -133,5 +135,7 @@ export function runbookLink(base: string | undefined, kind: string): string | un
   // trailing slashes dropped by hand: a regex anchored after `/+` is slow on a long run of them (CodeQL js/polynomial-redos)
   let root = base?.trim();
   while (root?.endsWith('/')) root = root.slice(0, -1);
-  return rule && root && /^https:\/\//.test(root) ? `${root}/${rule.runbook}.md` : undefined;
+  if (!rule || !root || !/^https:\/\//.test(root)) return undefined;
+  // ATTENDRA_RUNBOOK_URL may be one runbook page (docs/runbook.md, H3): each kind is a section of it
+  return root.endsWith('.md') ? `${root}#${rule.runbook}` : `${root}/${rule.runbook}.md`;
 }

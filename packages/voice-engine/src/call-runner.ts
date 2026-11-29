@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { type CallAgent, callStateNote, type Outbound } from '@attendra/agent';
-import { addTokens, askedToHangUp, type CallEventInput, type CallQuality, EMPTY_CALL_MIN_MS, lateTurnEnds, longestWaitMs, type ModelTokens, recordedOutcome, repeatedQuestions, saidGoodbye, STALL_MS, toolRefused } from '@attendra/core';
+import { addTokens, askedToHangUp, type CallEventInput, type CallQuality, EMPTY_CALL_MIN_MS, lateTurnEnds, longestWaitMs, type ModelTokens, recordedOutcome, repeatedQuestions, endsTheSession, PROVIDER_END_WINDOW_MS, PROVIDER_ENDED, saidGoodbye, STALL_MS, toolRefused } from '@attendra/core';
 import { isOpenAiQuotaError, type Logger } from '@attendra/observability';
 import { randomUUID } from 'node:crypto';
 import type { Sideband, SidebandConnection, SidebandEvent, VoiceEngine } from './engine';
@@ -17,7 +17,7 @@ export interface CallRecorder {
  * run Attendra (Slack): a caller left in silence, a line they heard nothing on. Codes and ids only.
  */
 export interface CallAlerts {
-  alert(kind: 'stalled_turn' | 'empty_call' | 'openai_quota', text: string): void;
+  alert(kind: 'stalled_turn' | 'empty_call' | 'openai_quota' | 'provider_ended_call', text: string): void;
 }
 
 /**
@@ -167,6 +167,27 @@ export class CallRunner {
     try { this.trace?.(typeof type === 'string' ? { type } : type); } catch { /* the log never fails the call */ }
   }
 
+  /** The last provider error that ends the session (a server error, an expired session) and when: the provider's end (H3). */
+  private sessionEnded: { code: string; at: number } | null = null;
+
+  /**
+   * Whether the line going now is the provider's end (H3, N50): an error that ends the session came just before, and
+   * neither the assistant nor the caller was ending the call. The phone side cannot tell (it only says the line is down).
+   */
+  private providerEnded(): string | null {
+    const e = this.sessionEnded;
+    if (!e || Date.now() - e.at > PROVIDER_END_WINDOW_MS || this.ending === 'hangup' || this.callerEnding) return null;
+    return e.code;
+  }
+
+  /** Records the provider's end and pages it (P0 provider_ended_call, with the runbook's section). */
+  private finishByProvider(code: string, voiceSeconds: number | null) {
+    this.log.warn({ session_id: this.sessionId, code }, 'the provider ended the call itself');
+    this.traced({ type: 'call.provider_ended', itemId: code });
+    this.alerts?.alert('provider_ended_call', `OpenAI ended a live call itself (${code}), not the caller: they were cut off.${this.alerts.where ? '' : ` Session ${this.sessionId}.`}`);
+    return this.finish(PROVIDER_ENDED, voiceSeconds);
+  }
+
   /** The caller ended the call from their side (the dashboard's End, a closed page): a close after this is a hang-up, not a drop. */
   callerEnded() {
     this.callerEnding = true;
@@ -233,7 +254,10 @@ export class CallRunner {
           const record = (reason: string | null) => void (reason ? this.finish(reason, null) : this.finish('connection_lost', null, `socket closed ${code} before session.closed`))
             .catch((err) => this.log.error({ session_id: this.sessionId, err }, 'closing the call record failed'))
             .finally(resolve);
-          if (normal()) record(normal());
+          const byProvider = this.providerEnded();
+          // the provider's own end, just after an error that ended its session: never a caller hang-up or a drop (H3)
+          if (byProvider) void this.finishByProvider(byProvider, null).catch((err) => this.log.error({ session_id: this.sessionId, err }, 'closing the call record failed')).finally(resolve);
+          else if (normal()) record(normal());
           // a phone call: the phone side says whether the line was hung up (OpenAI closes a gpt-realtime socket with
           // 1006 however a call ends, so every caller who hung up was a "drop"; note 48)
           else if (this.phoneLineEnded) void this.askPhoneLine().then((over) => {
@@ -425,11 +449,19 @@ export class CallRunner {
       }
       case 'session.closed': {
         const e = event as Extract<SidebandEvent, { reason: string }>;
+        // a clean close right after an error that ended the provider's session is the provider's end (H3)
+        const byProvider = this.providerEnded();
+        if (byProvider) return this.finishByProvider(byProvider, e.usage?.seconds ?? null);
         return this.finish(e.reason, e.usage?.seconds ?? null);
       }
       case 'error': {
         const e = event as Extract<SidebandEvent, { error?: unknown }>;
         this.log.warn({ session_id: this.sessionId, code: e.error?.code }, 'sideband error event');
+        // an error that ends the provider's session: if the line goes now, the provider ended the call (H3)
+        if (endsTheSession(e.error as { type?: unknown; code?: unknown } | undefined)) {
+          const err = e.error as { type?: unknown; code?: unknown };
+          this.sessionEnded = { code: typeof err.code === 'string' ? err.code : typeof err.type === 'string' ? err.type : 'unknown', at: Date.now() };
+        }
         // OpenAI out of credit stops every call: it pages at once
         if (isOpenAiQuotaError(e.error)) this.alerts?.alert('openai_quota', 'OpenAI refused a request on a live call: the credit or quota is used up. Calls fail until it is topped up.');
         return;

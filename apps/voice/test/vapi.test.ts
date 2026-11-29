@@ -207,6 +207,20 @@ describe('Vapi calling our tools', () => {
     await post({ type: 'end-of-call-report', call: going, endedReason: 'customer-ended-call', durationSeconds: 20 }, LOCATION_SECRET, OAK);
   });
 
+  it('H3: a call Vapi ends itself (a pipeline error) is recorded as provider_ended and pages; the caller\'s own hang-up does not', async () => {
+    const before = allAlerts.length;
+    const c = { id: 'vapi-call-h3', type: 'inboundPhoneCall', customer: { number: '+13035550147' } };
+    await post({ type: 'tool-calls', call: c, toolCallList: [{ id: 'h3', function: { name: 'clinic_now', arguments: {} } }] });
+    await post({ type: 'end-of-call-report', call: c, endedReason: 'pipeline-error-openai-llm-failed', durationSeconds: 40, artifact: { messages: [] } });
+    const mine = { id: 'vapi-call-h3-caller', type: 'inboundPhoneCall', customer: { number: '+13035550147' } };
+    await post({ type: 'tool-calls', call: mine, toolCallList: [{ id: 'h3b', function: { name: 'clinic_now', arguments: {} } }] });
+    await post({ type: 'end-of-call-report', call: mine, endedReason: 'customer-ended-call', durationSeconds: 40, artifact: { messages: [] } });
+    await t.client.query(`select set_config('app.clinic_id', $1, false)`, [clinic.id]);
+    const rows = (await t.client.query(`select openai_session_id as s, close_reason as r from calls where openai_session_id in ('vapi_vapi-call-h3', 'vapi_vapi-call-h3-caller') order by openai_session_id`)).rows;
+    expect(rows).toEqual([{ s: 'vapi_vapi-call-h3', r: 'provider_ended' }, { s: 'vapi_vapi-call-h3-caller', r: 'customer-ended-call' }]);
+    expect(allAlerts.slice(before)).toEqual([expect.stringMatching(/^Vapi ended a live call itself \(pipeline-error-openai-llm-failed\).*\[/)]);
+  });
+
   it('says the emergency script on the call at once and puts the caller through, through the call\'s control URL', async () => {
     controls.length = 0;
     const c = { id: 'vapi-oak-emergency', type: 'inboundPhoneCall', customer: { number: '+13035550163' }, monitor: { controlUrl: CONTROL } };
