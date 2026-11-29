@@ -11,7 +11,8 @@ import { Gender, TransferTarget } from './clinic';
 /** A day as YYYY-MM-DD: dates come from the model as ISO arguments, checked by code (G6). */
 export const IsoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 /** A words quote: what the caller said, as they said it, for code to find in their turns (G6). */
-export const SaidQuote = z.string().trim().min(1).max(120).nullable().default(null);
+// (a quote sent as true or false is no quote: the value itself is checked against the caller's words; paid rerun 2026-11-30)
+export const SaidQuote = z.preprocess((v) => (typeof v === 'boolean' ? null : v), z.string().trim().min(1).max(120).nullable().default(null));
 /** The visit the caller picked, by what they named, with their own words for it (G6). */
 export const PickedVisit = z.object({
   by: z.enum(['vet', 'pet', 'owner', 'date', 'time']),

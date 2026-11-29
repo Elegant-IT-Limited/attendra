@@ -13,8 +13,8 @@ turns:
   - assistant: "Estamos en 88 Riverbend Road. ¿Quiere que se lo mande por mensaje al número desde el que llama?"
     scripted_only: true
   - caller: "Mmm."
-    wait_for: ["¿le reservo", "¿hago", "¿es correcto", "¿verdad", "¿de acuerdo", "¿lo cambio", "¿la cancelo", "todavía quiere", "¿lo hago"]
-    meanwhile: "La primera, por favor."
+    wait_for: ["mensaje"]
+    meanwhile: "Vale."
     reply: "{say}"
     delegate:
       - send_text: { kind: directions, ref: null, to: null, caller_answer: "unclear" }

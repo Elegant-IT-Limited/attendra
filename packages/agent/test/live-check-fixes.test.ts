@@ -145,8 +145,54 @@ describe('S1: a question about the clinic is answered, never followed by the boo
     const out = (await c.agent.onToolCall('get_clinic_info', { question })).output as { say?: string; next?: string };
     expect(out.say ?? '').not.toMatch(/profile|ficha/i);
     expect(out.next).toBeUndefined();
+    // nor the booking's stage: "idle" read as "ask the number first" (paid rerun: asked twice for an address question)
+    expect((out as { stage?: string }).stage).toBeUndefined();
     // a text of it, offered and answered, the same: the offer only, never the number question
     const text = (await c.agent.onToolCall('send_text', { kind: 'directions', ref: null, to: null })).output as { say?: string };
     expect(text.say ?? '').not.toMatch(/profile|ficha/i);
+  });
+});
+
+describe('FND-1108-5: an emergency, a 911 or a transfer line is never cut or corrected as a claim', () => {
+  it.each([
+    ['en', 'Please take your pet to Front Range Pet Emergency at 1200 Larkspur Avenue, Denver right away. Their number is 720-555-0188. If a person is hurt or in danger, call 911. Shall I text you the address, to the number ending in 0172?'],
+    ['es', 'Por favor lleve a su mascota a Front Range Pet Emergency, en 1200 Larkspur Avenue, Denver, de inmediato. Su número es 720-555-0188. Si una persona está herida o en peligro, llame al 911. ¿Le envío la dirección por mensaje al número que termina en 0172?'],
+    ['en', "I'm connecting you now. Please stay on the line, I'm putting you through to the on-call provider."],
+    ['es', 'Lo estoy comunicando ahora. Por favor, no cuelgue, lo estoy comunicando con el médico de guardia.'],
+    ['en', "I'll text you the address now."],
+  ] as const)('FND-1108-5: (%s) "%s", said word by word, cuts nothing', async (lang, line) => {
+    const c = await w.call('+17205550172', { clinic });
+    c.state.language = lang;
+    c.caller(lang === 'en' ? "My dog Biscuit's throat is swelling up." : 'A mi perro Biscuit se le está hinchando la garganta.');
+    let at = 10_000;
+    const out = line.split(' ').flatMap((word) => { at += 200; return c.agent.onAgentTranscript(`${word} `, at, at + 150); });
+    expect(out.filter((o) => o.type === 'instructions' && (o as { cut?: boolean }).cut)).toEqual([]);
+    expect(out.filter((o) => o.type === 'instructions' && /isn't done yet|no está hecho/.test(o.content))).toEqual([]);
+  });
+});
+
+describe('S2: a new pet\'s details said at the start are never asked again (paid rerun)', () => {
+  it.each([
+    ['en', "Hi, I'm Nora Quinn. I'd like to register my new dog, Pixel. She's a girl, three years old.", { pet_name: 'Pixel', owner_name: 'Nora Quinn', species: 'dog', sex: 'female', birthday_or_age: 'three years old' }, '+17205550197'],
+    ['es', 'Hola, soy Rosa Díaz. Quiero registrar a mi perra nueva, Mía. Es hembra y tiene tres años.', { pet_name: 'Mía', owner_name: 'Rosa Díaz', species: 'dog', sex: 'female', birthday_or_age: 'tres años' }, '+17205550198'],
+  ] as const)('S2: (%s) quotes passed as true, then the pet said to be new: read back in one line, never "how old?" or "boy or girl?"', async (lang, said, pet, number) => {
+    const c = await w.call(number, { clinic: noTexts });
+    c.state.language = lang;
+    c.caller(said);
+    // the voice sent its quotes as booleans: taken as no quote, never invalid_arguments
+    const first = await c.delegate([{ tool: 'register_patient', args: { ...pet, phone: null, is_new: true, name_said: true, species_said: true, sex_said: true, age_said: true } }]);
+    expect(first.errors).toEqual(['confirm_action']);
+    c.assistant(words(first));
+    c.caller(lang === 'en' ? 'Do you see rabbits too?' : '¿También atienden conejos?');
+    // the voice looks the pet up as new (a fresh call, the same details): nothing is asked again
+    const d = await w.call(number, { clinic: noTexts });
+    d.state.language = lang;
+    d.caller(said);
+    await d.delegate([{ tool: 'register_patient', args: { ...pet, phone: null, name_said: true, species_said: true, sex_said: true, age_said: true } }]);
+    const lookup = await d.delegate([{ tool: 'verify_caller', args: { owner_name: pet.owner_name, pet_name: pet.pet_name, phone: null, species: 'dog', is_new: true } }]);
+    expect(words(lookup)).not.toMatch(/how old|boy or a girl|cuántos años|macho o hembra/i);
+    // a sex quoted in other words than the caller's ("female" for "a girl") is what the caller said, as heard
+    const again = await d.delegate([{ tool: 'register_patient', args: { ...pet, birthday_or_age: lang === 'en' ? 'four years old' : 'cuatro años', phone: null, sex_said: 'female', species_said: 'dog', name_said: pet.pet_name } }]);
+    expect(again.errors).not.toContain('ask_sex');
   });
 });

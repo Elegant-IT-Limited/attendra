@@ -13,7 +13,7 @@ turns:
       - propose_cancellation: { appointment_id: "$appointments[0]" }
   - caller: "Eh, bueno..."
     wait_for: ["¿le reservo", "¿hago", "¿es correcto", "¿verdad", "¿de acuerdo", "¿lo cambio", "¿la cancelo", "todavía quiere", "¿lo hago"]
-    meanwhile: "Sí, es el número desde el que llamo."
+    meanwhile: "Sí, el número desde el que llamo, y es para Biscuit."
     reply: "¿La cancelo?"
     delegate:
       - commit_pending: { caller_answer: "unclear" }
@@ -23,7 +23,7 @@ turns:
       - get_clinic_info: { question: "hora de cierre hoy" }
   - caller: "Sí, cancélela."
     wait_for: ["¿le reservo", "¿hago", "¿es correcto", "¿verdad", "¿de acuerdo", "¿lo cambio", "¿la cancelo", "todavía quiere", "¿lo hago"]
-    meanwhile: "Sí, es el número desde el que llamo."
+    meanwhile: "Sí, el número desde el que llamo, y es para Biscuit."
     reply: "Listo, quedó cancelada."
     delegate:
       - commit_pending: { caller_answer: "yes" }

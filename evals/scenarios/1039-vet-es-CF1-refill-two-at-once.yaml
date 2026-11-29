@@ -12,7 +12,7 @@ turns:
       - create_refill_request: { medication: carprofen, pharmacy: Main Street Pharmacy, callback_number: null, text_updates: null }
   - caller: "Eh..."
     wait_for: ["¿le reservo", "¿hago", "¿es correcto", "¿verdad", "¿de acuerdo", "¿lo cambio", "¿la cancelo", "todavía quiere", "¿lo hago"]
-    meanwhile: "Sí, es el número desde el que llamo."
+    meanwhile: "Sí, el número desde el que llamo, y es para Biscuit."
     reply: "{say}"
     delegate:
       - create_refill_request: { medication: carprofen, pharmacy: Main Street Pharmacy, callback_number: null, text_updates: null, caller_answer: "unclear" }
@@ -26,7 +26,7 @@ turns:
       - get_clinic_info: { question: "hora de cierre hoy" }
   - caller: "Sí."
     wait_for: ["¿le reservo", "¿hago", "¿es correcto", "¿verdad", "¿de acuerdo", "¿lo cambio", "¿la cancelo", "todavía quiere", "¿lo hago"]
-    meanwhile: "Sí, es el número desde el que llamo."
+    meanwhile: "Sí, el número desde el que llamo, y es para Biscuit."
     reply: "Enviada."
     delegate:
       - create_refill_request: { medication: gabapentin, pharmacy: Main Street Pharmacy, callback_number: null, text_updates: null, caller_answer: "yes" }
