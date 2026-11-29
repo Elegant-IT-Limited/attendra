@@ -12,7 +12,7 @@ import { createHash } from 'node:crypto';
 import { fillFromMemory } from './call-memory';
 import { dayReason, doesntDoType, frontDeskLine, nothingFound, vetHoursLine } from './slot-answer';
 import { doneAfterEmergency, justAsking } from './flow/emergency';
-import { isKindWord, unsaidPetFact } from './flow/pet-facts';
+import { isKindWord, petFactSaid, unsaidPetFact } from './flow/pet-facts';
 import { askedBefore, noteAsked } from './flow/asked';
 import { type ConfirmTool, heardAnswer, keyOf, stageWrite, writeStep } from './flow/confirm';
 import { householdNames } from './flow/voice-tools';
@@ -417,6 +417,13 @@ function sentencesOf(text: string): string[] {
   }
   if (text.slice(start).trim()) out.push(text.slice(start).trim());
   return out;
+}
+
+// The caller's words since the assistant last spoke: what they are saying or asking now.
+function currentCallerWords(state: CallState): string {
+  const lastAgent = state.turns.findLast((t) => t.speaker === 'agent');
+  const now = state.turns.filter((t) => t.speaker === 'caller' && (!lastAgent || t.startMs > lastAgent.startMs)).map((t) => t.text).join(' ');
+  return now || state.lastTurn('caller');
 }
 
 // Whether a result's own words already ask the caller something.
@@ -1044,7 +1051,9 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
       // about the clinic's emergency handling, "what does it mean?" asks about the setting, not a result (note 49 B3);
       // anything else medical in the same words is still refused
       const meaning = trade.identity === 'pet' && asksEmergencyHandling(`${question} ${state.lastTurn('caller')}`) ? withoutMeaningAsk : (t: string) => t;
-      if (!whichVet && (isMedicalQuestion(meaning(question)) || isMedicalQuestion(meaning(state.recentCallerText()), { quantities: false }))) return MEDICAL(state);
+      // the caller's words now, never their earlier turns: a medical question answered and turned down is not asked again
+      // for the next, unrelated question ("Do you do laser therapy?"; paid rerun, S3)
+      if (!whichVet && (isMedicalQuestion(meaning(question)) || isMedicalQuestion(meaning(currentCallerWords(state)), { quantities: false }))) return MEDICAL(state);
       // not about the clinic (the weather, how the assistant is made): the one polite line, nothing searched (batch 2)
       const outOfScope = outOfScopeLine(question);
       if (outOfScope && !whichVet) return { ok: true, data: { passages: [], out_of_scope: true, spoken: outOfScope } };
@@ -1148,7 +1157,7 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
 
     case 'search_knowledge': {
       const question = String(args.question);
-      if (isMedicalQuestion(question) || isMedicalQuestion(state.recentCallerText(), { quantities: false })) return MEDICAL(state);
+      if (isMedicalQuestion(question) || isMedicalQuestion(currentCallerWords(state), { quantities: false })) return MEDICAL(state);
       const outOfScope = outOfScopeLine(question);
       if (outOfScope) return { ok: true, data: { passages: [], out_of_scope: true, spoken: outOfScope } };
       const topic = topicOf(question, clinic.name);
@@ -2322,7 +2331,13 @@ function rememberPet(state: CallState, pet: { firstName: string; species?: strin
  */
 function nextPetQuestion(state: CallState, args: Record<string, unknown>, lang: CallState['language']): string | null {
   const pet = String(args.pet_name ?? state.memory.get('petName') ?? '').trim() || (lang === 'es' ? 'su mascota' : 'your pet');
-  const said = (k: 'species' | 'sex' | 'age') => { const f = state.memory.fact(k); return f?.source === 'caller' && f.atTurn >= state.newFromTurn ? f.value : null; };
+  // what the caller said, as the call memory has it; a value a tool's arguments put there counts too when it is the
+  // caller's own words (an earlier call with the same details replaced the caller's fact; paid rerun 2026-11-30)
+  const said = (k: 'species' | 'sex' | 'age') => {
+    const f = state.memory.fact(k);
+    if (!f || f.atTurn < state.newFromTurn) return null;
+    return f.source === 'caller' || (f.source === 'tool' && petFactSaid(state, k, String(f.value), null)) ? f.value : null;
+  };
   const owner = String(args.owner_name ?? '').trim() || state.memory.get('saidName') || state.verifiedOwner || state.memory.owner;
   if (!owner) return PACKS[lang].askOwnerName;
   // a detail the call memory heard from the caller needs no quote; one the voice passed keeps its own

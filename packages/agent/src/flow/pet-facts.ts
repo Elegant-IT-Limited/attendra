@@ -34,15 +34,17 @@ export function petFactSaid(state: CallState, fact: PetFact, value: unknown, quo
   const numbers = (t: string) => quoteForm(spokenDigits(t)).trim().split(' ').filter((x) => x !== '' && Number.isInteger(Number(x)));
   const said = new Set(numbers(words));
   const inWords = (q: string) => quoteInWords(q, words) || (fact === 'age' && numbers(q).length > 0 && numbers(q).every((n) => said.has(n)));
+  // the call memory heard the caller say this same value ("a girl" for female): said, whatever words the voice quoted
+  const heard = state.memory.fact(MEMORY_KEY[fact]);
+  const heardSame = !!heard && heard.source === 'caller' && heard.atTurn >= state.newFromTurn && normalise(String(heard.value)) === normalise(value);
   if (typeof quote === 'string' && quote.trim()) {
-    if (!inWords(quote)) return false;
+    if (!inWords(quote)) return heardSame;
     const years = quote.match(/\b(?:19|20)\d{2}\b/g);
     return !iso || !years || years.includes(iso[1]!);
   }
   if (iso) return false;
   if (inWords(value)) return true;
-  const heard = state.memory.fact(MEMORY_KEY[fact]);
-  return !!heard && heard.source === 'caller' && heard.atTurn >= state.newFromTurn && normalise(String(heard.value)) === normalise(value);
+  return heardSame;
 }
 
 /** The first of a new pet's details the voice passed that the caller did not say, or null when every one was said. */
