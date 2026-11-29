@@ -5,7 +5,7 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Check, Search } from 'lucide-react';
 import { useEffect, useId, useState } from 'react';
 import { useSettled } from '@/components/patients/patient-search';
-import { Input, Label, Select } from '@/components/ui/input';
+import { Field, Input, Label, Select } from '@/components/ui/input';
 import { PhoneInput } from '@/components/ui/phone-input';
 import { api } from '@/lib/api';
 import { type CallAs, NO_CALLER_ID } from '@/lib/call-as';
@@ -24,19 +24,23 @@ type Mode = CallAs['kind'];
  * `onChange` gets the choice, or null while it is not finished (no record picked, no whole
  * number typed). While a call is live, `calledAsLast4` (from the server) is shown instead.
  */
-export function CallAsPicker({ clinicId, canReadRecords, onChange, live, calledAsLast4 }: {
+export function CallAsPicker({ clinicId, canReadRecords, onChange, live, calledAsLast4, error }: {
   clinicId: string;
   /** patients:read: a number from the records is offered only then. */
   canReadRecords: boolean;
   onChange: (callAs: CallAs | null) => void;
   live: boolean;
   calledAsLast4: string | null;
+  /** Why the server refused the number typed: said under it. */
+  error?: string | null;
 }) {
   const id = useId();
   const [mode, setMode] = useState<Mode>('none');
   const [text, setText] = useState('');
   const [picked, setPicked] = useState<{ patientId: string; label: string } | null>(null);
   const [typed, setTyped] = useState('');
+  const [left, setLeft] = useState(false);
+  const digits = typed.replace(/\D/g, '').length;
   const q = useSettled(text.trim());
   const numbers = useQuery({
     queryKey: ['test-call-numbers', clinicId, q],
@@ -100,10 +104,10 @@ export function CallAsPicker({ clinicId, canReadRecords, onChange, live, calledA
         </div>
       )}
       {mode === 'typed' && (
-        <div className="space-y-1.5">
-          <Label htmlFor={`${id}-number`} className="sr-only">Number to call as</Label>
-          <PhoneInput id={`${id}-number`} value={typed} onValue={setTyped} placeholder="(555) 555-0123" autoComplete="off" />
-        </div>
+        // a number too short to be whole is said under the field once it is left, and the server's refusal there too (D1)
+        <Field label="Number to call as" id={`${id}-number`} error={error ?? (left && typed.trim() && digits < 7 ? 'Type the whole number, with the area code.' : undefined)}>
+          <PhoneInput value={typed} onValue={(v) => { setTyped(v); setLeft(false); }} onBlur={() => setLeft(true)} placeholder="(555) 555-0123" autoComplete="off" />
+        </Field>
       )}
     </div>
   );

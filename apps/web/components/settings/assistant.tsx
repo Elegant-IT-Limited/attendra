@@ -55,11 +55,11 @@ export function AssistantSection({ c, set, rename, disabled }: { c: ClinicConfig
   return (
     <Section id="assistant" title="Assistant and languages" description="What the assistant is called, which languages it answers in, and the emergency number it gives. The dashboard stays in English.">
       <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Assistant name" htmlFor="assistant-name" hint={`One word, 2 to 24 letters. Without one it is "${DEFAULT_ASSISTANT_NAME}". A name never replaces the AI disclosure.`}>
+        <Field label="Assistant name" htmlFor="assistant-name" path="assistantName" hint={`One word, 2 to 24 letters. Without one it is "${DEFAULT_ASSISTANT_NAME}". A name never replaces the AI disclosure.`}>
           <Input id="assistant-name" autoComplete="off" value={c.assistantName ?? ''} placeholder="e.g. Maya" maxLength={24}
             onChange={(e) => rename({ assistantName: e.target.value.trim() ? e.target.value : undefined })} />
         </Field>
-        <Field label="Country" htmlFor="clinic-country" hint="Sets the emergency number the assistant gives a person in danger.">
+        <Field label="Country" htmlFor="clinic-country" path="country" hint="Sets the emergency number the assistant gives a person in danger.">
           <Select id="clinic-country" value={c.country ?? ''} disabled={disabled}
             onChange={(e) => set({ country: e.target.value || undefined, emergencyNumber: undefined })}>
             <option value="">{fromPhone ? `From your phone number: ${fromPhone}` : 'Not set'}</option>
@@ -68,7 +68,7 @@ export function AssistantSection({ c, set, rename, disabled }: { c: ClinicConfig
             ))}
           </Select>
         </Field>
-        <Field label="Emergency number" htmlFor="emergency-number" hint={(digitsNote ? `${DIGITS_ONLY} ` : '') + (allowed.length
+        <Field label="Emergency number" htmlFor="emergency-number" path="emergencyNumber" hint={(digitsNote ? `${DIGITS_ONLY} ` : '') + (allowed.length
           ? `${defaultNumber}, from ${country}. Leave it empty unless your area uses another number${allowed.length > 1 ? ` (${allowed.join(' or ')})` : ''}.`
           : 'Your country isn\'t on our list, so the assistant says "call your local emergency number". Choose your country if it is listed.')}>
           <Input id="emergency-number" inputMode="numeric" autoComplete="off" className="font-mono" value={c.emergencyNumber ?? ''} placeholder={allowed.length ? defaultNumber : 'None'} maxLength={5}
@@ -90,7 +90,7 @@ export function AssistantSection({ c, set, rename, disabled }: { c: ClinicConfig
         })}
       </fieldset>
 
-      <Field label="Primary language" htmlFor="primary-language" hint="Calls start in this language. The assistant switches when the caller speaks another one from the list, and back again.">
+      <Field label="Primary language" htmlFor="primary-language" path="primaryLanguage" hint="Calls start in this language. The assistant switches when the caller speaks another one from the list, and back again.">
         <Select id="primary-language" className="sm:w-64" value={c.primaryLanguage} onChange={(e) => set({ primaryLanguage: e.target.value as Language })}>
           {c.languages.map((l) => <option key={l} value={l}>{PACKS[l].name}</option>)}
         </Select>

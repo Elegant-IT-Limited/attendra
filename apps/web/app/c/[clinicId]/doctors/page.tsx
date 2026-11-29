@@ -21,7 +21,7 @@ import { Button, buttonStyles } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Panel } from '@/components/ui/dialog';
 import { Alert, Empty, Skeleton } from '@/components/ui/feedback';
-import { Input, Label, Select } from '@/components/ui/input';
+import { Field, Input, Label, Select } from '@/components/ui/input';
 import { PhoneInput } from '@/components/ui/phone-input';
 import { useProblem, useToast } from '@/components/ui/toast';
 import { api, ApiFailure, useClinic, useClinicConfig } from '@/lib/api';
@@ -230,8 +230,8 @@ function DoctorPanel({ clinicId, editing, visitTypes, clinicHours, languages, to
   // owners and managers add to the lists from here; a value not on them is refused under its field
   const addSpecialty = useAddToList(clinicId, 'specialties');
   const addCategory = useAddToList(clinicId, 'categories');
-  const [fieldErrors, setFieldErrors] = useState<{ specialty?: string; categories?: string; phone?: string; otherPhones?: string }>({});
-  const FIELDS = ['specialty', 'categories', 'phone', 'otherPhones'] as const;
+  const [fieldErrors, setFieldErrors] = useState<{ specialty?: string; categories?: string; phone?: string; otherPhones?: string; gender?: string; visitTypeIds?: string }>({});
+  const FIELDS = ['specialty', 'categories', 'phone', 'otherPhones', 'gender', 'visitTypeIds'] as const;
   // what did not work opens in a dialog, wherever the page is scrolled
   const showProblem = useProblem();
   const setProblem = (message: string | null) => { if (message) showProblem({ title: 'Not saved', message }); };
@@ -278,8 +278,17 @@ function DoctorPanel({ clinicId, editing, visitTypes, clinicHours, languages, to
   const submit = (e: FormEvent) => {
     e.preventDefault();
     const { ownHours, gender, otherPhones, ...rest } = d;
-    if (!gender) { setProblem(`Choose their gender, so callers who ask for a female or a male ${terms.provider} are offered the right one.`); return; }
-    if (!d.visitTypeIds.length) { setProblem(`Choose at least one visit type they do. Callers are offered a ${terms.provider} only for the visit types ticked here.`); return; }
+    // said under the field it is about, never in a dialog over the panel (D1)
+    const missing = {
+      gender: gender ? undefined : `Choose their gender, so callers who ask for a female or a male ${terms.provider} are offered the right one.`,
+      visitTypeIds: d.visitTypeIds.length ? undefined : `Choose at least one visit type they do. Callers are offered a ${terms.provider} only for the visit types ticked here.`,
+    };
+    if (missing.gender || missing.visitTypeIds) {
+      setFieldErrors((f) => ({ ...f, ...missing }));
+      document.getElementById(missing.gender ? 'doc-gender' : 'doc-visit-types-all')?.focus();
+      return;
+    }
+    if (!gender) return;
     save.mutate({ body: {
       ...rest,
       gender,
@@ -344,14 +353,12 @@ function DoctorPanel({ clinicId, editing, visitTypes, clinicHours, languages, to
             <p className="text-xs text-text-muted">How the assistant says their name to a caller in that language. Empty means it uses the name above.</p>
           </div>
         )}
-        <div className="space-y-1.5">
-          <Label htmlFor="doc-gender">Gender</Label>
-          <Select id="doc-gender" required value={d.gender} onChange={(e) => set({ gender: e.target.value as Gender | '' })}>
+        <Field label="Gender" id="doc-gender" hint={`A caller can ask for a female or a male ${terms.provider}.`} error={fieldErrors.gender}>
+          <Select aria-required value={d.gender} onChange={(e) => { set({ gender: e.target.value as Gender | '' }); setFieldErrors((f) => ({ ...f, gender: undefined })); }}>
             <option value="" disabled>Choose</option>
             <option value="female">Female</option><option value="male">Male</option><option value="other">Other</option><option value="undisclosed">Prefers not to say</option>
           </Select>
-          <p className="text-xs text-text-muted">A caller can ask for a female or a male {terms.provider}.</p>
-        </div>
+        </Field>
         {d.kind === 'person' && (
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="space-y-1.5">
@@ -407,24 +414,25 @@ function DoctorPanel({ clinicId, editing, visitTypes, clinicHours, languages, to
           <input type="checkbox" className="size-4 accent-[var(--primary)]" checked={d.acceptingNewPatients} onChange={(e) => set({ acceptingNewPatients: e.target.checked })} />
           Takes new {terms.patients}
         </label>
-        <fieldset className="space-y-1.5" aria-describedby="doc-visit-types-hint">
+        <fieldset className="space-y-1.5" aria-describedby={fieldErrors.visitTypeIds ? 'doc-visit-types-hint doc-visit-types-error' : 'doc-visit-types-hint'} aria-invalid={fieldErrors.visitTypeIds ? true : undefined}>
           <legend className="text-sm font-medium">Visit types they do</legend>
           <p id="doc-visit-types-hint" className="text-xs text-text-muted">Callers and the desk can book them only for these. A visit type ticked for nobody can&apos;t be booked.</p>
           {/* one click for everything, and one click back to choosing */}
           <label className="flex items-center gap-2 text-sm font-medium">
-            <input type="checkbox" className="size-4 accent-[var(--primary)]" checked={doesEveryVisitType(d, { visitTypes })}
-              onChange={(e) => set({ visitTypeIds: e.target.checked ? allVisitTypeIds({ visitTypes }) : [] })} />
+            <input id="doc-visit-types-all" type="checkbox" className="size-4 accent-[var(--primary)]" checked={doesEveryVisitType(d, { visitTypes })}
+              onChange={(e) => { set({ visitTypeIds: e.target.checked ? allVisitTypeIds({ visitTypes }) : [] }); setFieldErrors((f) => ({ ...f, visitTypeIds: undefined })); }} />
             All visit types
           </label>
           <div className="flex flex-wrap gap-x-4 gap-y-2">
             {visitTypes.map((v) => (
               <label key={v.id} className="flex items-center gap-2 text-sm">
                 <input type="checkbox" className="size-4 accent-[var(--primary)]" checked={d.visitTypeIds.includes(v.id)}
-                  onChange={(e) => set({ visitTypeIds: e.target.checked ? [...d.visitTypeIds, v.id] : d.visitTypeIds.filter((x) => x !== v.id) })} />
+                  onChange={(e) => { set({ visitTypeIds: e.target.checked ? [...d.visitTypeIds, v.id] : d.visitTypeIds.filter((x) => x !== v.id) }); setFieldErrors((f) => ({ ...f, visitTypeIds: undefined })); }} />
                 {visitTypeName(v.name)}
               </label>
             ))}
           </div>
+          {fieldErrors.visitTypeIds && <p id="doc-visit-types-error" className="text-xs font-medium text-danger">{fieldErrors.visitTypeIds}</p>}
         </fieldset>
 
         <fieldset className="space-y-2">

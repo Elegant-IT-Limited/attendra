@@ -103,6 +103,7 @@ export function ChipsPicker({ id, values, suggestions, onChange, placeholder, la
         // its own Escape: it leaves the adding, never the panel the form is in (components/ui/dialog.tsx)
         <div className="flex items-center gap-2" data-own-escape>
           <Input ref={addInput} aria-label={`New value for ${label.toLowerCase()}`} maxLength={40} value={adding} disabled={saving} className="h-8"
+            aria-invalid={addError ? true : undefined} aria-describedby={addError ? errorId : undefined}
             onChange={(e) => setAdding(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'Enter') { e.preventDefault(); void add(adding, (spelled) => { pick(spelled); setAdding(null); }); }

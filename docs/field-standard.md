@@ -64,7 +64,7 @@ Files: app/change-password/page.tsx. Tests: e2e/account.spec.ts, e2e/team.spec.t
 
 | Field | Browser rule | Server rule | Before (gap) | After |
 |---|---|---|---|---|
-| Temporary / Current password | PasswordInput required; autoComplete current-password | Better Auth changePassword | Alert not tied | Open (see "Still open" below) |
+| Temporary / Current password | PasswordInput required; autoComplete current-password | Better Auth changePassword | Alert not tied | Fixed (batch G, D1): the shared Field ties the error to the field it is about (current, new or again); only a lost connection stays under the form. e2e/batch-g-fields.spec.ts |
 | New password | PasswordInput minLength=12 required; autoComplete new-password | Better Auth min 12 / max 128; client checks both (:35,37) | Alert not tied; no maxLength 128 | Kept: no maxLength (see Sign in) |
 | New password again | PasswordInput required; autoComplete new-password | client only | Alert not tied | Kept: no maxLength (see Sign in) |
 
@@ -82,7 +82,7 @@ Files: app/setup-two-factor/page.tsx. Tests: apps/api/test/two-factor-by-role.te
 
 | Field | Browser rule | Server rule | Before (gap) | After |
 |---|---|---|---|---|
-| Confirm your password | PasswordInput required; autoComplete current-password | Better Auth twoFactor.enable | Alert not tied | Open (see "Still open" below) |
+| Confirm your password | PasswordInput required; autoComplete current-password | Better Auth twoFactor.enable | Alert not tied | Fixed (batch G, D1): a wrong password is said under the field, read with it. e2e/batch-g-fields.spec.ts |
 | Code from the app | Input (text) required; autoComplete one-time-code; inputMode numeric | Better Auth verifyTotp; client strips spaces (:61) | Alert not tied; no maxLength 6 | Fixed: maxLength 64; the error is tied to the field (aria-invalid, aria-describedby) |
 
 ### Your account
@@ -91,7 +91,7 @@ Files: app/profile/page.tsx. Tests: e2e/profile.spec.ts, apps/api/test/field-rul
 
 | Field | Browser rule | Server rule | Before (gap) | After |
 |---|---|---|---|---|
-| Your password, to … (two-step changes) | PasswordInput required; autoComplete current-password | Better Auth twoFactor | Alert not tied | Open (see "Still open" below) |
+| Your password, to … (two-step changes) | PasswordInput required; autoComplete current-password | Better Auth twoFactor | Alert not tied | Fixed (batch G, D1): a wrong password or too many tries is said under the field; a lost connection under the form. Manual check (two-step is off in the demo) |
 | Picture (Upload a picture) | raw input type=file, hidden, accept jpeg/png/webp | `PUT /me/avatar`: ≤200 KB (`AVATAR_MAX_BYTES`, packages/db/src/repositories/profile.ts:9; apps/api/src/me/me.controller.ts:86); real type from magic bytes (:87, avatar.ts) | none (resized in the browser first) | Meets the standard |
 | Your name | Input (text) in ui Field; max 80; autoComplete name | ProfileName contracts:766, trim, min 2, max 80 | server doesn't reject names made only of spaces or symbols (no HAS_NAME) | Fixed: server refuses a name with no letter or digit |
 
@@ -105,7 +105,7 @@ Files: app/c/[clinicId]/settings/page.tsx. Tests: e2e/field-standard.spec.ts, e2
 | Address | Input (text); max 200 | clinic:354 trim, max 200 | ac-off missing (the browser may offer a home address) | Fixed: autoComplete off |
 | Website | Input type=url; max 200 | clinic:355 trim, max 200, regex `^https?://` | browser and server both accept `http://` (standard: https only); ac-off missing | Fixed: autoComplete off. Still takes http:// on both sides: making it https only would refuse a clinic's next save of anything while an old http address is stored, so it waits for a decision (below) |
 | Greeting | Textarea; max 400 (SETTINGS_LIMITS) | clinic:384 max 400, no trim; AI-disclosure check clinic:480-483 | server doesn't trim | Fixed: server trims it (ClinicConfig) |
-| Voice | Select | clinic:396 `z.string()` default `marin` | server accepts any string (no enum of voices) | Open (see "Still open" below) |
+| Voice | Select | clinic:396 `z.string()` default `marin` | server accepts any string (no enum of voices) | Fixed (batch G, D1): a save may set a built-in voice or keep the one stored (core voiceProblem, packages/core/test/voice-setting.test.ts) |
 | Time zone | TimeZonePicker (button role=combobox + listbox) | clinic:358-360 IANA zone check | — | Meets the standard |
 | Pace | Select | TalkStyle clinic:324 enum | — | Meets the standard |
 | Style | Select | clinic:325 enum | — | Meets the standard |
@@ -118,17 +118,17 @@ Files: app/c/[clinicId]/settings/page.tsx. Tests: e2e/field-standard.spec.ts, e2
 | While you are closed | Select | clinic:427 enum | — | Meets the standard |
 | Holiday date | Input type=date | `holidays` clinic:365, `isoDate` regex only (clinic:7) | no `min` (past days accepted); server checks the format, not that the date exists | Fixed: min = the clinic's today; a past day says "Pick today or a day to come." under the field (aria-invalid, aria-describedby) and Add holiday is off; the server refuses a day not on the calendar (2026-02-31) |
 | Visit type: Name | Input (text); max 60 | `VisitType.name z.string()` clinic:91 + SFP clinic:694 (HAS_NAME, ≤60 trimmed) | server saves the value untrimmed; ac-off missing | Fixed: server trims it; autoComplete off (the shared Input and Textarea now default to off) |
-| Visit type: Minutes | Input type=number min=5 max=240 step=5; inputMode numeric | clinic:93 int 5–240 | an emptied field sends 0 (`Number('')`), which only the section message catches | Open (see "Still open" below) |
+| Visit type: Minutes | Input type=number min=5 max=240 step=5; inputMode numeric | clinic:93 int 5–240 | an emptied field sends 0 (`Number('')`), which only the section message catches | Fixed (batch G, D1): an emptied or out-of-range value says "Type the minutes, 5 to 240." under the field, read with it |
 | Visit type: What it includes | Input (text); max 300 | clinic:97 trim, max 300 | ac-off missing | Fixed: autoComplete off (the shared Input and Textarea now default to off) |
 | Visit type: In Spanish (LocalNames) | Input (text) lang=es | `LocalNames` clinic:19, min 1 max 80, **no trim** | no maxLength (server 80); server doesn't trim | Fixed: maxLength 80 (the server's), autoComplete off |
 | More options: Who can book it | Select | clinic:95 enum | — | Meets the standard |
 | More options: Team books it | Switch | clinic:99 | — | Meets the standard |
 | More options: Book at least ___ ahead (notice) | Input type=number min=0 max=720 (or 30 days) inside a wrapper div; inputMode numeric | clinic:101 int 0–720; configProblems clinic:554 | duplicate id; the visible hint is not read with the input | Fixed: one id on the page; the hint is read with the input as well as the no-day error |
 | More options: notice unit (hours/days) | Select | client only | — | Meets the standard |
-| More options: Book at most ___ days ahead | Input type=number min=1 max=365; inputMode numeric | clinic:103 int 1–365 | the no-day error isn't tied to this field as well | Open (see "Still open" below) |
+| More options: Book at most ___ days ahead | Input type=number min=1 max=365; inputMode numeric | clinic:103 int 1–365 | the no-day error isn't tied to this field as well | Fixed (batch G, D1): marked invalid with the no-day reason in its aria-describedby, like the notice |
 | More options: Break after (minutes) | Input type=number min=0 max=120; inputMode numeric | clinic:105 int 0–120 | — | Meets the standard |
 | Booking rules: When the caller has no vet in mind | RadioGroup (Radix) | clinic:310 enum | — | Meets the standard |
-| Booking rules: Wait for the usual vet up to, in days | Input type=number min=1 max=30; inputMode — (type=number) | clinic:312 int 1–30 | out-of-range text reverts on blur without a message | Open (see "Still open" below) |
+| Booking rules: Wait for the usual vet up to, in days | Input type=number min=1 max=30; inputMode — (type=number) | clinic:312 int 1–30 | out-of-range text reverts on blur without a message | Fixed (batch G, D1): out of range says "Use 1 to 30 days." while typed; left that way it goes back and says "It stays at N." |
 | Booking rules: When several vets are free | RadioGroup | clinic:314 enum | — | Meets the standard |
 | Booking rules: Appointment start times every… | Select | clinic:318 literal 5/10/15/20/30 | — | Meets the standard |
 | Booking rules: Match the kind of animal | Switch | clinic:316 | — | Meets the standard |
@@ -196,7 +196,7 @@ Files: app/c/[clinicId]/settings/emergencies/page.tsx. Tests: e2e/emergencies.sp
 | How this location handles emergencies | RadioGroup | EmergencySettings clinic:213-217 | — | Meets the standard |
 | Hospital name | Input (text); max 80 | EmergencyHospital.name clinic:189 trim, 2–80 | no HAS_NAME (a name made only of symbols is accepted); ac-off missing | Fixed: the server refuses a name with no letter or digit when Settings are saved (settingsFieldProblems); autoComplete off (the shared Input and Textarea now default to off) |
 | Phone | PhoneInput; max 30; autoComplete off; inputMode tel | clinic:190 e164 after normaliser; phoneTypingIssues | — | Meets the standard |
-| Address | Input (text); max 200 | clinic:191 trim, 5–200; SFP clinic:697 | the minimum of 5 isn't stated; ac-off missing | Open (see "Still open" below) |
+| Address | Input (text); max 200 | clinic:191 trim, 5–200; SFP clinic:697 | the minimum of 5 isn't stated; ac-off missing | Fixed (batch G, D1): minLength 5, the hint says "At least 5 characters", autoComplete off |
 | Open around the clock | Switch | clinic:192 hours optional | — | Meets the standard |
 | Hospital opens | Input type=time | hhmm (overnight allowed) | — | Meets the standard |
 | Hospital closes | Input type=time | hhmm | — | Meets the standard |
@@ -248,8 +248,8 @@ Files: app/c/[clinicId]/settings/integrations/page.tsx. Tests: e2e/field-standar
 | Description | Input (text); max 200 | contracts:231 trim, max 200 | ac-off missing | Fixed: autoComplete off |
 | Events | Checkbox ×9 | contracts:232 at least 1 | — | Meets the standard |
 | Leave out record ids (new endpoint) | Checkbox | contracts:233 | — | Meets the standard |
-| On (per endpoint) | Switch | WebhookEndpointPatch.enabled contracts:241 | the label "On" doesn't say which endpoint | Open (see "Still open" below) |
-| Leave out record ids (per endpoint) | Checkbox | contracts:240 | same: the label doesn't name the endpoint | Open (see "Still open" below) |
+| On (per endpoint) | Switch | WebhookEndpointPatch.enabled contracts:241 | the label "On" doesn't say which endpoint | Fixed (batch G, D1): its name says the endpoint ("On: https://…") |
+| Leave out record ids (per endpoint) | Checkbox | contracts:240 | same: the label doesn't name the endpoint | Fixed (batch G, D1): its name says the endpoint |
 
 ### Settings: someone saved since
 
@@ -280,20 +280,20 @@ Files: doctors/page.tsx DoctorPanel. Tests: e2e/doctors.spec.ts, e2e/phone-field
 | Is a | Select | clinic:59 enum | — | Meets the standard |
 | Title | Select | clinic:86 enum | — | Meets the standard |
 | Name in Spanish (LocalNames) | Input (text) | DoctorInput.names contracts:691 trim, max 80, bareName | no maxLength (server 80) | Fixed: maxLength 80, autoComplete off |
-| Gender | Select required | Gender enum contracts:692 | error not tied | Open (see "Still open" below) |
+| Gender | Select required | Gender enum contracts:692 | error not tied | Fixed (batch G, D1): said under the field (the panel's own check, no dialog); the browser's own required bubble is replaced by it |
 | Phone (private) | PhoneInput; max 30; autoComplete off; inputMode tel | contracts:694 trim, max 30, PHONE_TYPED; providerPhoneIssues (E.164, one per clinic) via apps/api/src/doctors/doctors.controller.ts:49-52 | — | Meets the standard |
 | Other numbers | PhoneInput mode=several; max 100; autoComplete off; inputMode tel | contracts:695 each trim, max 30, PHONE_TYPED, ≤3 | — | Fixed: now PhoneInput mode=several: letters dropped as typed and pasted with the note (was dropped silently) |
 | Specialty | Combobox (list only; typing narrows); max 60 (filter text); autoComplete off | clinic:63 trim, max 60; notOnListProblem doctors.controller.ts:43 | — | Meets the standard |
-| Specialty: Add a specialty | Input (text); max 40 | ListChange 40 | add error not tied to the add box | Open (see "Still open" below) |
+| Specialty: Add a specialty | Input (text); max 40 | ListChange 40 | add error not tied to the add box | Fixed (batch G, D1): the add box is marked invalid and read with its error |
 | What they see / Sees | ChipsPicker (filter box); max 40; autoComplete off | clinic:65 trim, 1–40, ≤12; notOnList doctors.controller.ts:44 | — | Meets the standard |
-| Sees: Add one to the list | Input (text); max 40 | ListChange 40 | add error not tied to the add box | Open (see "Still open" below) |
+| Sees: Add one to the list | Input (text); max 40 | ListChange 40 | add error not tied to the add box | Fixed (batch G, D1): the add box is marked invalid and read with its error |
 | Qualifications and certifications | Input (text), split on , ;; max **—** | Provider.credentials clinic:77 each trim, 2–60, ≤8 items | no maxLength; per-item and count limits not stated; ac-off missing | Fixed: maxLength 500, autoComplete off, the hint says "up to 8, each 2 to 60 characters" and is tied to the input |
 | More details (custom fields) | see "Custom fields" |  | — | Meets the standard |
 | Ages they see: From | Input type=number min=0 max=120 | AgeRange clinic:49 int 0–120, max ≥ min | — | Meets the standard |
 | Ages they see: to | Input type=number min=0 max=120 | same | — | Meets the standard |
 | Takes new patients/pets | raw checkbox (wrapping label) | clinic:69 | — | Meets the standard |
 | All visit types | raw checkbox | — | — | Meets the standard |
-| Visit type (×N) | raw checkbox | contracts:697 at least 1 | error not tied to the group | Open (see "Still open" below) |
+| Visit type (×N) | raw checkbox | contracts:697 at least 1 | error not tied to the group | Fixed (batch G, D1): the group is marked invalid and its error is in its aria-describedby, under the boxes |
 | Their own hours | raw checkbox | clinic:71 | — | Meets the standard |
 | Weekly hours: from | Input type=time | WeeklyHours hhmm, open<close | — | Meets the standard |
 | Weekly hours: until | Input type=time | same | — | Meets the standard |
@@ -445,7 +445,7 @@ Files: app/c/[clinicId]/test-call/page.tsx, components/calls/call-as.tsx. Tests:
 |---|---|---|---|---|
 | Call as | Select | CallAs contracts:311 | — | Meets the standard |
 | Find a number in your records | Input type=search; max **—**; autoComplete off | TestCallNumbersQuery contracts:321 trim, max 100 | no maxLength (server 100) | Fixed: maxLength 100 = SEARCH_MAX |
-| Number to call as | PhoneInput; max 30; autoComplete off; inputMode tel | contracts:314 trim, 1–30, PHONE_TYPED | error not tied | Open (see "Still open" below) |
+| Number to call as | PhoneInput; max 30; autoComplete off; inputMode tel | contracts:314 trim, 1–30, PHONE_TYPED | error not tied | Fixed (batch G, D1): a number too short to be whole says "Type the whole number, with the area code." under the field once left. Manual check (test calls are off in e2e) |
 | Record this test call | Checkbox | client only | — | Meets the standard |
 
 ### Team
@@ -477,7 +477,7 @@ Files: components/import-panel.tsx. Tests: e2e/doctors.spec.ts, apps/api/test/do
 
 | Field | Browser rule | Server rule | Before (gap) | After |
 |---|---|---|---|---|
-| Choose a CSV file | raw input type=file accept .csv (sr-only, inside a label) | ImportInput contracts:733 csv max 2,000,000 characters | the browser counts bytes and the server counts characters (slightly different limits) | Open (see "Still open" below) |
+| Choose a CSV file | raw input type=file accept .csv (sr-only, inside a label) | ImportInput contracts:733 csv max 2,000,000 characters | the browser counts bytes and the server counts characters (slightly different limits) | Fixed (batch G, D1): the browser counts characters, as the server does; a file too long is said under the box |
 
 ### Clinic switcher
 
@@ -488,27 +488,18 @@ Files: components/clinic-switcher.tsx. Tests: apps/web/test/clinic-switcher.test
 | Find a clinic | raw input type=search; autoComplete **—** | client filter only | ac-off missing (minor) | Fixed: maxLength 100, autoComplete off |
 ## Still open
 
-Left for a later batch, each with what it needs:
+Batch G (D1, D2) closed the 16 fields listed here before and the Settings errors: every field uses the one shared
+`<Field>` (components/ui/input.tsx), and a refused Settings save is said under the field its path names (`visitTypes.2.name`,
+counted as the form counts its rows), with only problems no field shows listed in their card, and nothing in a dialog.
+Left, each with what it needs:
 
-- **Settings save errors sit in the section, not on the field.** A refused Settings save lists every problem by its
-  field's name (in the section and in a dialog), so it is never silent, but no Settings input gets `aria-invalid`.
-  Mapping each server path (`visitTypes.2.name`) to its input is one change across the Settings pages.
 - **The Website field takes `http://`** in the browser and on the server, where every other address must be `https://`.
   Making it https only would refuse the next save of anything at a clinic with an old `http://` address stored: it
   needs a decision (refuse with a message, or turn `http://` into `https://` once).
-- **Voice** is any string on the server; the browser offers a fixed list.
-- **Visit type minutes** emptied sends 0, which the section message catches; **Wait for the usual vet** reverts an
-  out-of-range number on leaving the field without a word.
-- **Doctor panel:** the gender and visit-type errors open a dialog instead of sitting under their fields; the "Add a
-  specialty" and "Add one to the list" boxes are not described by their own errors.
-- **Integrations:** the per-endpoint "On" switch and "Leave out record ids" box do not name their endpoint.
-- **Change password, set up two-step, profile password:** the Alert is not tied to the password field.
-- **"Number to call as"** (test call): a refused start is said on the page, not under the field.
-- **Import:** the browser counts the 2 MB in bytes, the server in characters (a little different for non-English text).
+- **"Number to call as"**: a refusal from the server (rather than the form's own check) is still said on the page.
 - **Requests and Calls** (marked "parallel batch" above): search boxes without the 100-character limit in the browser
   (the server has it, `SEARCH_MAX`), the new request's "Call back on" allowing 30 characters where the server takes 20,
-  its errors in one Alert, past due dates, and the Calls date range with no from-before-to link. Those screens were
-  changed by the parallel batch at the same time, so they were left to it.
+  its errors in one Alert, past due dates, and the Calls date range with no from-before-to link.
 
 ## Cloud, not changed here
 
