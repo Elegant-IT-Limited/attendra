@@ -256,7 +256,8 @@ export function ScheduleList({ clinic, dates, appointments, onOpen }: { clinic: 
   const visit = (id: string) => visitTypeName(clinic.visitTypes.find((v) => v.id === id)?.name ?? id);
   const idx = (id: string) => Math.max(0, clinic.visitTypes.findIndex((v) => v.id === id));
   const days = dates.map((d) => ({ date: d, items: appointments.filter((a) => localParts(new Date(a.startsAt), tz).date === d) })).filter((d) => d.items.length || dates.length === 1);
-  if (!days.length) return <Empty title="Nothing booked">No appointments in this range.</Empty>;
+  // an empty list says what fills it and what to do (D5)
+  if (!days.length) return <Empty title="Nothing booked here yet">Visits the assistant books on calls, and the ones you add with New booking, show here. Press Today to go back to this week.</Empty>;
   return (
     <div className="divide-y divide-border">
       {days.map(({ date, items }) => (
@@ -264,7 +265,7 @@ export function ScheduleList({ clinic, dates, appointments, onOpen }: { clinic: 
           <h3 className="px-4 pb-2 text-xs font-medium uppercase tracking-wide text-text-muted">
             {dayTitle(date)}{closedDay(clinic, date) ? `, ${closedDay(clinic, date)!.toLowerCase()}` : ''}
           </h3>
-          {items.length === 0 ? <p className="px-4 text-sm text-text-muted">Nothing booked.</p> : (
+          {items.length === 0 ? <p className="px-4 text-sm text-text-muted" data-testid="schedule-empty-day">Nothing booked. Visits the assistant books on calls show here; use New booking to add one.</p> : (
             <ul>
               {items.map((a) => {
                 const Icon = a.bookedBy.kind === 'assistant' ? Bot : User;
