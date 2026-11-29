@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { type ActionRecorder, type Backend, CallAgent, CallCache, cachedBackend, CallState, type Outbound, type Planner } from '@attendra/agent';
-import { capItem, digitsAsWords, callFacts, type CallEventSink, ClinicConfig, ITEM_BUDGET_BYTES, itemTooLarge, PROVIDER_ENDED, toolRefused, vapiEndedTheCall, DEMO_BUSY_LINE, DEMO_GOODBYE_LINE, DEMO_LIMITS, DEMO_WRAP_UP_LINE, type DemoLimitCode, forVapiVoice, fromVapiVoice, isDemoClinic, type Language, lastFour, spokenDigits, isVapiTestClinic, longestWaitMs, repeatedQuestions, vapiAlertAt } from '@attendra/core';
+import { capItem, digitsAsWords, callFacts, type CallEventSink, ClinicConfig, ITEM_BUDGET_BYTES, itemTooLarge, PROVIDER_ENDED, toolRefused, vapiEndedTheCall, DEMO_BUSY_LINE, DEMO_GOODBYE_LINE, DEMO_LIMITS, DEMO_WRAP_UP_LINE, type DemoLimitCode, forVapiVoice, fromVapiVoice, isDemoClinic, type Language, lastFour, spokenDigits, isVapiTestClinic, longestWaitMs, vapiAllowed, repeatedQuestions, vapiAlertAt } from '@attendra/core';
 import { type Alerter, isVapiCreditEnd, isVapiOpenAiQuotaEnd, type Logger } from '@attendra/observability';
 import { type CallRecorder, callFactsNote, LOOKUPS_AHEAD_MAX, VAPI_EVENTS_PATH, VAPI_SECRET_HEADER } from '@attendra/voice-engine';
 import type { FastifyInstance } from 'fastify';
@@ -426,6 +426,13 @@ export function registerVapi(app: FastifyInstance, deps: VapiDeps): { liveCalls(
     if (!test && clinic.voiceEngine !== 'vapi') {
       deps.log.warn({ clinic_id: clinic.id, engine: clinic.voiceEngine ?? 'default' }, 'vapi: a new call for a location not on Vapi; refused');
       deps.alerts?.alert('vapi_call_refused', `Vapi sent a new call for a location that is not on Vapi: its number may still point at Vapi's trunk.`, { clinicId: clinic.id, clinicName: clinic.name });
+      refused.add(vapiId);
+      return null;
+    }
+    // only internal clinics use Vapi (H4): another clinic's call is refused, so Twilio's fallback sends it to our own engine
+    if (!vapiAllowed(clinic)) {
+      deps.log.warn({ clinic_id: clinic.id, reason: 'not_internal' }, 'vapi: a new call for a clinic not marked internal; refused, it goes to our own engine');
+      deps.alerts?.alert('vapi_not_internal', `Vapi sent a call for a clinic not marked internal (Vapi zero data retention is a paid add-on): refused, so it goes to our own engine (Twilio's fallback).`, { clinicId: clinic.id, clinicName: clinic.name });
       refused.add(vapiId);
       return null;
     }
