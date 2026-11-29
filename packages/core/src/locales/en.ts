@@ -3,6 +3,7 @@ import { spokenPhone } from '../phones';
 import { clock12, dateParts, wallClock } from './dates';
 import { type Clock, type LanguagePack, type OfferDay, type Pronoun } from './types';
 
+
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 /** "Wednesday, November 4". */
@@ -157,6 +158,8 @@ export const en: LanguagePack = {
     am: /a\.?m|morning/,
   },
   whichTime: ({ times }) => `Which time works best: ${times.length > 1 ? `${times.slice(0, -1).join(', ')} or ${times.at(-1)}` : times[0]}?`,
+  keptAsIs: "Okay, I'll leave it as it is.",
+  whatToChange: 'Sure, what would you like to change?',
   whichPet: ({ names, more }) => (names.length > 1
     ? `I see ${names.slice(0, -1).join(', ')} and ${names.at(-1)} under this number. Which one is it for${more ? ', or is it another one' : ', or is it a new pet'}?`
     : `I see ${names[0]} under this number. Is this for ${names[0]}, ${more ? 'or another one' : 'or a new pet'}?`),

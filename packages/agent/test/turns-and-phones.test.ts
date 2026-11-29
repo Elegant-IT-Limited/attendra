@@ -107,9 +107,9 @@ describe('a caller is never asked to repeat for a mistake of ours', () => {
   it('arguments that do not fit a tool go back to the planner to fix, not to the caller to repeat', async () => {
     const c = await w.call('+17205550172', { clinic });
     c.caller('Can I bring Biscuit in?');
-    const out = await c.delegate([{ tool: 'find_slots', args: { visit_type_id: 'vt_wellness', provider_id: null, from_date: 'when he is better', part_of_day: 'any' } }]);
+    const out = await c.delegate([{ tool: 'find_slots', args: { visit_type_id: 'vt_wellness', provider_id: null, from_date: '2026-09-29', part_of_day: 'when he is better' } }]);
     expect(out.errors).toEqual(['invalid_arguments']);
-    expect(say(out)).toContain('from_date');
+    expect(out.results[0]!.data.invalid_fields).toEqual(['part_of_day:invalid_value:string']);
     expect(say(out)).not.toMatch(/ask the caller to repeat/i);
   });
 });

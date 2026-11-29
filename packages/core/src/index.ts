@@ -59,3 +59,4 @@ export * from './call-numbers';
 export * from './call-speed';
 export * from './qa-mask';
 export * from './vapi';
+export * from './caller-answer';
