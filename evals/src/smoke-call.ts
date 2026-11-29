@@ -1,0 +1,144 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+/**
+ * G4: the smoke call wired to a real database (production's, in the deployed engine image, or an in-process one for a
+ * local measure): the demo clinic's own settings and records, the call recorded as a browser test call, every tool run
+ * against the real schedule. smoke.ts has the steps and the checks; this file has the call around them.
+ */
+import { CallAgent, CallState, type Planner, type PlannerTiming } from '@attendra/agent';
+import { callPath, ClinicConfig, type Messenger } from '@attendra/core';
+import { CallEventLog, CallRepository, clinicById, type Database, type PhiCipher, phiContext, PostgresAuditLog, PostgresPatientDirectory, PostgresTaskQueue, schema, withClinic } from '@attendra/db';
+import type { Logger } from '@attendra/observability';
+import { BuiltinScheduler } from '@attendra/scheduling';
+import { and, asc, eq, isNotNull, isNull } from 'drizzle-orm';
+import { randomUUID } from 'node:crypto';
+import type { SmokeCaller, SmokeDriver, SmokeProbe, SmokeUsage } from './smoke';
+
+/**
+ * The household the smoke call plays: the clinic's own made-up records (the demo clinic's baseline), never one a call
+ * created, with an owner's name, a species and a number on file. An owner with one pet first, so "my dog" is that pet.
+ */
+export async function pickSmokeCaller(db: Database, cipher: PhiCipher, clinicId: string): Promise<SmokeCaller | null> {
+  const p = schema.patients;
+  const rows = await withClinic(db, clinicId, (tx) => tx.select({ firstNameEnc: p.firstNameEnc, guardianNameEnc: p.guardianNameEnc, speciesEnc: p.speciesEnc, phoneEnc: p.phoneEnc })
+    .from(p).where(and(eq(p.clinicId, clinicId), isNull(p.deletedAt), isNull(p.createdByCallId), eq(p.status, 'active'), isNotNull(p.phoneEnc), isNotNull(p.guardianNameEnc), isNotNull(p.speciesEnc)))
+    .orderBy(asc(p.createdAt), asc(p.id)).limit(200));
+  const ctx = (column: string) => phiContext(clinicId, column);
+  const people = rows.map((r) => ({
+    pet: cipher.decrypt(r.firstNameEnc, ctx('patients.first_name')),
+    owner: cipher.decrypt(r.guardianNameEnc!, ctx('patients.guardian_name')),
+    species: cipher.decrypt(r.speciesEnc!, ctx('patients.species')),
+    phone: cipher.decrypt(r.phoneEnc!, ctx('patients.phone')),
+  })).filter((x) => x.pet && x.owner && x.species && /\d{10}/.test(x.phone.replace(/\D/g, '')));
+  const perPhone = new Map<string, number>();
+  for (const x of people) perPhone.set(x.phone, (perPhone.get(x.phone) ?? 0) + 1);
+  return people.find((x) => perPhone.get(x.phone) === 1) ?? people[0] ?? null;
+}
+
+/** The clinic's settings as stored: read before and after the smoke, which must never change them. */
+export const settingsFingerprint = async (db: Database, clinicId: string) => JSON.stringify(await clinicById(db, clinicId));
+
+/** Visits this call left booked (a step that failed half-way), cancelled as booked in error: the smoke leaves no visit behind. */
+export async function cancelLeftovers(db: Database, clinicId: string, callId: string): Promise<number> {
+  const a = schema.appointments;
+  const rows = await withClinic(db, clinicId, (tx) => tx.update(a).set({ status: 'cancelled', cancelReason: 'booked_in_error', cancelledByCallId: callId, statusChangedAt: new Date() })
+    .where(and(eq(a.clinicId, clinicId), eq(a.createdByCallId, callId), eq(a.status, 'booked'))).returning({ id: a.id }));
+  return rows.length;
+}
+
+export interface SmokeCall {
+  callId: string;
+  driver: SmokeDriver;
+  probe: SmokeProbe;
+  /** Every model request of the call, with its tokens. */
+  timings: PlannerTiming[];
+  /** Ends the call as a caller's hang-up, with what it cost, and writes the rest of its event log. */
+  close(usage: SmokeUsage, model: string): Promise<void>;
+}
+
+/**
+ * Opens one smoke call: a browser test call (channel web, no caller ID, no number kept) on the clinic, recorded and
+ * audited as one, with its event log (so `pnpm db:call-speed` times its replies; with no audio, a reply's start is the
+ * model's finished text, and the path shows as unknown/tools, apart from real calls). Texts are refused as a test
+ * call's are, before any carrier: `refusedTexts` counts what the text tool asked to send.
+ */
+export async function openSmokeCall(o: { db: Database; cipher: PhiCipher; clinicId: string; planner: Planner; log: Logger; now?: () => Date }): Promise<SmokeCall> {
+  const { db, cipher, clinicId, log } = o;
+  const now = o.now ?? (() => new Date());
+  const parsed = ClinicConfig.safeParse(await clinicById(db, clinicId));
+  if (!parsed.success) throw new Error(`clinic ${clinicId}: no such clinic, or its settings do not parse`);
+  const clinic = parsed.data;
+  const calls = new CallRepository(db, cipher);
+  const callId = await calls.open(clinic.id, `smoke_${randomUUID()}`, null, 'web', undefined, null, { voiceFlow: 'tools' });
+  let refused = 0;
+  // a browser test call never texts anyone (the voice service's testCallTexts): asked to send, it is refused as test_call
+  const messenger: Messenger = { sendTemplate: async () => { refused++; return { status: 'not_sent', reason: 'test_call', messageId: null }; } };
+  const backend = { patients: new PostgresPatientDirectory(db, cipher), scheduler: new BuiltinScheduler(db, 'voice-agent', cipher), tasks: new PostgresTaskQueue(db, cipher), audit: new PostgresAuditLog(db), messenger };
+  const reloadClinic = async () => { const p = ClinicConfig.safeParse(await clinicById(db, clinic.id)); return p.success ? p.data : null; };
+  const actions = { record: (a: { tool: string; argsRedacted: unknown; result: unknown; revision: number; patientId?: string | null }) => calls.recordAction(clinic.id, callId, { tool: a.tool, argsRedacted: a.argsRedacted, result: a.result, taskRevision: a.revision, patientId: a.patientId }) };
+  const timings: PlannerTiming[] = [];
+  const events = new CallEventLog(db, clinic.id, callId, callPath(null, 'tools'), { onError: (err) => log.warn({ call_id: callId, err: { name: (err as Error).name } }, 'smoke call events not written') });
+  const started = Date.now();
+  const at = () => Date.now() - started;
+  // each turn's guard notes go to the voice with that turn (the voice reads them on path A), as on a call
+  let notes: string[] = [];
+  const planner: Planner = {
+    readsNotes: true,
+    plan: async (input, execute) => {
+      const out = await o.planner.plan({ ...input, notes: [...(input.notes ?? []), ...notes] }, async (name, args) => {
+        events.add({ type: 'response.function_call_arguments.done', atMs: at() });
+        return execute(name, args);
+      });
+      if (out.timing) timings.push(out.timing);
+      return out;
+    },
+  };
+  const agent = new CallAgent(new CallState(), { clinic, reloadClinic, callId, callerNumber: null, history: null, now, log, channel: 'web' }, backend, planner, log, actions);
+  agent.state.answersAcrossPieces = true;
+  let turn = 0;
+  agent.onAgentTranscript(clinic.greeting, 0, 1);
+  await calls.appendSegment(clinic.id, callId, { speaker: 'agent', text: clinic.greeting, startMs: 0, endMs: 1 });
+
+  const driver: SmokeDriver = {
+    async reply(text) {
+      const t0 = at();
+      events.add({ type: 'input_audio_buffer.speech_started', atMs: Math.max(0, t0 - 1) });
+      events.add({ type: 'input_audio_buffer.speech_stopped', atMs: t0 });
+      const heard = agent.onCallerTranscript(text, t0, t0 + 1);
+      notes = heard.flatMap((x) => (x.type === 'instructions' && !x.context ? [x.content] : []));
+      await calls.appendSegment(clinic.id, callId, { speaker: 'caller', text, startMs: t0, endMs: t0 + 1 });
+      const out = await agent.onDelegation(`smoke_${++turn}`);
+      const said = out.flatMap((x) => (x.type === 'commentary' ? [x.content] : [])).join(' ').trim() || null;
+      const t1 = at();
+      if (said) {
+        events.add({ type: 'output_audio_buffer.started', atMs: t1 });
+        agent.onAgentTranscript(said, t1, t1 + 1);
+        await calls.appendSegment(clinic.id, callId, { speaker: 'agent', text: said, startMs: t1, endMs: t1 + 1 });
+      }
+      return said;
+    },
+  };
+
+  const a = schema.appointments;
+  const probe: SmokeProbe = {
+    identified: async () => {
+      if (agent.state.verifiedPatient) return true;
+      const [row] = await withClinic(db, clinic.id, (tx) => tx.select({ patientId: schema.calls.patientId }).from(schema.calls).where(and(eq(schema.calls.id, callId), eq(schema.calls.clinicId, clinic.id))));
+      return !!row?.patientId;
+    },
+    visits: () => withClinic(db, clinic.id, (tx) => tx.select({ id: a.id, status: a.status, startsAt: a.startsAt }).from(a)
+      .where(and(eq(a.clinicId, clinic.id), eq(a.createdByCallId, callId))).orderBy(asc(a.startsAt))),
+    refusedTexts: async () => refused,
+  };
+
+  return {
+    callId, driver, probe, timings,
+    async close(usage, model) {
+      await agent.onCallEnd().catch(() => {});
+      await calls.close(clinic.id, callId, {
+        reason: 'caller_hangup', voiceSeconds: null, outcome: agent.state.outcome, emergency: false, language: agent.state.language,
+        usage: { models: { [`${model}:text`]: { input: usage.input, cached: usage.cached, output: usage.output } } },
+      });
+      await events.close();
+    },
+  };
+}

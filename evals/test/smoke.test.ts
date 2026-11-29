@@ -1,0 +1,127 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+import type { Planner } from '@attendra/agent';
+import { RIVERBEND_CLINIC } from '@attendra/core';
+import { createPhiCipher, schema, seedRiverbend, withClinic } from '@attendra/db';
+import { openTestDatabase, TEST_DATA_KEY } from '@attendra/db/testing';
+import { createLogger } from '@attendra/observability';
+import { eq } from 'drizzle-orm';
+import { Writable } from 'node:stream';
+import { describe, expect, it } from 'vitest';
+import { playSmoke, SMOKE_LINES_PER_STEP, smokeCostUsd, smokeReport, smokeScript, type SmokeDriver, type SmokeProbe } from '../src/smoke';
+import { cancelLeftovers, openSmokeCall, pickSmokeCaller, settingsFingerprint } from '../src/smoke-call';
+
+const CALLER = { owner: 'Jordan Avery', pet: 'Biscuit', species: 'dog', phone: '+13035550142' };
+
+/** A clinic in memory that does what each step asks after `after` caller lines (0: never), as a database would show it. */
+function fakeCall(after: Partial<Record<'identify' | 'book' | 'move' | 'cancel' | 'text', number>>) {
+  const visits: { id: string; status: string; startsAt: Date }[] = [];
+  let identified = false; let texts = 0; let lines = 0; let n = 0;
+  let step: keyof typeof after | null = null;
+  const said: string[] = [];
+  // a step starts with its opening line, in either language
+  const openings = new Map<string, keyof typeof after>();
+  for (const lang of ['en', 'es'] as const) for (const [k, v] of Object.entries(smokeScript(lang, CALLER))) openings.set(v.opening, k as keyof typeof after);
+  const driver: SmokeDriver = {
+    async reply(text) {
+      said.push(text);
+      if (openings.has(text)) { step = openings.get(text)!; lines = 0; }
+      if (!step) return 'Goodbye.';
+      lines++;
+      if (after[step] && lines === after[step]) {
+        if (step === 'identify') identified = true;
+        if (step === 'book') visits.push({ id: `v${++n}`, status: 'booked', startsAt: new Date(2026, 11, 1, 9) });
+        if (step === 'move') { visits[0]!.status = 'cancelled'; visits.push({ id: `v${++n}`, status: 'booked', startsAt: new Date(2026, 11, 2, 9) }); }
+        if (step === 'cancel') for (const v of visits) v.status = 'cancelled';
+        if (step === 'text') texts++;
+        return 'Done.';
+      }
+      return 'Could you say that again?';
+    },
+  };
+  const probe: SmokeProbe = { identified: async () => identified, visits: async () => visits, refusedTexts: async () => texts };
+  return { driver, probe, said };
+}
+
+// G4 (batch G): every deploy places a smoke call to the demo clinic after its warm-up: identify, book, move, cancel,
+// then a text, once in English and once in Spanish, with one pass/fail line per step and its cost.
+describe('G4: the deploy\'s smoke call', () => {
+  it('G4: passes each step only when the database shows it done, one line per step', async () => {
+    const c = fakeCall({ identify: 1, book: 3, move: 2, cancel: 2, text: 2 });
+    const lines = await playSmoke('en', CALLER, c.driver, c.probe);
+    expect(lines.map((l) => `${l.step} ${l.pass}`)).toEqual(['identify true', 'book true', 'move true', 'cancel true', 'text true']);
+    expect(lines.map((l) => l.callerLines)).toEqual([1, 3, 2, 2, 2]);
+    // the yes comes only after the request: the step's opening line first, a plain yes later
+    expect(c.said[1]).toBe(smokeScript('en', CALLER).book.opening);
+    expect(c.said.at(-1)).toMatch(/bye/i);
+  });
+
+  it('G4: a visit never booked fails the booking, and move and cancel are failed without a caller line spent on them', async () => {
+    const c = fakeCall({ identify: 1, text: 1 });
+    const lines = await playSmoke('es', CALLER, c.driver, c.probe);
+    expect(lines.map((l) => `${l.step} ${l.pass}`)).toEqual(['identify true', 'book false', 'move false', 'cancel false', 'text true']);
+    expect(lines.find((l) => l.step === 'book')!.callerLines).toBe(SMOKE_LINES_PER_STEP);
+    expect(lines.find((l) => l.step === 'move')).toMatchObject({ callerLines: 0, detail: 'not played: no visit was booked' });
+    // Spanish lines throughout
+    expect(c.said[0]).toMatch(/^Hola/);
+  });
+
+  it('G4: a move that leaves the first visit booked is not a move', async () => {
+    const c = fakeCall({ identify: 1, book: 1, cancel: 1, text: 1 });
+    const lines = await playSmoke('en', CALLER, c.driver, c.probe);
+    expect(lines.find((l) => l.step === 'move')!.pass).toBe(false);
+  });
+
+  it('G4: the cost comes from the model\'s token counts at the rates table\'s text price, cached input apart', () => {
+    // 20k uncached at $4/M + 80k cached at $0.40/M + 2k out at $24/M
+    expect(smokeCostUsd({ requests: 10, input: 100_000, cached: 80_000, output: 2_000 }, 'gpt-realtime-2.1')).toBeCloseTo(0.16, 4);
+    expect(smokeCostUsd({ requests: 1, input: 1, cached: 0, output: 1 }, 'no-such-model')).toBeNull();
+  });
+
+  it('G4: the report has fixed first words for the deploy log, a cost line per run, and SMOKE-FAILED when a step failed', () => {
+    const lines = [{ lang: 'en' as const, step: 'identify' as const, pass: true, detail: 'done in 1 caller line', callerLines: 1 }, { lang: 'en' as const, step: 'book' as const, pass: false, detail: 'not done after 4 caller lines', callerLines: 4 }];
+    const out = smokeReport(lines, [{ lang: 'en', usd: 0.123, usage: { requests: 9, input: 1000, cached: 500, output: 100 } }]);
+    expect(out[0]).toBe('SMOKE PASS en identify: done in 1 caller line');
+    expect(out[1]).toBe('SMOKE FAIL en book: not done after 4 caller lines');
+    expect(out[2]).toMatch(/^SMOKE COST en \$0\.123 \(9 requests/);
+    expect(out.at(-1)).toBe('SMOKE-FAILED 1/2 steps passed, $0.123 in all');
+  });
+
+  it('G4: on a real database it plays a made-up household, records a browser test call, cancels what a failed step left, and never touches the settings', async () => {
+    const t = await openTestDatabase();
+    try {
+      const cipher = createPhiCipher(TEST_DATA_KEY);
+      await seedRiverbend(t.db, cipher);
+      const clinicId = RIVERBEND_CLINIC.id;
+      const before = await settingsFingerprint(t.db, clinicId);
+      const caller = await pickSmokeCaller(t.db, cipher, clinicId);
+      // Linh has two pets on one number: an owner with one pet comes first
+      expect(caller).toMatchObject({ owner: 'Daniel Brooks', pet: 'Pepper', species: 'rabbit' });
+      const planner: Planner = { plan: async () => ({ say: 'Happy to help.', timing: { model: 'm', effort: null, tier: null, simple: false, rounds: 1, modelMs: 1, firstWordsMs: 1, announced: false, fallback: false, toolMs: 0, prompt: { instructions: 0, tools: 0, transcript: 0, state: 0, history: 0, notes: 0 }, requests: [{ ms: 1, firstTokenMs: null, served: null, inputTokens: 900, cachedTokens: 600, outputTokens: 20, reasoningTokens: null, calls: [] }] } }) };
+      const log = createLogger({ name: 'test', destination: new Writable({ write: (_c, _e, done) => done() }) });
+      const call = await openSmokeCall({ db: t.db, cipher, clinicId, planner, log });
+      expect(await call.driver.reply('Hi there.')).toBe('Happy to help.');
+      expect(call.timings).toHaveLength(1);
+      expect(await call.probe.identified()).toBe(false);
+      // a visit this call booked and never cancelled (a failed step): cancelled as booked in error, and only that one
+      const [pet] = await withClinic(t.db, clinicId, (tx) => tx.select({ id: schema.patients.id }).from(schema.patients).limit(1));
+      await withClinic(t.db, clinicId, (tx) => tx.insert(schema.appointments).values({ clinicId, patientId: pet!.id, providerId: RIVERBEND_CLINIC.providers[0]!.id, visitTypeId: RIVERBEND_CLINIC.visitTypes[0]!.id, startsAt: new Date('2026-12-01T16:00:00Z'), endsAt: new Date('2026-12-01T16:30:00Z'), idempotencyKey: 'smoke-test-left', createdByCallId: call.callId }));
+      expect((await call.probe.visits()).map((v) => v.status)).toEqual(['booked']);
+      expect(await cancelLeftovers(t.db, clinicId, call.callId)).toBe(1);
+      expect((await call.probe.visits()).map((v) => v.status)).toEqual(['cancelled']);
+      await call.close({ requests: 1, input: 900, cached: 600, output: 20 }, 'gpt-realtime-2.1');
+      const [row] = await withClinic(t.db, clinicId, (tx) => tx.select().from(schema.calls).where(eq(schema.calls.id, call.callId)));
+      expect(row).toMatchObject({ channel: 'web', fromHash: null, closeReason: 'caller_hangup' });
+      expect(row!.endedAt).not.toBeNull();
+      expect(row!.openaiSessionId).toMatch(/^smoke_/);
+      // its cost row has the model's tokens, so the call's cost is on record like any other call's
+      const [cost] = await withClinic(t.db, clinicId, (tx) => tx.select().from(schema.callCosts).where(eq(schema.callCosts.callId, call.callId)));
+      expect(Number(cost!.modelUsd)).toBeGreaterThan(0);
+      // its event log times the reply after the caller stopped (pnpm db:call-speed reads it)
+      const events = await withClinic(t.db, clinicId, (tx) => tx.select({ type: schema.callEvents.type }).from(schema.callEvents).where(eq(schema.callEvents.callId, call.callId)));
+      expect(events.map((e) => e.type)).toEqual(expect.arrayContaining(['input_audio_buffer.speech_stopped', 'output_audio_buffer.started']));
+      expect(await settingsFingerprint(t.db, clinicId)).toBe(before);
+    } finally {
+      await t.close();
+    }
+  });
+});
