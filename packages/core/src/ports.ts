@@ -120,8 +120,9 @@ export interface SchedulerAdapter {
   /**
    * `expectedStartsAt` (G8): when the replaced visit starts as the caller heard it read back. Given, the booking goes only
    * if that visit is still booked at that time, checked in the same transaction; else `visit_changed` and nothing changes.
+   * `expectedProviderId` (G8): and with that vet (the team may have given it to another vet at the same time).
    */
-  book(clinicId: string, input: { patientId: string; slot: Slot; callId: string; idempotencyKey: string; replacesAppointmentId?: string | null; replacesPatientId?: string | null; expectedStartsAt?: Date | null; note?: string | null }): Promise<BookingResult>;
+  book(clinicId: string, input: { patientId: string; slot: Slot; callId: string; idempotencyKey: string; replacesAppointmentId?: string | null; replacesPatientId?: string | null; expectedStartsAt?: Date | null; expectedProviderId?: string | null; note?: string | null }): Promise<BookingResult>;
   cancel(clinicId: string, input: { patientId: string; appointmentId: string; callId: string; idempotencyKey: string }): Promise<{ status: 'cancelled' | 'already_done' | 'not_found' }>;
   upcoming(clinicId: string, patientId: string, now: Date): Promise<AppointmentSummary[]>;
   /** Past visits, for the patient's usual provider. Without it, nobody counts as usual. */

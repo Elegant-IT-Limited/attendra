@@ -823,7 +823,7 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
     // one step, in one transaction: the other pet's visit is booked and this one cancelled together, or nothing changes
     // (reviewer, T8: a cancel, then a booking, then an unchecked re-booking if it failed)
     // only the visit as it was read back (G8): moved or cancelled by the team since, nothing changes
-    const booked = await backend.scheduler.book(clinic.id, { patientId: swap.toPatient.id, slot, callId: ctx.callId, idempotencyKey: key(ctx.callId, 'swap', swap.fromAppointmentId, pending.seq), replacesAppointmentId: swap.fromAppointmentId, replacesPatientId: swap.fromPatient.id, expectedStartsAt: slot.start });
+    const booked = await backend.scheduler.book(clinic.id, { patientId: swap.toPatient.id, slot, callId: ctx.callId, idempotencyKey: key(ctx.callId, 'swap', swap.fromAppointmentId, pending.seq), replacesAppointmentId: swap.fromAppointmentId, replacesPatientId: swap.fromPatient.id, expectedStartsAt: slot.start, expectedProviderId: slot.providerId });
     if (booked.status === 'visit_changed') return visitChanged(swap.fromAppointmentId, swap.fromPatient.firstName);
     if (booked.status === 'patient_busy') return refuse('patient_busy', `Say, in a few words, that ${swap.toPatient.firstName} already has a visit at that time, so nothing was changed and ${swap.fromPatient.firstName} keeps it. Offer another time for ${swap.toPatient.firstName}.`);
     if (booked.status !== 'booked' && booked.status !== 'already_done') return refuse('swap_failed', `Say, in a few words, that it could not be moved and nothing was changed: ${swap.fromPatient.firstName} keeps the visit. Offer another time for ${swap.toPatient.firstName}.`);
@@ -1391,6 +1391,7 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
       const replaces = (args.replaces_appointment_id as string | null) ?? null;
       let replacing: string | null = null;
       let replacesStart: Date | null = null;
+      let replacesProviderId: string | null = null;
       if (replaces) {
         const upcoming = await backend.scheduler.upcoming(clinic.id, state.verifiedPatient!.id, ctx.now());
         const current = upcoming.find((a) => a.id === replaces);
@@ -1399,6 +1400,7 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
         if (wrong) return wrong;
         replacing = when(current.start);
         replacesStart = current.start;
+        replacesProviderId = current.providerId;
       }
       const provider = nameOf(slot.providerId) ?? 'the provider';
       const providerKind = clinic.providers.find((x) => x.id === slot.providerId)?.kind ?? 'person';
@@ -1419,7 +1421,7 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
       if (same?.kind === 'book' && same.slot.id === slot.id && same.replacesAppointmentId === replaces && same.readbackAtMs !== null) {
         return { ok: true, data: { say: `This was already read back: ${readback}. If the caller said yes to it, call commit_pending now; otherwise ask for a clear yes.` } };
       }
-      state.pending = { kind: 'book', slot, replacesAppointmentId: replaces, replacesStart, readback, patient: state.verifiedPatient, seq: ++state.proposals, proposedAtMs: state.lastMs(), readbackAtMs: null, when: { start: slot.start, timeZone: clinic.timezone, now: ctx.now() } };
+      state.pending = { kind: 'book', slot, replacesAppointmentId: replaces, replacesStart, replacesProviderId, readback, patient: state.verifiedPatient, seq: ++state.proposals, proposedAtMs: state.lastMs(), readbackAtMs: null, when: { start: slot.start, timeZone: clinic.timezone, now: ctx.now() } };
       state.chosen = null; // the time they chose is the one being read back now
       // the confirmation text is said before the yes, so the yes covers it and the caller can turn it down
       const target = confirmationTarget(replaces ? 'change_confirmed' : 'booking_confirmed');
@@ -1558,6 +1560,7 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
         replacesAppointmentId: pending.replacesAppointmentId,
         // a move goes only if the visit is still where the caller heard it read back (G8)
         expectedStartsAt: pending.replacesAppointmentId ? pending.replacesStart ?? null : null,
+        expectedProviderId: pending.replacesAppointmentId ? pending.replacesProviderId ?? null : null,
         ...bookingNote(state, byCaller, clinic),
       });
       state.pending = null;

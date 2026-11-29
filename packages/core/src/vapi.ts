@@ -88,10 +88,12 @@ export const isVapiTestClinic = (clinicId: string) => clinicId.startsWith('clini
 /**
  * H4: which clinics may use the Vapi path. Vapi's zero data retention is a paid add-on (its HIPAA add-on, $2,000 a month),
  * not part of our plan, so a caller's words would be kept at Vapi: only internal clinics may use it. Internal means a
- * test clinic (above) or one the operator marked as an internal test clinic through provisioning (the demo-clinic
- * setting, on or off, which the back office gives only to those). Every other clinic stays on our own engine (path A).
+ * test clinic (above) or one the operator marked as an internal demo clinic through provisioning (the demo-clinic
+ * setting, on). The setting there but off is an ordinary clinic (review, 2026-11-29). Every other clinic stays on our
+ * own engine (path A).
  */
-export const vapiAllowed = (c: { id: string; demoClinic?: unknown }): boolean => isVapiTestClinic(c.id) || c.demoClinic !== undefined;
+export const vapiAllowed = (c: { id: string; demoClinic?: { enabled?: unknown } | unknown }): boolean =>
+  isVapiTestClinic(c.id) || (c.demoClinic as { enabled?: unknown } | undefined)?.enabled === true;
 
 /** Why a clinic is kept off Vapi, in the words a refusal, a log line and an alert carry (H4). */
 export const VAPI_INTERNAL_ONLY = 'Only internal clinics use the Vapi path: Vapi\'s zero data retention is a paid add-on, so every other clinic stays on Attendra\'s own engine.';
