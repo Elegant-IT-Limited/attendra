@@ -112,7 +112,8 @@ describe('G3: the daily digest reads the event log (call_events)', () => {
     const path = text.slice(text.indexOf('vapi/tools:'));
     expect(path).toContain('vapi/tools: 1 call, 0 with an event log.');
     for (const metric of ['Reply', 'Stalls (no reply within 5 s)', 'Waits over 5 s, counting turns held open past the words', 'Internal talk', 'Provider errors', 'Replies held while the caller talked (held_caller_talking)', 'Answers too large for the model (item_too_large)']) {
-      expect(path).toMatch(new RegExp(`${metric.replace(/[()]/g, '\\$&')}: not measured`));
+      // every regex special character escaped, the backslash too (CodeQL js/incomplete-sanitization)
+      expect(path).toMatch(new RegExp(`${metric.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}: not measured`));
     }
     expect(path).not.toMatch(/: 0\b/);
     // with a log but no item_too_large row yet (the event is new in this batch), it still is not a 0
