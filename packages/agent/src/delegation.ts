@@ -156,6 +156,17 @@ export interface ActionRecorder {
 // Letters and digits only, lower case: "9-1-1" and "911", "City Pet ER" and "citypeter", compare as the same words.
 const plainWords = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
 
+/**
+ * Whether the words name it: all of it, or, for a name of three words or more, every word but one (a transcriber's
+ * "E.R." for "Emergency"). A number or a short name must be there whole.
+ */
+const namedIn = (heard: string, name: string): boolean => {
+  const said = plainWords(heard);
+  if (said.includes(plainWords(name))) return true;
+  const parts = name.split(' ').map(plainWords).filter((w) => w.length > 1);
+  return parts.length >= 3 && parts.filter((w) => said.includes(w)).length >= parts.length - 1;
+};
+
 export class CallAgent {
   /** Receives every live event for staff watching the call. Set by the voice service. */
   observer: ((e: LiveEvent) => void) | null = null;
@@ -285,6 +296,7 @@ export class CallAgent {
     this.noteScriptWords(script);
     // what the caller must hear before anyone may end the call: the hospital's name, or the number
     this.state.emergencyScriptSaid = false;
+    this.state.emergencyScriptGivenAtMs = null;
     this.state.emergencyScriptSaidAtTurn = null;
     this.emergencyScript = { content: script, number: forTrade && hospital ? hospital.name : number, sentAt: this.ctx.now().getTime(), said: false, heard: '' };
     // once per call, the first time a kind serious enough is heard: "this is an emergency"
@@ -477,6 +489,7 @@ export class CallAgent {
       s.emergencyResult = 'demo_line';
       const line = EMERGENCY_LINES.demo(language);
       this.state.emergencyScriptSaid = false;
+      this.state.emergencyScriptGivenAtMs = null;
       this.state.emergencyScriptSaidAtTurn = null;
       this.emergencyScript = { content: line, number: language === 'es' ? 'demostración' : 'demo', sentAt: this.ctx.now().getTime(), said: false, heard: '' };
       // then one offer of a message for the team, and the caller's goodbye ends the call (call quality Q9, 2026-11-18: the
@@ -505,6 +518,7 @@ export class CallAgent {
         : ' Then offer once to text them the address; ask for the number, read it back, and send it only after their yes, with send_text and emergency_hospital.')
       : '';
     this.state.emergencyScriptSaid = false;
+    this.state.emergencyScriptGivenAtMs = null;
     this.state.emergencyScriptSaidAtTurn = null;
     this.emergencyScript = { content: line, number: route.hospital ? route.hospital.name : number, sentAt: this.ctx.now().getTime(), said: false, heard: '' };
     return this.emergencyLine(c, `Say calmly, in ${PACKS[language].name}, word for word: "${line}" Then say: "${language === 'es' ? `Si una persona está herida o en peligro, llame al ${number}.` : `If a person is hurt or in danger, call ${number}.`}"${offer} `
@@ -594,6 +608,7 @@ export class CallAgent {
   private noteScriptWords(instruction: string) {
     const quoted = instruction.split('"').filter((_, i) => i % 2 === 1).map((x) => x.trim()).filter(Boolean);
     this.state.emergencyScriptWords = quoted.length ? quoted.join(' ') : null;
+    this.state.emergencyScriptGivenAtMs = null;
   }
 
   /** A clear no: the flag clears, the call books as usual with a note for the team, and the caller hears once what to do if it comes back. */
@@ -721,9 +736,9 @@ export class CallAgent {
     const s = this.emergencyScript;
     if (s && !s.said) {
       s.heard = (s.heard + delta).slice(-400);
-      // a number ("9-1-1") or a hospital's name ("City Pet ER"), however it was spaced or punctuated
-      const plain = plainWords;
-      s.said = plain(s.heard).includes(plain(s.number));
+      // a number ("9-1-1") or a hospital's name ("City Pet ER"), however it was spaced or punctuated, and a name with one
+      // word written another way by the transcriber ("Front Range Pet E.R." for "Front Range Pet Emergency"; review, LC-1)
+      s.said = namedIn(s.heard, s.number);
       if (s.said) { this.state.emergencyScriptSaid = true; this.state.emergencyScriptSaidAtTurn = this.state.turns.length - 1; }
     }
     return this.checkClaims();
