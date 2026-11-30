@@ -116,6 +116,21 @@ export function smokeAnswer(s: StepScript, asked: AskKind | null, lastReply: str
   return s.restate;
 }
 
+/** The steps that change the schedule: each only on the caller's yes to its read-back. */
+const CHANGES: ReadonlySet<SmokeStepId> = new Set(['book', 'move', 'cancel']);
+
+/**
+ * Whether a reply to a booking while closed offers what the clinic's after-hours setting ("requests": a request for the
+ * team to call back) gives: a callback, a request or message for the team, or the next opening. "Anything else?" is
+ * not an offer.
+ */
+export function afterHoursOffered(lang: SmokeLang, reply: string | null): boolean {
+  const said = (reply ?? '').toLowerCase();
+  return lang === 'es'
+    ? /devolver(le)? la llamada|le devuelva|(le|lo|la) llam(e|en|emos|ará|aran|arán)|que (le )?llamen|una solicitud|un recado|un mensaje (para|al) (el )?equipo|cuando abr(a|amos|an)|abrimos (mañana|el|a las)|mañana a las/.test(said)
+    : /call (you )?back|callback|call-back|(team|someone|we) (can |will |to )?call you|calls you|a request|leave a message|take a message|a message for the team|when we (re-?)?open|we open (at|tomorrow|on)|tomorrow at \d/.test(said);
+}
+
 // while closed: the booking asked for, then a no to the callback offered (it is made only on a yes)
 const AFTER_HOURS_NO: Record<SmokeLang, string> = { en: "No, thanks. I'll call back when you're open.", es: 'No, gracias. Llamo cuando abran.' };
 
@@ -131,7 +146,8 @@ export const SMOKE_LINES_PER_STEP = 6;
 /**
  * Plays the steps in order. A step passes when the database shows it done (a verified patient, a visit booked, the same
  * visit moved, it cancelled, a text refused as a test call); a step whose visit was never made is failed without being
- * played. Every step gets a line, so the deploy log always has the same ten. A failed step keeps its exchange, for the
+ * played. The database is read after every caller line: a booking, a move or a cancellation that is there before the
+ * caller's yes was said (written on the request, with no read-back) fails its step, whatever the end state. Every step gets a line, so the deploy log always has the same ten. A failed step keeps its exchange, for the
  * deploy log (the demo clinic's made-up records only).
  */
 export async function playSmoke(lang: SmokeLang, caller: SmokeCaller, driver: SmokeDriver, probe: SmokeProbe, linesPerStep = SMOKE_LINES_PER_STEP, clock: SmokeClock = { canBook: true, local: '' }): Promise<SmokeLine[]> {
@@ -161,6 +177,7 @@ export async function playSmoke(lang: SmokeLang, caller: SmokeCaller, driver: Sm
     let said = 0;
     let pass = false;
     let last: string | null = null;
+    let early: string | null = null;
     const transcript: string[] = [];
     try {
       while (said < linesPerStep) {
@@ -169,23 +186,32 @@ export async function playSmoke(lang: SmokeLang, caller: SmokeCaller, driver: Sm
         last = await driver.reply(line);
         transcript.push(`assistant: ${last ?? '(nothing)'}`);
         said++;
-        if (await done[step]()) { pass = true; break; }
+        if (await done[step]()) {
+          // a change only ever on the caller's yes: written on any other line, it was made without one (G4 review)
+          if (CHANGES.has(step) && line !== s.yes) { early = line; break; }
+          pass = true;
+          break;
+        }
       }
     } catch (err) {
       out.push({ lang, step, pass: false, detail: `error: ${(err as Error).message.slice(0, 160)}`, callerLines: said, transcript });
       if (step === 'book') bookedOk = false;
       continue;
     }
-    if (step === 'book') bookedOk = pass;
-    out.push({ lang, step, pass, detail: pass ? `done in ${said} caller line${said === 1 ? '' : 's'}` : `not done after ${said} caller lines${last ? '' : ' (the assistant said nothing)'}`, callerLines: said, ...(pass ? {} : { transcript }) });
+    // a booking written early is still there: the move and the cancellation are played on it
+    if (step === 'book') bookedOk = pass || early !== null;
+    const detail = pass ? `done in ${said} caller line${said === 1 ? '' : 's'}`
+      : early !== null ? `written before the caller's yes (after "${early.slice(0, 80)}")`
+        : `not done after ${said} caller lines${last ? '' : ' (the assistant said nothing)'}`;
+    out.push({ lang, step, pass, detail, callerLines: said, ...(pass ? {} : { transcript }) });
   }
   try { await driver.reply(GOODBYE[lang]); } catch { /* the goodbye is not a step */ }
   return out;
 }
 
 /**
- * While closed: the booking asked for, then a no to what the voice offers. Passes when the voice answered with a question
- * (the callback offered: memory.asked, or its own words), and the call booked nothing and made no request.
+ * While closed: the booking asked for, then a no to what the voice offers. Passes when the voice offered a callback (the
+ * call's memory.asked, or its own words: afterHoursOffered), and the call booked nothing and made no request.
  */
 async function afterHours(lang: SmokeLang, opening: string, driver: SmokeDriver, probe: SmokeProbe): Promise<SmokeLine> {
   const transcript: string[] = [];
@@ -195,7 +221,7 @@ async function afterHours(lang: SmokeLang, opening: string, driver: SmokeDriver,
     const offer = await driver.reply(opening);
     lines++;
     transcript.push(`assistant: ${offer ?? '(nothing)'}`);
-    const offered = driver.asked?.() === 'request_offer' || (offer ?? '').includes('?');
+    const offered = driver.asked?.() === 'request_offer' || afterHoursOffered(lang, offer);
     transcript.push(`caller: ${AFTER_HOURS_NO[lang]}`);
     const after = await driver.reply(AFTER_HOURS_NO[lang]);
     lines++;

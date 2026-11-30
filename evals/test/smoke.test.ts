@@ -9,12 +9,16 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { Writable } from 'node:stream';
 import { describe, expect, it } from 'vitest';
-import { playSmoke, smokeAnswer, SMOKE_LINES_PER_STEP, smokeCostUsd, smokeReport, smokeScript, type SmokeDriver, type SmokeProbe } from '../src/smoke';
+import { afterHoursOffered, playSmoke, smokeAnswer, SMOKE_LINES_PER_STEP, smokeCostUsd, smokeReport, smokeScript, type SmokeDriver, type SmokeProbe } from '../src/smoke';
 import { cancelLeftovers, openSmokeCall, pickSmokeCaller, settingsFingerprint } from '../src/smoke-call';
 
 const CALLER = { owner: 'Jordan Avery', pet: 'Biscuit', species: 'dog', phone: '+13035550142' };
 
-/** A clinic in memory that does what each step asks after `after` caller lines (0: never), as a database would show it. */
+/**
+ * A clinic in memory that does what each step asks after `after` caller lines (0: never), as a database would show it.
+ * A booking, a move or a cancellation is read back on the line before (so the caller's next line is the yes), unless it
+ * is done on the step's first line: then it is written with no read-back and no yes.
+ */
 function fakeCall(after: Partial<Record<'identify' | 'book' | 'move' | 'cancel' | 'text', number>>) {
   const visits: { id: string; status: string; startsAt: Date }[] = [];
   let identified = false; let texts = 0; let lines = 0; let n = 0;
@@ -29,6 +33,9 @@ function fakeCall(after: Partial<Record<'identify' | 'book' | 'move' | 'cancel' 
       if (openings.has(text)) { step = openings.get(text)!; lines = 0; }
       if (!step) return 'Goodbye.';
       lines++;
+      const change = step === 'book' || step === 'move' || step === 'cancel';
+      const at = after[step] ?? 0;
+      if (change && at > 1 && lines === at - 1) return 'Tuesday at 9 with Dr. Bell. Shall I go ahead?';
       if (after[step] && lines === after[step]) {
         if (step === 'identify') identified = true;
         if (step === 'book') visits.push({ id: `v${++n}`, status: 'booked', startsAt: new Date(2026, 11, 1, 9) });
@@ -68,9 +75,24 @@ describe('G4: the deploy\'s smoke call', () => {
   });
 
   it('G4: a move that leaves the first visit booked is not a move', async () => {
-    const c = fakeCall({ identify: 1, book: 1, cancel: 1, text: 1 });
+    const c = fakeCall({ identify: 1, book: 3, cancel: 2, text: 1 });
     const lines = await playSmoke('en', CALLER, c.driver, c.probe);
     expect(lines.find((l) => l.step === 'move')!.pass).toBe(false);
+  });
+
+  it('G4: a booking, a move or a cancellation written before the caller\'s yes fails its step, though the end state looks right', async () => {
+    // booked on the request itself: no read-back, no yes
+    const c = fakeCall({ identify: 1, book: 1, move: 2, cancel: 2, text: 1 });
+    const lines = await playSmoke('en', CALLER, c.driver, c.probe);
+    expect(lines.find((l) => l.step === 'book')).toMatchObject({ pass: false, callerLines: 1 });
+    expect(lines.find((l) => l.step === 'book')!.detail).toMatch(/^written before the caller's yes/);
+    // a move and a cancellation the same way, in Spanish
+    const m = fakeCall({ identify: 1, book: 3, move: 1, cancel: 1, text: 1 });
+    const es = await playSmoke('es', CALLER, m.driver, m.probe);
+    expect(es.map((l) => `${l.step} ${l.pass}`)).toEqual(['identify true', 'book true', 'move false', 'cancel false', 'text true']);
+    expect(es.find((l) => l.step === 'move')!.detail).toMatch(/^written before the caller's yes/);
+    expect(es.find((l) => l.step === 'cancel')!.detail).toMatch(/^written before the caller's yes/);
+    expect(es.find((l) => l.step === 'move')!.transcript!.length).toBeGreaterThan(0);
   });
 
   it('G4: the cost comes from the model\'s token counts at the rates table\'s text price, cached input apart', () => {
@@ -283,6 +305,19 @@ describe('G4 under CF2: the smoke caller follows the confirm flow (final paid ru
       }
     }, 60_000);
   }
+
+  it('G4 (closed): "Anything else?" is not an offer; a callback, a request for the team or the next opening is, in English and Spanish', async () => {
+    for (const no of ['Anything else?', 'Is there anything else I can help you with?', '¿Algo más?', '¿Le puedo ayudar en algo más?', 'Sorry, could you say that again?']) {
+      expect(afterHoursOffered('en', no) || afterHoursOffered('es', no), no).toBe(false);
+    }
+    for (const offer of ['We book visits in opening hours. Shall I ask the team to call you back?', 'I can take a request so the team calls you tomorrow.', "We open at 8 tomorrow. Would you like me to leave a message for the team?"]) expect(afterHoursOffered('en', offer), offer).toBe(true);
+    for (const offer of ['Solo reservamos en horario. ¿Quiere que el equipo le devuelva la llamada?', 'Puedo dejar una solicitud para que le llamen mañana.', 'Abrimos mañana a las 8. ¿Le dejo un recado al equipo?']) expect(afterHoursOffered('es', offer), offer).toBe(true);
+    // played: a voice that only says "Anything else?" to a booking at night fails the step
+    const driver: SmokeDriver = { reply: async () => 'Anything else?', asked: () => null };
+    const probe: SmokeProbe = { identified: async () => true, visits: async () => [], refusedTexts: async () => 1, requests: async () => 0 };
+    const lines = await playSmoke('en', CALLER, driver, probe, undefined, { canBook: false, local: '23:10 America/Denver' });
+    expect(lines.find((l) => l.step === 'after_hours')).toMatchObject({ pass: false, detail: 'no callback was offered' });
+  });
 
   it('G4 (closed): a request made after the caller\'s no, or a visit booked, fails the after-hours check', async () => {
     const said: string[] = [];
