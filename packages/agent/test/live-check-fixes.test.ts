@@ -270,3 +270,34 @@ describe('CF1/S1: a not-yes hears the read-back again shorter; a question asked 
     expect(out.data.answer_first).toBe(true);
   });
 });
+
+describe('SAFETY: while an emergency script is unsaid, no tool result replaces it (final paid run)', () => {
+  const er = textingOn({ ...RIVERBEND_CLINIC, afterHours: 'book' as const, emergencyTransferEnabled: false, emergencies: { ...RIVERBEND_CLINIC.emergencies, mode: 'refer' as const, hospital: { name: 'Front Range Pet Emergency', phone: '+17205550188', address: '1200 Larkspur Avenue, Denver' } } });
+  it.each([
+    ['en', "My dog Biscuit's throat is swelling up.", "I'm sorry to hear that. Is this still an emergency right now? Do you need help getting emergency care?", 'Yes, please help.', /Shall I text you the address/],
+    ['es', 'A mi perro Biscuit se le está hinchando la garganta.', 'Lo siento mucho. ¿Sigue siendo una emergencia ahora mismo? ¿Necesita ayuda para recibir atención de emergencia?', 'Sí, por favor, ayúdeme.', /dirección por mensaje/],
+  ] as const)('SAFETY: (%s) the voice calls send_text before saying the hospital: the result\'s words are the script (hospital, 911, the text offer), nothing is texted', async (lang, sign, question, yes, offer) => {
+    const c = await w.call('+17205550172', { clinic: er });
+    c.state.language = lang;
+    c.caller(sign);
+    c.assistant(question);
+    const script = c.caller(yes);
+    expect(script.some((o) => o.type === 'instructions' && o.content.includes('Front Range Pet Emergency'))).toBe(true);
+    const before = w.sms.length;
+    for (const tool of ['send_text', 'get_clinic_info', 'create_callback'] as const) {
+      const args = tool === 'send_text' ? { kind: 'emergency_hospital', ref: null, to: null, caller_answer: null } : tool === 'get_clinic_info' ? { question: 'address' } : { reason: 'Emergency', callback_number: null, topic: null };
+      const out = (await c.agent.onToolCall(tool, args)).output as { code: string; say?: string };
+      expect(out.code).toBe('emergency_in_progress');
+      expect(out.say ?? '').toContain('Front Range Pet Emergency');
+      expect(out.say ?? '').toContain('911');
+      expect(out.say ?? '').toMatch(offer);
+    }
+    expect(w.sms.length).toBe(before);
+    // once it is said, the text goes on the caller's yes, as before
+    c.assistant(String((await c.agent.onToolCall('send_text', { kind: 'emergency_hospital', ref: null, to: null })).output.say));
+    c.caller(lang === 'en' ? 'Yes, please.' : 'Sí, por favor.');
+    const sent = (await c.agent.onToolCall('send_text', { kind: 'emergency_hospital', ref: null, to: null, caller_answer: 'yes' })).output as { ok: boolean };
+    expect(sent.ok).toBe(true);
+    expect(w.sms.length).toBe(before + 1);
+  });
+});

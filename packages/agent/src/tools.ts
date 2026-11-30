@@ -750,6 +750,12 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
     && aboutPetInDanger(name, parsed.data as Record<string, unknown>, state, flagged.pet)) {
     return refuse('pet_flagged', EMERGENCY_LINES.question(state.language));
   }
+  // the emergency script first, in full: while it is unsaid, any tool (a text, a question, a request, a transfer) gets the
+  // script's own words as its result, so a tool's line is never spoken in its place (final paid run: send_text's offer
+  // was said and the hospital never was). Ending the call is the staff's and the rules' own step
+  if (state.emergencyLocked && !state.emergencyScriptSaid && state.emergencyScriptWords && name !== 'end_call') {
+    return refuse('emergency_in_progress', state.emergencyScriptWords);
+  }
   if (state.emergencyLocked && !EMERGENCY_ALLOWED.has(name)) {
     if (trade.identity !== 'pet') return refuse('emergency_in_progress', PACKS[state.language].tool.callIfEmergency({ number: emergencyNumberFor(ctx.clinic, state.language) }));
     // where to take the animal comes first, and is said once (two test calls repeated the hospital four times)
