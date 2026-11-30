@@ -87,7 +87,7 @@ Commands are for the production compose file (`docker compose -f <your prod comp
 **What it means.** The smoke call every deploy places after its warm-up (G4: a browser test call to the demo clinic in English and Spanish: identify, book, move, cancel, a text) failed a step. The deploy itself finished: the new version is live. The deploy log has one `SMOKE PASS|FAIL <language> <step>` line per step, the cost of each run, and the call ids.
 
 **First checks.**
-- The deploy log's `SMOKE` lines: which step, which language.
+- The deploy log's `SMOKE` lines: which step, which language. A failed step's exchange follows it as `SMOKE SAID <language> <step> caller: …` / `assistant: …` lines (the demo clinic's made-up records only).
 - The smoke call in the dashboard (Calls, the demo clinic, a browser test call): what the assistant said at the failed step.
 - `SMOKE FAIL settings`: the demo clinic's settings changed during the smoke. The smoke never writes them; look at the audit log at once.
 - `SMOKE-FAILED could not start`: the key, the database or the demo clinic was missing; nothing was called.

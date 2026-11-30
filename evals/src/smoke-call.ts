@@ -98,9 +98,11 @@ export async function openSmokeCall(o: { db: Database; cipher: PhiCipher; clinic
   agent.onAgentTranscript(clinic.greeting, 0, 1);
   await calls.appendSegment(clinic.id, callId, { speaker: 'agent', text: clinic.greeting, startMs: 0, endMs: 1 });
 
+  let turnStart = 0;
   const driver: SmokeDriver = {
     async reply(text) {
       const t0 = at();
+      turnStart = t0;
       events.add({ type: 'input_audio_buffer.speech_started', atMs: Math.max(0, t0 - 1) });
       events.add({ type: 'input_audio_buffer.speech_stopped', atMs: t0 });
       const heard = agent.onCallerTranscript(text, t0, t0 + 1);
@@ -116,6 +118,9 @@ export async function openSmokeCall(o: { db: Database; cipher: PhiCipher; clinic
       }
       return said;
     },
+    // the question the call waits on, as a tool result of the last reply set it: the caller answers that (CF2). One
+    // asked earlier is stale when the voice has since asked something in its own words ("Which day suits you?")
+    asked: () => { const q = agent.state.memory.asked; return q && q.askedAt >= turnStart ? q.kind : null; },
   };
 
   const a = schema.appointments;
