@@ -279,6 +279,7 @@ export class CallAgent {
       : forTrade ? trade.emergency!.script(language, demoEmergency(clinic) ? { hospital: null, emergencyNumber: number, demo: true } : { hospital, emergencyNumber: number, textOffer: textingOf(clinic).enabled && textingOf(clinic).kinds.emergency_hospital })
         : pack.emergencyScript(number);
     const out: Outbound[] = [{ type: 'instructions', delegationId: null, content: script }];
+    this.noteScriptWords(script);
     // what the caller must hear before anyone may end the call: the hospital's name, or the number
     this.state.emergencyScriptSaid = false;
     this.state.emergencyScriptSaidAtTurn = null;
@@ -306,6 +307,7 @@ export class CallAgent {
   private emergencyLine(c: EmergencyCase, content: string): Outbound[] {
     c.sentAtMs = this.state.lastMs();
     c.saidAtMs = null;
+    this.noteScriptWords(content);
     return [{ type: 'instructions', delegationId: null, content }];
   }
 
@@ -581,6 +583,15 @@ export class CallAgent {
     }
   }
   private unfinishedFiled = false;
+
+  /**
+   * The words an emergency instruction tells the voice to say (its quoted lines), kept while the script is unsaid: any
+   * tool called before them gets them as its words, so nothing is spoken in their place (final paid run, safety).
+   */
+  private noteScriptWords(instruction: string) {
+    const quoted = instruction.split('"').filter((_, i) => i % 2 === 1).map((x) => x.trim()).filter(Boolean);
+    this.state.emergencyScriptWords = quoted.length ? quoted.join(' ') : null;
+  }
 
   /** A clear no: the flag clears, the call books as usual with a note for the team, and the caller hears once what to do if it comes back. */
   private clearEmergencyCase(): Outbound[] {
