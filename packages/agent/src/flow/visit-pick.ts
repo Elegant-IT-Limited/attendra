@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { type Language, normalise, type Provider, saysClockTime, saysVisitDay, soundsLike } from '@attendra/core';
+import { type Language, normalise, type Provider, quoteForm, saysClockTime, saysVisitDay, soundsLike } from '@attendra/core';
 import type { CallState } from '../call-state';
 
 /** One of the pet's visits still to come, as the scheduler lists them. */
@@ -36,6 +36,17 @@ export function visitMeant(
   if (state.memory.visit && ids.has(state.memory.visit.appointmentId)) return { id: state.memory.visit.appointmentId, why: 'booked_on_call' };
   if (state.visitPutForward && ids.has(state.visitPutForward)) return { id: state.visitPutForward, why: 'put_forward' };
   return null;
+}
+
+// Words for "the first", "the second"… of a list, in English and Spanish, as normalised words.
+const ORDINALS: readonly (readonly string[])[] = [['first', '1st', 'primera', 'primero'], ['second', '2nd', 'segunda', 'segundo'], ['third', '3rd', 'tercera', 'tercero']];
+
+/** The place in a list of `count` these words pick ("the first one", "la segunda", "the last one"), or null. */
+export function ordinalIn(text: string, count: number): number | null {
+  const words = new Set(quoteForm(text).trim().split(' '));
+  const at = ORDINALS.findIndex((forms) => forms.some((f) => words.has(f)));
+  if (at >= 0) return at < count ? at : null;
+  return ['last', 'ultima', 'ultimo'].some((f) => words.has(f)) && count > 0 ? count - 1 : null;
 }
 
 /**
@@ -102,6 +113,12 @@ export function whichVisitLine(lang: Language, change: 'move' | 'cancel', pet: s
     return `${pet ?? 'Su mascota'} tiene ${visits.length} citas: ${list(visits, 'y')}. ¿Cuál quiere ${change === 'move' ? 'cambiar' : 'cancelar'}?`;
   }
   return `${pet ?? 'Your pet'} has ${visits.length} visits coming up: ${list(visits, 'and')}. Which one would you like to ${change === 'move' ? 'move' : 'cancel'}?`;
+}
+
+/** The which-visit question once more, shorter: only the times, as a choice (S1: never the same list twice). */
+export function whichVisitShort(lang: Language, visits: string[]): string {
+  const list = (words: string[], or: string) => (words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} ${or} ${words.at(-1)}`);
+  return lang === 'es' ? `¿Cuál: ${list(visits, 'o')}?` : `Which one: ${list(visits, 'or')}?`;
 }
 
 /**

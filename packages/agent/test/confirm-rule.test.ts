@@ -145,7 +145,8 @@ describe('CF2: every write refuses without a clear yes to its own read-back', ()
     c.caller('Perdón.');
     const fragment = await c.delegate([{ tool: 'register_patient', args: { ...pixel, caller_answer: 'unclear' } }]);
     expect(fragment.errors).toEqual(['no_clear_yes']);
-    expect(said(fragment)).toBe('Pixel, a dog, 3 years old, under Nora, right?');
+    // asked once more, shorter (paid rerun 2: the same long read-back again was not "a shorter form")
+    expect(said(fragment)).toBe('Add Pixel, okay?');
     c.assistant(said(fragment));
     c.caller('No, she is 4.');
     const change = await c.delegate([{ tool: 'register_patient', args: { ...pixel, caller_answer: 'change' } }]);
