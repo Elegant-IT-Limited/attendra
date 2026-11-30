@@ -13,7 +13,7 @@
  * the cost of each run (SMOKE COST), the call ids (SMOKE-CALLS), their time window (SMOKE-WINDOW) and last SMOKE-OK or
  * SMOKE-FAILED. Exit 0 all passed, 1 a step failed, 2 it could not start (nothing was called).
  */
-import { RIVERBEND_CLINIC } from '@attendra/core';
+import { localDateOf, RIVERBEND_CLINIC, zonedInstant } from '@attendra/core';
 import { clinicById, connect, createPhiCipher, type Database, seedRiverbend } from '@attendra/db';
 import { openTestDatabase, TEST_DATA_KEY } from '@attendra/db/testing';
 import { createLogger } from '@attendra/observability';
@@ -22,20 +22,6 @@ import { playSmoke, type SmokeLang, type SmokeLine, smokeCostUsd, smokeReport, t
 import { cancelLeftovers, openSmokeCall, pickSmokeCaller, settingsFingerprint } from '../src/smoke-call';
 import { ToolsPathPlanner } from '../src/tools-voice';
 
-/** Today's date in the zone at HH:MM there, as an instant (two passes for the zone's offset, daylight saving included). */
-function atLocalTime(zone: string, hhmm: string): Date {
-  const parts = (d: Date) => Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: zone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }).formatToParts(d).map((p) => [p.type, p.value]));
-  const today = parts(new Date());
-  const [h, m] = hhmm.split(':').map(Number) as [number, number];
-  const want = Date.UTC(Number(today.year), Number(today.month) - 1, Number(today.day), h, m);
-  let guess = want;
-  for (let i = 0; i < 2; i++) {
-    const p = parts(new Date(guess));
-    const seen = Date.UTC(Number(p.year), Number(p.month) - 1, Number(p.day), Number(p.hour), Number(p.minute));
-    guess += want - seen;
-  }
-  return new Date(guess);
-}
 
 const args = process.argv.slice(2);
 const flag = (name: string) => { const i = args.indexOf(name); if (i >= 0) return args[i + 1]; return args.find((a) => a.startsWith(`${name}=`))?.slice(name.length + 1); };
@@ -79,7 +65,7 @@ const since = new Date();
 let now: (() => Date) | undefined;
 if (pinned) {
   const zone = (await clinicById(db, clinicId))?.timezone ?? 'UTC';
-  const start = atLocalTime(zone, pinned);
+  const start = zonedInstant(localDateOf(new Date(), zone), pinned, zone);
   const began = Date.now();
   now = () => new Date(start.getTime() + (Date.now() - began));
 }
