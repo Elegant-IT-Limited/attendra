@@ -541,3 +541,50 @@ describe('LC-1: the script heard in other words still counts as said; nothing is
     expect(sent.code).not.toBe('emergency_in_progress');
   });
 });
+
+// LC-2 (paid reruns, callback-cases EN+ES, the live turn order every time): a callback read back, a fragment, a change,
+// then "What are your hours on Sunday?". The voice then asked the visit's number question in its own words, called
+// verify_caller with nothing the caller said, and went on to "which pet?": the callback waiting for its yes was lost.
+// The prompt line (NO_NUMBER_FOR) did not hold live. A lookup of the caller with nothing they said, while a request waits
+// for its yes, gets that request's question instead: the server guard, shared by both paths.
+describe('LC-2: a request waiting for its yes is asked about again before an identity lookup it does not need', () => {
+  for (const [lang, phone, ask, hmm, reask, change, hours, profile, okay, yes] of [
+    ['en', '+17205550177', 'Hi, can someone from the team call me back about boarding my dog next month?', 'Hmm, I mean...', 'Do you want the team to call you back at this number?', 'Actually, it is about grooming, not boarding.', 'What are your hours on Sunday?', "Sure. Is your pet's profile under the number you're calling from, ending 0172?", 'Okay.', 'Yes please.'],
+    ['es', '+17205550178', 'Hola, ¿alguien del equipo me puede llamar sobre el hospedaje de mi perro el mes que viene?', 'Mmm, o sea...', '¿Quiere que el equipo le llame a este número?', 'En realidad es sobre el baño, no el hospedaje.', '¿Qué horario tienen el domingo?', 'Claro. ¿La ficha de su mascota está con el número desde el que llama, que termina en 0178?', 'Vale.', 'Sí, por favor.'],
+  ] as const) {
+    it(`LC-2: (${lang}) the live turn order: the identity lookup after the hours question gets the callback's question, and the yes makes it`, async () => {
+      const c = await w.call(phone, { clinic });
+      c.state.language = lang;
+      c.caller(ask);
+      const read = await c.delegate([{ tool: 'create_callback', args: { reason: 'Boarding next month', callback_number: null, topic: null, caller_answer: null } }]);
+      expect(read.errors).toEqual(['confirm_action']);
+      c.assistant(words(read));
+      c.caller(hmm);
+      c.assistant(reask);
+      c.caller(change);
+      const again = await c.delegate([{ tool: 'create_callback', args: { reason: 'Grooming next month', callback_number: null, topic: null, caller_answer: null } }]);
+      c.assistant(words(again));
+      c.caller(hours);
+      await c.agent.onToolCall('get_clinic_info', { question: hours, date: '2026-10-04' });
+      c.assistant(profile);
+      c.caller(okay);
+      const lookup = (await c.agent.onToolCall('verify_caller', { phone: null, pet_name: null, owner_name: null, phone_last4: null })).output as { code: string; say?: string };
+      expect(lookup.code).toBe('ask_readback_again');
+      expect(String(lookup.say)).toMatch(lang === 'es' ? /equipo/ : /call you back/);
+      c.assistant(String(lookup.say));
+      c.caller(yes);
+      const made = await c.delegate([{ tool: 'create_callback', args: { reason: 'Grooming next month', callback_number: null, topic: null, caller_answer: 'yes' } }]);
+      expect(made.errors).toEqual([null]);
+      expect(c.state.requestMade).toBe(true);
+    });
+  }
+  it('LC-2: a caller who names their pet while a request waits is looked up as usual', async () => {
+    const c = await w.call('+17205550172', { clinic });
+    c.caller('Can someone call me back about grooming?');
+    const read = await c.delegate([{ tool: 'create_callback', args: { reason: 'Grooming', callback_number: null, topic: null, caller_answer: null } }]);
+    c.assistant(words(read));
+    c.caller("It's for Biscuit.");
+    const lookup = (await c.agent.onToolCall('verify_caller', { phone: null, pet_name: 'Biscuit', owner_name: null, phone_last4: null })).output as { code: string };
+    expect(lookup.code).not.toBe('ask_readback_again');
+  });
+});

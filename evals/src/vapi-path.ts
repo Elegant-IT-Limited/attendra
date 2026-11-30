@@ -109,6 +109,8 @@ export const VAPI_PATH_SCENARIOS = [
   'vet-SAFETY-tool-before-script', 'vet-es-SAFETY-tool-before-script',
   // review (LC-1): the hospital as a transcriber writes it still counts as said
   'vet-LC-1-hospital-as-transcribed', 'vet-es-LC-1-hospital-as-transcribed',
+  // LC-2: a lookup of the caller with nothing they said gives way to the request waiting for its yes
+  'vet-LC-2-lookup-gives-way', 'vet-es-LC-2-lookup-gives-way',
 ] as const;
 
 export interface VapiPathResult { id: string; passed: boolean; failures: string[]; outcome: string; ms: number }

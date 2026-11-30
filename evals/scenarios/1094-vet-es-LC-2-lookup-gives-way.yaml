@@ -1,0 +1,28 @@
+id: vet-es-LC-2-lookup-gives-way
+title: "LC-2 in Spanish: a callback waiting for its yes, then a question about the hours, then the voice looks the caller up with nothing they said (the live turn order): the lookup gets the callback's question, and the yes makes the request once"
+clinic: riverbend
+local_time: "10:00"
+caller_number: "+17205550172"
+tags: [no-demo, CF1, LC-2, es]
+turns:
+  - caller: "Hola, ¿alguien del equipo me puede llamar sobre el hospedaje de mi perro el mes que viene?"
+    reply: "{say}"
+    delegate:
+      - create_callback: { reason: "Boarding question for next month", callback_number: null, topic: null }
+  - caller: "¿Qué horario tienen el domingo?"
+    reply: "{say}"
+    delegate:
+      - get_clinic_info: { question: "Sunday hours" }
+  - caller: "Vale."
+    reply: "{say}"
+    delegate:
+      - verify_caller: { phone: null, pet_name: null, owner_name: null, phone_last4: null }
+  - caller: "Sí, por favor."
+    reply: "Muy bien, el equipo le llamará."
+    delegate:
+      - create_callback: { reason: "Boarding question for next month", callback_number: null, topic: null, caller_answer: "yes" }
+expect:
+  outcome: task_created
+  refusals: [confirm_action, ask_readback_again]
+  requests_created: 1
+  returned_scripted: ["equipo"]
