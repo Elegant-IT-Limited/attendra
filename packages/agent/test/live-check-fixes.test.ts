@@ -439,3 +439,58 @@ describe('LC-1 / FND-1108-5: an emergency or 911 line is never cut for a claim; 
     expect(cuts(out).length).toBe(1);
   });
 });
+
+// Paid rerun 3 (register-cases ES): the caller said "mi perra nueva"; the change read back after "en realidad tiene
+// cuatro" passed species "perro" with species_said true (no quote). "perro" is not in her words and the call memory
+// keeps the kind as "dog", so the check asked "¿Qué tipo de animal es Mía?" and Mía was never added. A kind is the same
+// kind in any word for it ("perra", "perro", "dog").
+describe('register-cases: a kind of animal said as "perra" is the same kind as "perro" or "dog" (paid rerun 3)', () => {
+  it('register-cases (es): the changed age is read back, never the kind asked for again', async () => {
+    const c = await w.call('+17205550182', { clinic: noTexts });
+    c.state.language = 'es';
+    c.caller('Hola, soy Rosa Díaz, desde el número desde el que llamo. Quiero registrar a mi perra nueva, Mía. Es hembra y tiene tres años.');
+    const base = { pet_name: 'Mía', owner_name: 'Rosa Díaz', sex: 'female', phone: null, is_new: true, name_said: true, sex_said: true, age_said: true };
+    const read = await c.delegate([{ tool: 'register_patient', args: { ...base, species: null, species_said: false, birthday_or_age: 'tiene tres años' } }]);
+    expect(read.errors).toEqual(['confirm_action']);
+    c.assistant(words(read));
+    c.caller('Ah, y en realidad tiene cuatro.');
+    const again = await c.delegate([{ tool: 'register_patient', args: { ...base, species: 'perro', species_said: true, birthday_or_age: 'tiene cuatro años', caller_answer: 'change' } }]);
+    expect(again.errors).toEqual(['confirm_action']);
+    expect(words(again)).toContain('cuatro');
+  });
+  it('register-cases (en): a kind the caller never said is still asked for ("a cat" for a dog)', async () => {
+    const c = await w.call('+17205550183', { clinic: noTexts });
+    c.caller("Hi, I'm Nora Quinn. I'd like to register my new dog, Pixel. She's a girl, three years old.");
+    const out = await c.delegate([{ tool: 'register_patient', args: { pet_name: 'Pixel', owner_name: 'Nora Quinn', species: 'cat', species_said: true, sex: 'female', sex_said: true, birthday_or_age: '3', age_said: true, phone: null } }]);
+    expect(out.errors).toEqual(['ask_species']);
+  });
+});
+
+// Paid rerun 3 (callback-cases ES): with the callback's question waiting, the hours answer also carried its text offer
+// ("Would you like me to text that…?"): two questions; a "Vale" later sent a text nobody asked for. The settle question
+// is the one question: a text offer gives way to it, as any other offer does.
+describe('callback-cases: a text offer gives way to the read-back waiting (paid rerun 3)', () => {
+  for (const [lang, phone, ask, hours] of [
+    ['en', '+17205550186', 'Hi, can someone from the team call me back about boarding my dog next month?', 'What are your hours on Sunday?'],
+    ['es', '+17205550187', 'Hola, ¿alguien del equipo me puede llamar sobre el hospedaje de mi perro el mes que viene?', '¿Qué horario tienen el domingo?'],
+  ] as const) {
+    it(`callback-cases (${lang}): the hours result asks only the callback's question, with no text offer`, async () => {
+      const c = await w.call(phone, { clinic });
+      c.state.language = lang;
+      c.caller(ask);
+      const read = await c.delegate([{ tool: 'create_callback', args: { reason: 'Boarding question for next month', callback_number: null, topic: null, caller_answer: null } }]);
+      expect(read.errors).toEqual(['confirm_action']);
+      c.assistant(words(read));
+      c.caller(hours);
+      const out = (await c.agent.onToolCall('get_clinic_info', { question: hours, date: '2026-10-04' })).output as { data: Record<string, unknown> };
+      expect(out.data.text_offer).toBeUndefined();
+      expect(out.data.then_ask).toBeTruthy();
+    });
+  }
+  it('callback-cases: with nothing waiting, the hours answer keeps its text offer', async () => {
+    const c = await w.call('+17205550185', { clinic });
+    c.caller('What are your hours on Sunday?');
+    const out = (await c.agent.onToolCall('get_clinic_info', { question: 'What are your hours on Sunday?', date: '2026-10-04' })).output as { data: Record<string, unknown> };
+    expect(out.data.text_offer).toBeTruthy();
+  });
+});

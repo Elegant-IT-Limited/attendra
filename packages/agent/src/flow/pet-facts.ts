@@ -18,6 +18,8 @@ const KINDS: Record<string, string> = Object.assign({}, ...LANGUAGES.map((l) => 
 export const isKindWord = (word: string) => { const w = normalise(word).trim(); return w in KINDS || w === 'pet' || w === 'mascota'; };
 
 const MEMORY_KEY = { species: 'species', sex: 'sex', age: 'age' } as const;
+/** The English kind kept on the record for a word in any language ("perra" and "dog": dog), or null. */
+const kindOf = (word: string): string | null => { const w = normalise(word).trim(); return KINDS[w] ?? (Object.values(KINDS).includes(w) ? w : null); };
 
 /**
  * Whether the caller said this detail of a new pet: its quote (or, with none, the value) is in their words since the last
@@ -36,7 +38,9 @@ export function petFactSaid(state: CallState, fact: PetFact, value: unknown, quo
   const inWords = (q: string) => quoteInWords(q, words) || (fact === 'age' && numbers(q).length > 0 && numbers(q).every((n) => said.has(n)));
   // the call memory heard the caller say this same value ("a girl" for female): said, whatever words the voice quoted
   const heard = state.memory.fact(MEMORY_KEY[fact]);
-  const heardSame = !!heard && heard.source === 'caller' && heard.atTurn >= state.newFromTurn && normalise(String(heard.value)) === normalise(value);
+  // a kind is the same kind in any word for it: "perra", "perro" and "dog" (paid rerun 3: Mía was asked her kind again)
+  const same = (a: string, b: string) => normalise(a) === normalise(b) || (fact === 'species' && !!kindOf(a) && kindOf(a) === kindOf(b));
+  const heardSame = !!heard && heard.source === 'caller' && heard.atTurn >= state.newFromTurn && same(String(heard.value), value);
   if (typeof quote === 'string' && quote.trim()) {
     if (!inWords(quote)) return heardSame;
     const years = quote.match(/\b(?:19|20)\d{2}\b/g);
@@ -44,6 +48,8 @@ export function petFactSaid(state: CallState, fact: PetFact, value: unknown, quo
   }
   if (iso) return false;
   if (inWords(value)) return true;
+  // the caller said a word for the same kind ("mi perra" for "perro"; paid rerun 3)
+  if (fact === 'species' && kindOf(value) && quoteForm(words).split(' ').some((w) => kindOf(w) === kindOf(value))) return true;
   return heardSame;
 }
 

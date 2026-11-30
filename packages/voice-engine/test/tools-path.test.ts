@@ -4,6 +4,7 @@ import { createLogger } from '@attendra/observability';
 import { Writable } from 'node:stream';
 import { describe, expect, it, vi } from 'vitest';
 import {
+  NO_NUMBER_FOR,
   CallRunner, fromDelegatedResponse, GO_WAIT_MS, GptLiveEngine, RealtimeEngine, realtimeTools, type RealtimeSocket, type Sideband, type SidebandEvent,
   type SidebandSocket, toolsBackendInstructions, toolsLivePrompt, toolsVapiPrompt, toolsVoicePrompt, toolsVoiceStaticPrompt, callFactsNote, compactSchema, TOOLS_TRUNCATION, type VoiceEngine, TURN_NOTE, TURN_NOTE_NO_ACK, ACK_BEFORE_TOOLS, ACK_LINE, ACK_SAID_NOTE, ACK_AFTER_MS, sayToolQuestion, FIRST_WORDS_WAIT_MS, withoutPromptEcho, toolQuestion, sayToolLine, toolRefusalLine,
   PATH_A_CUTS, PATH_A_DROPS, conversationPrompt,
@@ -34,6 +35,15 @@ describe('the tools-path prompts', () => {
     expect(live).not.toContain('Call clinic_now');
     expect(toolsBackendInstructions(vet)).toContain('Call clinic_now');
     expect(toolsBackendInstructions(vet)).toMatch(/Never mention a tool, a backend/);
+  });
+
+  // Paid rerun 3 (callback-cases EN+ES): a callback the caller asked for, and a callback waiting for its yes after a question
+  // about the hours, were both met with the visit's number question ("Is your pet's profile under the number…?"): the
+  // request was never made. The number is for a visit only; a callback, a request or a question needs none.
+  it('callback-cases: the number question is for a visit only, never for a callback, a request or a question, on every voice that calls the tools', () => {
+    for (const prompt of [toolsVoicePrompt(vet, { callerNumber: '+17205550172' }), toolsVoiceStaticPrompt(vet), toolsVapiPrompt(vet)]) {
+      expect(prompt).toContain(NO_NUMBER_FOR);
+    }
   });
 
   // 2026-11-16: a visit the clinic does not offer, and "what can I book?", the same rule as the planner's on every voice

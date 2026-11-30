@@ -459,8 +459,10 @@ function withAsk(result: ToolResult, ask: string): ToolResult {
   const words = key ? { [key]: joinSaid(String(result.data[key]), ask) } : {};
   // the one question: no_answer's offer of a call back gives way to it too (final paid run: with a callback waiting, the
   // voice went to the booking's number question instead and never asked about the callback again)
+  // and a text offer (paid rerun 3: "Vale" to the hours answer sent a text the voice never offered aloud)
   const data = { ...result.data };
   delete data.no_answer;
+  delete data.text_offer;
   // no words of its own (facts only): the voice answers from the facts first, then asks it (answer_first)
   return { ...result, data: { ...data, ...words, ...(key ? {} : { then_ask: ask, answer_first: true }) } };
 }
