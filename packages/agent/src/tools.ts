@@ -20,7 +20,7 @@ import type { CallState } from './call-state';
 import { answerForAsked, answersFromFaqs, asksIfOffered } from './knowledge';
 import { askedVisitWords, asksWhatVisits, bookableVisits, closestVisits, visitChoicesIn, visitSharesTopic } from './visit-offer';
 import { asksAboutTraining, asksAboutVets, asksEmergencyHandling, asksWhichVet, offersCallback, requestHeldForPrivacy, saysTextsNotArriving, textsNotArrivingNote, withoutMeaningAsk } from './flow/guards';
-import { type UpcomingVisit, visitChangedLine, visitMeant, vetsNamedIn, whichVisitLine } from './flow/visit-pick';
+import { ordinalIn, type UpcomingVisit, visitChangedLine, visitMeant, vetsNamedIn, whichVisitLine, whichVisitShort } from './flow/visit-pick';
 import { outOfScopeLine } from '@attendra/knowledge/scope';
 
 export interface Backend {
@@ -228,7 +228,7 @@ const refuse = (code: string, say?: string | null, data: Record<string, unknown>
  */
 function writeGate(
   state: CallState, tool: ConfirmTool, kind: 'register' | 'request', key: string, claimed: unknown,
-  lines: () => { readback: string; stillAsk: string }, onNo: () => ToolResult, saidBack: (agentWords: string) => boolean = () => false,
+  lines: () => { readback: string; stillAsk: string; short: string }, onNo: () => ToolResult, saidBack: (agentWords: string) => boolean = () => false,
 ): { go: true; words: string } | { go: false; result: ToolResult } {
   const at = writeStep(state, tool, key, claimed);
   const pack = PACKS[state.language];
@@ -248,7 +248,7 @@ function writeGate(
   if (at.answer === 'change') return { go: false, result: refuse('wants_change', pack.whatToChange) };
   // asked again, shorter, and only a yes after this counts; a question is answered first
   w.askedAtMs = state.lastMs();
-  return { go: false, result: refuse('no_clear_yes', w.readback, at.words.includes('?') || at.words.includes('¿') ? { answer_first: true } : {}) };
+  return { go: false, result: refuse('no_clear_yes', w.short, at.words.includes('?') || at.words.includes('¿') ? { answer_first: true } : {}) };
 }
 /** The last four digits alone, once the pet's name is known (CB11). */
 const lastFourOnly = (lang: CallState['language'], pet: string) => (lang === 'es'
@@ -888,7 +888,11 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
     if (upcoming.length < 2 || trade.identity !== 'pet') return null;
     // the visit as the voice says the caller picked it (by its vet, date or time, in their own words): code checks the words
     // are the caller's and pick exactly that visit (G6); the words read alone only when the voice gave no pick
-    const meant = pickedVisit(picked, upcoming) ?? visitMeant(state, upcoming, clinic.timezone, ctx.now(), clinic.providers);
+    const sorted = [...upcoming].sort((a, b) => a.start.getTime() - b.start.getTime());
+    // "the first one", "la segunda", said to the list of visits just asked about, in the order it named them (paid rerun 2)
+    const asked = state.memory.asked;
+    const nth = asked?.kind === 'which_visit' ? ordinalIn(state.latestCallerWordsAfter(asked.askedAt), sorted.length) : null;
+    const meant = pickedVisit(picked, upcoming) ?? (nth !== null ? { id: sorted[nth]!.id } : null) ?? visitMeant(state, upcoming, clinic.timezone, ctx.now(), clinic.providers);
     if (meant?.id === target.id) return null;
     const meantVisit = meant ? upcoming.find((a) => a.id === meant.id) : undefined;
     if (meant && meantVisit) {
@@ -896,9 +900,11 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
       // ("I'll cancel the one booked on this call instead", T5, a tester's call 2026-11-24)
       return refuse('which_visit', null, { meant: meant.id, meant_when: when(meantVisit.start) });
     }
-    const sorted = [...upcoming].sort((a, b) => a.start.getTime() - b.start.getTime());
     const pet = trade.identity === 'pet' ? state.verifiedPatient?.firstName ?? null : null;
     const line = whichVisitLine(lang, change, pet, sorted.map((a) => when(a.start)));
+    // asked already, with no pick since: the short form, never the same list word for word again (S1)
+    if (state.guardsSaid.has(`which_visit:${line}`)) return refuse('which_visit', whichVisitShort(lang, sorted.map((a) => when(a.start))));
+    state.guardsSaid.add(`which_visit:${line}`);
     return refuse('which_visit', line);
   };
   /** The one visit a `picked_visit` names, when its words are the caller's and pick exactly one; null otherwise. */
@@ -1004,7 +1010,7 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
       const gender = args.gender as Gender;
       // read back and added only on the caller's clear yes to it (CF1)
       const gate = writeGate(state, 'register_patient', 'register', keyOf(first, last, dob, gender, phone, guardian), args.caller_answer, () => ({
-        readback: pack.tool.registerPatientReadback({ name: `${first} ${last}`, born: dob }), stillAsk: pack.tool.stillRegister({ pet: first }),
+        readback: pack.tool.registerPatientReadback({ name: `${first} ${last}`, born: dob }), stillAsk: pack.tool.stillRegister({ pet: first }), short: pack.tool.shortRegister({ pet: first }),
       }), () => refuse('wants_change', pack.whatToChange));
       if (!gate.go) return gate.result;
       const result = await backend.patients.register(clinic.id, { firstName: first, lastName: last, dob, gender, phone, guardianName: guardian, callId: ctx.callId });
@@ -1747,7 +1753,7 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
         const texts = textingOf(clinic).enabled && textUpdates !== false;
         const pet = trade.identity === 'pet' ? state.verifiedPatient!.firstName : null;
         const gate = writeGate(state, 'create_refill_request', 'request', keyOf(petId, args.medication, callback, texts), args.caller_answer, () => ({
-          readback: pack.tool.refillReadback({ pet, medication: String(args.medication), texts }), stillAsk: pack.tool.stillRefill,
+          readback: pack.tool.refillReadback({ pet, medication: String(args.medication), texts }), stillAsk: pack.tool.stillRefill, short: pack.tool.shortRefill,
         }), () => ({ ok: true, data: { created: false, spoken: pack.tool.requestNotSent } }), (said) => normalise(said).includes(normalise(String(args.medication))));
         if (!gate.go) return gate.result;
         if (textingOf(clinic).enabled) textUpdates = texts && !declinesText(gate.words);
@@ -1792,7 +1798,7 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
         else {
           const same = !!ctx.callerNumber && samePhone(callback, ctx.callerNumber, clinic);
           const gate = writeGate(state, 'create_callback', 'request', keyOf(same ? 'calling' : callback, topic?.id), args.caller_answer, () => ({
-            readback: pack.tool.callbackReadback({ number: same ? null : pack.speakPhone(asE164(clinic, callback)) }), stillAsk: pack.tool.stillCallback,
+            readback: pack.tool.callbackReadback({ number: same ? null : pack.speakPhone(asE164(clinic, callback)) }), stillAsk: pack.tool.stillCallback, short: pack.tool.shortCallback,
           }), () => ({ ok: true, data: { created: false, spoken: pack.tool.requestNotSent } }), offersCallback);
           if (!gate.go) return gate.result;
         }
@@ -2431,7 +2437,7 @@ async function registerPet(
   const ownerSaid = owner || state.verifiedOwner || null;
   const gate = writeGate(state, 'register_patient', 'register', keyOf(petName, species, birth.dob, ownerSaid, phone), args.caller_answer, () => ({
     readback: PACKS[lang].tool.registerPetReadback({ pet: petName, species: speciesWord(args, species, lang), ...ageWords(args), owner: ownerSaid ? ownerSaid.trim().split(' ')[0]! : null }),
-    stillAsk: PACKS[lang].tool.stillRegister({ pet: petName }),
+    stillAsk: PACKS[lang].tool.stillRegister({ pet: petName }), short: PACKS[lang].tool.shortRegister({ pet: petName }),
   }), () => refuse('wants_change', PACKS[lang].whatToChange), (said) => normalise(said).includes(normalise(petName)) && normalise(said).includes(normalise(speciesWord(args, species, lang))));
   if (!gate.go) return gate.result;
   // under a number that has an owner, the pet joins that owner: the directory keeps the name on file

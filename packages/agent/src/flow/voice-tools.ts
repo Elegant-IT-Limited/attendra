@@ -65,7 +65,12 @@ export function shapeForVoice(name: string, result: ToolResult, stage: FlowStage
     code: typeof error === 'string' ? error : result.ok ? okOutcome(name, data) : 'refused',
     data, ...(stage ? { stage } : {}),
   };
-  const parts = [spoken, sayAs, say, thenAsk].filter((w): w is string => typeof w === 'string' && !!w.trim());
+  // a question the caller asked, answered from the facts, with the settle to ask after it: the settle stays a fact
+  // (then_ask), never the voice's only words, so the answer comes first (answer_first; paid rerun 2)
+  const ownWords = [spoken, sayAs, say].some((w) => typeof w === 'string' && !!w.trim());
+  const afterAnswer = !ownWords && data.answer_first === true && typeof thenAsk === 'string';
+  if (afterAnswer) data.then_ask = thenAsk;
+  const parts = [spoken, sayAs, say, afterAnswer ? null : thenAsk].filter((w): w is string => typeof w === 'string' && !!w.trim());
   const words = joinSaid(...[...new Set(parts)]);
   if (words) out.say = words;
   // a tool with words of its own has the last word; the flow's next step is for when it has none, and a read-back's

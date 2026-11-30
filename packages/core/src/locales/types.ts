@@ -389,6 +389,10 @@ export interface ToolLines {
   stillRegister: (v: { pet: string }) => string;
   stillCallback: string;
   stillRefill: string;
+  // The read-back once more after an answer that was not a yes: shorter (CF1: ask once more in a shorter form).
+  shortRegister: (v: { pet: string }) => string;
+  shortCallback: string;
+  shortRefill: string;
   // A no to a request read back: nothing is sent.
   requestNotSent: string;
   /**

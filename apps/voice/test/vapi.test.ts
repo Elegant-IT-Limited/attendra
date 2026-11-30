@@ -374,6 +374,19 @@ describe('Vapi calling our tools', () => {
     await post({ type: 'end-of-call-report', call: c, endedReason: 'customer-ended-call', durationSeconds: 5 }, LOCATION_SECRET, OAK);
   });
 
+  it('FND-1108-5: the hospital, the 911 line, the text offer and a transfer line are never corrected over the voice (EN and ES)', async () => {
+    const c = { id: 'vapi-oak-emergency-lines', type: 'inboundPhoneCall', customer: { number: '+13035550165' }, monitor: { controlUrl: CONTROL } };
+    await post({ type: 'tool-calls', call: c, toolCallList: [{ id: 'h1', function: { name: 'clinic_now', arguments: {} } }] }, LOCATION_SECRET, OAK);
+    controls.length = 0;
+    for (const line of [
+      'Please take your pet to Front Range Pet Emergency at 1200 Larkspur Avenue, Denver right away. If a person is hurt or in danger, call 911. Shall I text you the address?',
+      'Por favor lleve a su mascota a Front Range Pet Emergency de inmediato. Si una persona está herida o en peligro, llame al 911. ¿Le envío la dirección por mensaje?',
+      "I'm connecting you now.",
+    ]) await post({ type: 'transcript', transcriptType: 'final', role: 'assistant', transcript: line, call: c }, LOCATION_SECRET, OAK);
+    expect(controls.filter((x) => x.body.type === 'say')).toEqual([]);
+    await post({ type: 'end-of-call-report', call: c, endedReason: 'customer-ended-call', durationSeconds: 5 }, LOCATION_SECRET, OAK);
+  });
+
   it('FND-1108-5: the assistant says "booked" with no booking: corrected over the voice as soon as Vapi has the words, never with the next tool result', async () => {
     controls.length = 0;
     const c = { id: 'vapi-oak-claim', type: 'inboundPhoneCall', customer: { number: '+13035550164' }, monitor: { controlUrl: CONTROL } };
