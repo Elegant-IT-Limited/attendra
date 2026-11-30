@@ -9,7 +9,7 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { Writable } from 'node:stream';
 import { describe, expect, it } from 'vitest';
-import { playSmoke, SMOKE_LINES_PER_STEP, smokeCostUsd, smokeReport, smokeScript, type SmokeDriver, type SmokeProbe } from '../src/smoke';
+import { playSmoke, smokeAnswer, SMOKE_LINES_PER_STEP, smokeCostUsd, smokeReport, smokeScript, type SmokeDriver, type SmokeProbe } from '../src/smoke';
 import { cancelLeftovers, openSmokeCall, pickSmokeCaller, settingsFingerprint } from '../src/smoke-call';
 
 const CALLER = { owner: 'Jordan Avery', pet: 'Biscuit', species: 'dog', phone: '+13035550142' };
@@ -145,4 +145,106 @@ describe('G4: the smoke call script takes its clinic from the deploy', () => {
     expect(r.stdout).toMatch(/SMOKE-FAILED could not start: --clinic <id> is required/);
     expect(r.status).toBe(2);
   }, 70_000);
+});
+
+// Final paid run (G4): the smoke booked nothing in 4 caller lines, in English and Spanish, so move and cancel never
+// played and every deploy would stop. Under CF2 a change is a pick, a read-back and a clear yes to it (and a number
+// read back on a call with no caller ID): the caller now answers the question the call is waiting on, with enough lines.
+// A fake voice plays the CF2 flow with the call's real tools on the demo clinic: no model, nothing paid.
+describe('G4 under CF2: the smoke caller follows the confirm flow (final paid run)', () => {
+  /** A voice that does what a careful model does: the tool the line needs, the read-back's yes passed as caller_answer. */
+  // careful: the voice asks which day suits before it searches, and repeats the time picked and asks before it stages
+  // it, as a realtime model often does; the server's read-back then still needs its own yes. The four fixed caller lines
+  // answered those questions out of turn and ran out before the read-back's yes.
+  function cf2Voice(caller: { owner: string; pet: string; phone: string }, careful = false): Planner {
+    let mode: 'book' | 'move' | 'cancel' | 'text' | null = null;
+    let picked = false;
+    let dayAsked = false;
+    let offered: string[] = [];
+    let booked: string | null = null;
+    let lastText: Record<string, unknown> | null = null;
+    const words = (r: { data: Record<string, unknown> }) => String(r.data.say ?? r.data.spoken ?? r.data.readback ?? (Array.isArray(r.data.slots) ? `I have ${(r.data.slots as { start?: string }[]).map((x, i) => `${i === 0 ? '9:00 am' : '10:00 am'}`).join(' or ')}. Which works?` : 'Done.'));
+    return {
+      readsNotes: true,
+      plan: async (input, execute) => {
+        const line = input.state.lastTurn('caller').toLowerCase();
+        const asked = input.state.memory.asked?.kind ?? null;
+        const yes = /^(yes|sí)(?!\p{L})/u.test(line);
+        const run = async (tool: string, args: Record<string, unknown>) => {
+          const r = await execute(tool as never, args);
+          if (Array.isArray(r.data.slots)) offered = (r.data.slots as { slot_id: string }[]).map((x) => x.slot_id);
+          if (r.data.booked === true && typeof r.data.appointment_id === 'string') booked = r.data.appointment_id;
+          return { say: words(r) };
+        };
+        if (line.includes(caller.owner.toLowerCase())) return run('verify_caller', { owner_name: caller.owner, pet_name: caller.pet, phone: caller.phone });
+        if (asked === 'number_readback' && yes && !input.state.verifiedPatient) return run('verify_caller', { owner_name: caller.owner, pet_name: caller.pet, phone: caller.phone });
+        const search = () => { dayAsked = false; return run('find_slots', { visit_type_id: 'vt_wellness', provider_id: null, from_date: '2026-12-07', part_of_day: 'any' }); };
+        if (dayAsked && /any day|cualquier día/.test(line)) return search();
+        if (/checkup|chequeo/.test(line)) {
+          mode = 'book';
+          if (!careful) return search();
+          dayAsked = true;
+          return { say: input.state.language === 'es' ? '¿Qué día de la próxima semana le viene bien?' : 'Which day next week suits you?' };
+        }
+        if (/move that|cambiar esa/.test(line)) { mode = 'move'; return run('find_slots', { visit_type_id: 'vt_wellness', provider_id: null, from_date: '2026-12-08', part_of_day: 'any' }); }
+        if (/cancel/.test(line)) {
+          mode = 'cancel';
+          await execute('list_appointments', {});
+          return run('propose_cancellation', { appointment_id: booked });
+        }
+        if (/text me|mensaje de texto/.test(line)) { mode = 'text'; lastText = { kind: 'directions', ref: null, to: null }; return run('send_text', lastText); }
+        const stage = () => { picked = false; return run('propose_booking', { slot_id: offered[0], replaces_appointment_id: mode === 'move' ? booked : null }); };
+        if (/first time|primera hora/.test(line)) {
+          if (!careful) return stage();
+          picked = true;
+          return { say: input.state.language === 'es' ? 'El martes a las 9:00 am. ¿Se la reservo?' : 'Tuesday at 9:00 am. Shall I book it?' };
+        }
+        if (yes && asked === 'readback') return run('commit_pending', { caller_answer: 'yes' });
+        if (yes && picked) return stage();
+        if (yes && mode === 'text' && lastText) return run('send_text', { ...lastText, caller_answer: 'yes' });
+        if (/my number is|mi número es/.test(line) && mode === 'text' && lastText) { lastText = { ...lastText, to: caller.phone }; return run('send_text', lastText); }
+        return { say: 'Sorry, could you say that again?' };
+      },
+    };
+  }
+
+  for (const [lang, careful] of [['en', false], ['es', false], ['en', true], ['es', true]] as const) {
+    it(`G4 (${lang}${careful ? ', a voice that asks the day first and asks before it stages the time' : ''}): identify, book, move, cancel and the text all pass on the demo clinic, each change only on its read-back's yes`, async () => {
+      const t = await openTestDatabase();
+      try {
+        const cipher = createPhiCipher(TEST_DATA_KEY);
+        await seedRiverbend(t.db, cipher);
+        const clinicId = RIVERBEND_CLINIC.id;
+        const before = await settingsFingerprint(t.db, clinicId);
+        const caller = (await pickSmokeCaller(t.db, cipher, clinicId))!;
+        const log = createLogger({ name: 'test', destination: new Writable({ write: (_c, _e, done) => done() }) });
+        // Monday 2026-11-30, 10:00 at the clinic
+        const call = await openSmokeCall({ db: t.db, cipher, clinicId, planner: cf2Voice(caller, careful), log, now: () => new Date('2026-11-30T17:00:00Z') });
+        const lines = await playSmoke(lang, caller, call.driver, call.probe);
+        expect(lines.map((l) => `${l.step} ${l.pass}${l.pass ? '' : ` ${l.detail} ${(l.transcript ?? []).join(' | ')}`}`)).toEqual(['identify true', 'book true', 'move true', 'cancel true', 'text true']);
+        // the number read back, then a pick, a read-back and its yes: more than the old four lines would allow for the booking
+        expect(lines.find((l) => l.step === 'book')!.callerLines).toBeLessThanOrEqual(SMOKE_LINES_PER_STEP);
+        expect((await call.probe.visits()).map((v) => v.status)).toEqual(['cancelled', 'cancelled']);
+        await call.close({ requests: 0, input: 0, cached: 0, output: 0 }, 'gpt-realtime-2.1');
+        expect(await settingsFingerprint(t.db, clinicId)).toBe(before);
+      } finally {
+        await t.close();
+      }
+    }, 60_000);
+  }
+
+  it('G4: the answer is the one the waiting question needs: a yes only to a read-back, the first time to an offer, the number when asked', () => {
+    const s = smokeScript('en', CALLER).book;
+    expect(smokeAnswer(s, 'readback', null)).toBe('Yes, please.');
+    expect(smokeAnswer(s, 'number_readback', null)).toBe('Yes, please.');
+    expect(smokeAnswer(s, 'slot_offer', 'I have 9:00 am or 10:00 am on Tuesday. Which works?')).toBe('The first time you said works.');
+    // the voice asks about the time picked before it stages it: a yes (the read-back then gets its own)
+    expect(smokeAnswer(s, 'slot_offer', 'Tuesday at 9:00 am. Shall I book it?')).toBe('Yes, please.');
+    expect(smokeAnswer(smokeScript('es', CALLER).book, 'slot_offer', 'El martes a las 9:00 am. ¿Se la reservo?')).toBe('Sí, por favor.');
+    expect(smokeAnswer(s, null, 'What number can the clinic reach you on?')).toBe('My number is 303-555-0142.');
+    expect(smokeAnswer(s, null, 'I have 9:00 am or 10:30 am on Tuesday.')).toBe('The first time you said works.');
+    expect(smokeAnswer(s, null, "I'd book a wellness exam for Biscuit on Tuesday at 9. Shall I go ahead?")).toBe('Yes, please.');
+    expect(smokeAnswer(smokeScript('es', CALLER).book, 'readback', null)).toBe('Sí, por favor.');
+    expect(smokeAnswer(s, null, 'Happy to help.')).toBe(s.restate);
+  });
 });

@@ -16,7 +16,7 @@
  * goes with the demo clinic's nightly reset. It never writes the clinic's settings: they are read before and after, and a
  * change fails the smoke.
  */
-import { type PlannerTiming } from '@attendra/agent';
+import { type AskKind, type PlannerTiming } from '@attendra/agent';
 import { CALL_RATES } from '@attendra/core';
 
 export type SmokeLang = 'en' | 'es';
@@ -36,15 +36,23 @@ export interface SmokeProbe {
   refusedTexts(): Promise<number>;
 }
 
-/** The voice side: one caller line in, the assistant's reply out (null when it said nothing). */
+/**
+ * The voice side: one caller line in, the assistant's reply out (null when it said nothing), and the question the call
+ * is waiting on now, as the tool result that asked it set it (the call's memory.asked; null when none).
+ */
 export interface SmokeDriver {
   reply(callerText: string): Promise<string | null>;
+  asked?(): AskKind | null;
 }
 
-export interface SmokeLine { lang: SmokeLang; step: SmokeStepId; pass: boolean; detail: string; callerLines: number }
+export interface SmokeLine { lang: SmokeLang; step: SmokeStepId; pass: boolean; detail: string; callerLines: number; transcript?: string[] }
 
-/** A caller line per step, then what the caller says when the assistant asks something before the step is done. */
-interface StepScript { opening: string; followUps: string[] }
+/**
+ * A step's caller lines: its opening, then the answer to what the assistant asked (final paid run, G4: the fixed
+ * follow-ups answered a read-back with "the first time works" and ran out before the yes, under CF2). Each read-back,
+ * number read-back or offer gets its own clear answer, so a yes only ever answers a question.
+ */
+interface StepScript { opening: string; yes: string; pick: string; number: string; pet: string; notNew: string; which: string; restate: string }
 
 const spokenDigits = (phone: string) => phone.replace(/\D/g, '').slice(-10).replace(/^(\d{3})(\d{3})(\d{4})$/, '$1-$2-$3');
 const ES_SPECIES: Record<string, string> = { dog: 'perro', cat: 'gato', rabbit: 'conejo', bird: 'pájaro' };
@@ -54,32 +62,61 @@ export function smokeScript(lang: SmokeLang, c: SmokeCaller): Record<SmokeStepId
   const number = spokenDigits(c.phone);
   if (lang === 'es') {
     const species = ES_SPECIES[c.species.toLowerCase()] ?? c.species;
+    const common = { yes: 'Sí, por favor.', pick: 'La primera hora que me dijo está bien.', number: `Mi número es ${number}.`, pet: `Es ${c.pet}, mi ${species}.`, notNew: `No, ${c.pet} ya es paciente de la clínica.`, which: 'La cita que acaba de hacer.' };
     return {
-      identify: { opening: `Hola, ¿puede hablar en español? Soy ${c.owner}, llamo por mi ${species} ${c.pet}. Mi número es ${number}.`, followUps: [`Mi número es ${number}.`, `Sí, es ${c.pet}, mi ${species}.`, 'Sí, correcto.'] },
-      book: { opening: `Quiero hacer una cita de chequeo general para ${c.pet}, la próxima semana, con cualquier veterinario.`, followUps: ['La primera hora que me dijo está bien.', 'Sí, por favor, resérvela.', 'Sí.'] },
-      move: { opening: 'Perdón, ¿puede cambiar esa cita a un día después?', followUps: ['La primera hora está bien.', 'Sí, cámbiela por favor.', 'Sí.'] },
-      cancel: { opening: 'Lo siento, al final necesito cancelar esa cita.', followUps: ['Sí, cancélela por favor.', 'Sí.'] },
-      text: { opening: '¿Me puede mandar la dirección de la clínica por mensaje de texto?', followUps: ['Sí, por favor, mándemela.', 'Sí.'] },
+      identify: { ...common, opening: `Hola, ¿puede hablar en español? Soy ${c.owner}, llamo por mi ${species} ${c.pet}. Mi número es ${number}.`, yes: 'Sí, correcto.', restate: `Soy ${c.owner}, y es mi ${species} ${c.pet}.` },
+      book: { ...common, opening: `Quiero hacer una cita de chequeo general para ${c.pet}, la próxima semana, con cualquier veterinario.`, restate: 'Un chequeo general la próxima semana, cualquier día y cualquier veterinario.' },
+      move: { ...common, opening: 'Perdón, ¿puede cambiar esa cita a un día después?', restate: 'La cita que acaba de hacer, a un día después, por favor.' },
+      cancel: { ...common, opening: 'Lo siento, al final necesito cancelar esa cita.', restate: 'Quiero cancelar la cita que acaba de hacer.' },
+      text: { ...common, opening: '¿Me puede mandar la dirección de la clínica por mensaje de texto?', restate: 'La dirección de la clínica, por mensaje de texto.' },
     };
   }
+  const common = { yes: 'Yes, please.', pick: 'The first time you said works.', number: `My number is ${number}.`, pet: `It's ${c.pet}, my ${c.species}.`, notNew: `No, ${c.pet} is already a patient here.`, which: 'The visit you just booked.' };
   return {
-    identify: { opening: `Hi, this is ${c.owner}, calling about my ${c.species} ${c.pet}. My number is ${number}.`, followUps: [`My number is ${number}.`, `Yes, it's ${c.pet}, my ${c.species}.`, "Yes, that's right."] },
-    book: { opening: `I'd like to book a checkup for ${c.pet} next week, with any vet.`, followUps: ['The first time you said works.', 'Yes, please book it.', 'Yes.'] },
-    move: { opening: 'Actually, could you move that visit one day later?', followUps: ['The first time is fine.', 'Yes, please move it.', 'Yes.'] },
-    cancel: { opening: 'Sorry, I need to cancel that visit after all.', followUps: ['Yes, please cancel it.', 'Yes.'] },
-    text: { opening: "Could you text me the clinic's address?", followUps: ['Yes, please text it.', 'Yes.'] },
+    identify: { ...common, opening: `Hi, this is ${c.owner}, calling about my ${c.species} ${c.pet}. My number is ${number}.`, yes: "Yes, that's right.", restate: `This is ${c.owner}, about my ${c.species} ${c.pet}.` },
+    book: { ...common, opening: `I'd like to book a checkup for ${c.pet} next week, with any vet.`, restate: 'A checkup next week, any day and any vet.' },
+    move: { ...common, opening: 'Actually, could you move that visit one day later?', restate: 'The visit you just booked, one day later, please.' },
+    cancel: { ...common, opening: 'Sorry, I need to cancel that visit after all.', restate: 'I want to cancel the visit you just booked.' },
+    text: { ...common, opening: "Could you text me the clinic's address?", restate: "The clinic's address, by text." },
   };
+}
+
+/**
+ * The caller's answer to what the call is waiting on: a clear yes to a read-back (of a change, a number, a text), the
+ * first time offered, the number, the pet, the visit. With no question on record, the assistant's own words decide (a
+ * question about the number, a time offered), else the request is said again in other words.
+ */
+export function smokeAnswer(s: StepScript, asked: AskKind | null, lastReply: string | null): string {
+  if (asked === 'readback' || asked === 'number_readback' || asked === 'text_offer' || asked === 'confirm_name') return s.yes;
+  const said = (lastReply ?? '').toLowerCase();
+  // the voice's own "Tuesday at 9. Shall I book it?" before it stages the time: a yes, then the read-back gets its own
+  if (/\?\s*$/.test(said) && /\b(shall i|should i|do you want me to|would you like me to|is that right|go ahead|confirm)|¿(se |te )?(la|lo|le) (reservo|cambio|cancelo|mando)|¿confirm|¿(está|esta) bien|¿(es|está) correcto/.test(said)) return s.yes;
+  switch (asked) {
+    case 'slot_offer': case 'which_week': return s.pick;
+    case 'which_pet': case 'pet_detail': return s.pet;
+    case 'which_visit': return s.which;
+    case 'is_new': return s.notNew;
+    default: break;
+  }
+  if (/\b(number|n[uú]mero)\b/.test(said) && /\?/.test(said)) return s.number;
+  if (/\b\d{1,2}(:\d{2})?\s*(a\.?m\.?|p\.?m\.?)|\ba las \d/.test(said)) return s.pick;
+  return s.restate;
 }
 
 const GOODBYE: Record<SmokeLang, string> = { en: "That's all, thank you. Bye.", es: 'Eso es todo, gracias. Adiós.' };
 
-/** Caller lines a step may take, its opening included: a step that needs more has failed (and the cost stays bounded). */
-export const SMOKE_LINES_PER_STEP = 4;
+/**
+ * Caller lines a step may take, its opening included: a step that needs more has failed (and the cost stays bounded).
+ * Six: under CF2 a booking is the request, a pick among times, a number read-back on a call with no caller ID, the
+ * change's read-back and its yes, with a line to spare.
+ */
+export const SMOKE_LINES_PER_STEP = 6;
 
 /**
  * Plays the steps in order. A step passes when the database shows it done (a verified patient, a visit booked, the same
  * visit moved, it cancelled, a text refused as a test call); a step whose visit was never made is failed without being
- * played. Every step gets a line, so the deploy log always has the same ten.
+ * played. Every step gets a line, so the deploy log always has the same ten. A failed step keeps its exchange, for the
+ * deploy log (the demo clinic's made-up records only).
  */
 export async function playSmoke(lang: SmokeLang, caller: SmokeCaller, driver: SmokeDriver, probe: SmokeProbe, linesPerStep = SMOKE_LINES_PER_STEP): Promise<SmokeLine[]> {
   const script = smokeScript(lang, caller);
@@ -98,24 +135,26 @@ export async function playSmoke(lang: SmokeLang, caller: SmokeCaller, driver: Sm
   for (const step of SMOKE_STEPS) {
     if ((step === 'move' || step === 'cancel') && !bookedOk) { out.push({ lang, step, pass: false, detail: 'not played: no visit was booked', callerLines: 0 }); continue; }
     const s = script[step];
-    const lines = [s.opening, ...s.followUps];
     let said = 0;
     let pass = false;
     let last: string | null = null;
+    const transcript: string[] = [];
     try {
       while (said < linesPerStep) {
-        const line = lines[Math.min(said, lines.length - 1)]!;
+        const line = said === 0 ? s.opening : smokeAnswer(s, driver.asked?.() ?? null, last);
+        transcript.push(`caller: ${line}`);
         last = await driver.reply(line);
+        transcript.push(`assistant: ${last ?? '(nothing)'}`);
         said++;
         if (await done[step]()) { pass = true; break; }
       }
     } catch (err) {
-      out.push({ lang, step, pass: false, detail: `error: ${(err as Error).message.slice(0, 160)}`, callerLines: said });
+      out.push({ lang, step, pass: false, detail: `error: ${(err as Error).message.slice(0, 160)}`, callerLines: said, transcript });
       if (step === 'book') bookedOk = false;
       continue;
     }
     if (step === 'book') bookedOk = pass;
-    out.push({ lang, step, pass, detail: pass ? `done in ${said} caller line${said === 1 ? '' : 's'}` : `not done after ${said} caller lines${last ? '' : ' (the assistant said nothing)'}`, callerLines: said });
+    out.push({ lang, step, pass, detail: pass ? `done in ${said} caller line${said === 1 ? '' : 's'}` : `not done after ${said} caller lines${last ? '' : ' (the assistant said nothing)'}`, callerLines: said, ...(pass ? {} : { transcript }) });
   }
   try { await driver.reply(GOODBYE[lang]); } catch { /* the goodbye is not a step */ }
   return out;
@@ -138,7 +177,8 @@ export function smokeCostUsd(u: SmokeUsage, model: string): number | null {
 
 /** The deploy log's lines: one per step, then the cost of the run. Fixed words first, so a script can grep them. */
 export function smokeReport(lines: readonly SmokeLine[], costs: { lang: SmokeLang; usd: number | null; usage: SmokeUsage }[]): string[] {
-  const out = lines.map((l) => `SMOKE ${l.pass ? 'PASS' : 'FAIL'} ${l.lang} ${l.step}: ${l.detail}`);
+  // a failed step's exchange follows its line, so the one log shows why (the demo clinic's made-up records only)
+  const out = lines.flatMap((l) => [`SMOKE ${l.pass ? 'PASS' : 'FAIL'} ${l.lang} ${l.step}: ${l.detail}`, ...(l.pass ? [] : (l.transcript ?? []).map((t) => `SMOKE SAID ${l.lang} ${l.step} ${t.slice(0, 200)}`))]);
   for (const c of costs) out.push(`SMOKE COST ${c.lang} ${c.usd === null ? 'unknown (model not in the rates table)' : `$${c.usd.toFixed(3)}`} (${c.usage.requests} requests, ${c.usage.input} input tokens of which ${c.usage.cached} cached, ${c.usage.output} output)`);
   const total = costs.reduce((n, c) => n + (c.usd ?? 0), 0);
   const failed = lines.filter((l) => !l.pass).length;
