@@ -1,3 +1,4 @@
+import { REMINDER_MIN_LEAD_MINUTES } from '@attendra/core';
 import { expect, type Page, test } from '@playwright/test';
 import { testNow } from './clock';
 import { signInAgain } from './session';
@@ -24,21 +25,32 @@ test.describe.serial('appointment reminders (TX0)', () => {
   let bella: string;
   const visits: string[] = [];
   const day = (d: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: tz }).format(d);
-  /** The first free start from `minutes` ahead, on the minute, squeezed in with Override: the demo day has visits of its own. */
-  async function book(patientId: string, minutes: number, provider = 'prov_ruiz') {
+  /**
+   * The first free start from `minutes` ahead, on the minute, squeezed in with Override: the demo day has visits of its
+   * own, so it steps 5 minutes on (and to the next provider) when the time is taken, at most 55 minutes on, or to `latest`
+   * minutes ahead. Returns the booking moment too, on the test clock, as two bounds around the request: the server keeps
+   * it as the visit's createdAt, which "booked N minutes before the visit" counts from.
+   */
+  async function book(patientId: string, minutes: number, providers: string | string[] = 'prov_ruiz', latest = Infinity) {
     const first = Math.ceil((testNow() + minutes * 60_000) / 60_000) * 60_000;
     for (let step = 0; step < 12; step++) {
-      const res = await page.request.post(`/api/v1/clinics/${C}/appointments`, { headers: { origin: new URL(page.url()).origin }, data: {
-        patientId, providerId: provider, visitTypeId: 'vt_vaccines', startsAt: new Date(first + step * 5 * 60_000).toISOString(),
-        idempotencyKey: `e2e-reminder-${Date.now()}-${step}`, override: true, overrideReason: 'reminder check',
-      } });
-      if (res.status() === 409) continue;
-      expect(res.status(), await res.text()).toBe(201);
-      const { appointmentId } = await res.json() as { appointmentId: string };
-      visits.push(appointmentId);
-      return { id: appointmentId, startsAt: new Date(first + step * 5 * 60_000) };
+      const startsAt = new Date(first + step * 5 * 60_000);
+      if (startsAt.getTime() - testNow() > latest * 60_000) break;
+      for (const provider of ([] as string[]).concat(providers)) {
+        const before = testNow();
+        const res = await page.request.post(`/api/v1/clinics/${C}/appointments`, { headers: { origin: new URL(page.url()).origin }, data: {
+          patientId, providerId: provider, visitTypeId: 'vt_vaccines', startsAt: startsAt.toISOString(),
+          idempotencyKey: `e2e-reminder-${Date.now()}-${step}-${provider}`, override: true, overrideReason: 'reminder check',
+        } });
+        const after = testNow();
+        if (res.status() === 409) continue;
+        expect(res.status(), await res.text()).toBe(201);
+        const { appointmentId } = await res.json() as { appointmentId: string };
+        visits.push(appointmentId);
+        return { id: appointmentId, startsAt, bookedBetween: [before, after] as const };
+      }
     }
-    throw new Error('no free time to book');
+    throw new Error(`no free time to book from ${minutes} minutes ahead`);
   }
 
   test.beforeAll(async ({ browser }) => {
@@ -75,13 +87,19 @@ test.describe.serial('appointment reminders (TX0)', () => {
     await expect(panel.getByTestId('visit-reminder')).toHaveText('No reminder: the text was not sent. Texts below says why.');
   });
 
-  test('a visit booked 40 minutes ahead gets none, and its panel says why', async () => {
-    const v = await book(bella, 40, 'prov_bell');
+  test('FLK-11: a visit booked 40 minutes ahead gets none, and its panel says why', async () => {
+    // FLK-11: when 40 minutes ahead is taken the visit lands later (45, 55): still inside the hour, never past it
+    const v = await book(bella, 40, ['prov_bell', 'prov_ruiz'], REMINDER_MIN_LEAD_MINUTES - 1);
+    const [before, after] = v.bookedBetween;
+    expect(v.startsAt.getTime() - before, 'booked less than the reminder lead before the visit').toBeLessThanOrEqual(REMINDER_MIN_LEAD_MINUTES * 60_000);
     const detail = await call<Detail>(page, 'GET', `/clinics/${C}/appointments/${v.id}`);
     expect(detail.reminder).toEqual({ state: 'skipped', reason: 'booked_late', final: true, dueAt: null });
     await page.goto(`/c/${C}/schedule?view=day&date=${day(v.startsAt)}&appointment=${v.id}`);
     const panel = page.getByRole('dialog', { name: 'Bella Carter' });
-    await expect(panel.getByTestId('visit-reminder')).toHaveText(/^No reminder: booked (39|40|41) minutes before the visit\.$/);
+    // the minutes from the booking to the start of the visit actually booked, a minute either way
+    const lead = (at: number) => Math.round((v.startsAt.getTime() - at) / 60_000);
+    const minutes = Array.from({ length: lead(before) - lead(after) + 3 }, (_, i) => lead(after) - 1 + i);
+    await expect(panel.getByTestId('visit-reminder')).toHaveText(new RegExp(`^No reminder: booked (${minutes.join('|')}) minutes before the visit\\.$`));
     // the worker keeps the reason on the visit, and texted nothing
     expect((await call<{ texts: Text[] }>(page, 'GET', `/clinics/${C}/texts?appointmentId=${v.id}`)).texts.filter((t) => t.template === 'reminder')).toHaveLength(0);
   });
