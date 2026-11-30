@@ -8,7 +8,7 @@ import { afterTool, type FlowMemory, flowStage, nextStep } from './flow/booking'
 import { lookupLikelyNext, speculativeLookup, type Speculation } from './flow/speculate';
 import { excerptFor, handoffFor, type HandoffEvent, lastSteps, noteNames, reasonFromSteps, seenNames, stepResult } from './handoff';
 import { answerTo, BORDERLINE, confirmsCleared, doneAfterEmergency, justAsking, type EmergencyCase, lastQuestionIsOurs, MILD, pastAndFineNow, SEVERE, saysSevere, staffNote } from './flow/emergency';
-import { asksEmergencyHandling, askedAboutRecording, askedIfHuman, asksIfHeard, askedWhy, heardLine, saysMoreThanHeard, claimsIn, DISPUTE_NOTE, disputes, humanLine, notInTheClinicsLanguages, recordingLine, saysTextsNotArriving, sideTalkLine, textsNotArrivingNote, WHY } from './flow/guards';
+import { namedIn, asksEmergencyHandling, askedAboutRecording, askedIfHuman, asksIfHeard, askedWhy, heardLine, saysMoreThanHeard, claimsIn, DISPUTE_NOTE, disputes, humanLine, notInTheClinicsLanguages, recordingLine, saysTextsNotArriving, sideTalkLine, textsNotArrivingNote, WHY } from './flow/guards';
 import { outOfScopeLine } from '@attendra/knowledge/scope';
 import { isVoiceTool, shapeForVoice, type VoiceToolOutput } from './flow/voice-tools';
 import { asksHours, type Backend, type CallContext, dropDeclined, readbackQuestion, runTool, textOfferAfter, type ToolResult } from './tools';
@@ -155,17 +155,6 @@ export interface ActionRecorder {
  */
 // Letters and digits only, lower case: "9-1-1" and "911", "City Pet ER" and "citypeter", compare as the same words.
 const plainWords = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
-
-/**
- * Whether the words name it: all of it, or, for a name of three words or more, every word but one (a transcriber's
- * "E.R." for "Emergency"). A number or a short name must be there whole.
- */
-const namedIn = (heard: string, name: string): boolean => {
-  const said = plainWords(heard);
-  if (said.includes(plainWords(name))) return true;
-  const parts = name.split(' ').map(plainWords).filter((w) => w.length > 1);
-  return parts.length >= 3 && parts.filter((w) => said.includes(w)).length >= parts.length - 1;
-};
 
 export class CallAgent {
   /** Receives every live event for staff watching the call. Set by the voice service. */
@@ -608,6 +597,7 @@ export class CallAgent {
   private noteScriptWords(instruction: string) {
     const quoted = instruction.split('"').filter((_, i) => i % 2 === 1).map((x) => x.trim()).filter(Boolean);
     this.state.emergencyScriptWords = quoted.length ? quoted.join(' ') : null;
+    this.state.emergencyScriptKeys = [...emergencyHospitalsOf(this.ctx.clinic.emergencies).map((h) => h.name), emergencyNumberFor(this.ctx.clinic, this.state.language)];
     this.state.emergencyScriptGivenAtMs = null;
   }
 

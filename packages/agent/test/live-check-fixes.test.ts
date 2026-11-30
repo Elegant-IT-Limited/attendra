@@ -520,9 +520,9 @@ describe('LC-1: the script heard in other words still counts as said; nothing is
   });
 
   it.each([
-    ['en', '+17205550175', "My dog Biscuit's throat is swelling up.", 'Is this still an emergency right now?', 'Yes, please help.', 'Please take Biscuit to the animal hospital on Larkspur right away.', 'Yes, please.'],
-    ['es', '+17205550176', 'A mi perro Biscuit se le está hinchando la garganta.', '¿Sigue siendo una emergencia ahora mismo?', 'Sí, por favor, ayúdeme.', 'Lleve a Biscuit ahora mismo al hospital de la avenida Larkspur.', 'Sí, por favor.'],
-  ] as const)('LC-1: (%s) a tool called before the script gets the script as its words; once the voice has said a turn after that, the caller\'s yes is taken', async (lang, phone, sign, question, yes, paraphrase, yes2) => {
+    ['en', '+17205550175', "My dog Biscuit's throat is swelling up.", 'Is this still an emergency right now?', 'Yes, please help.', 'Please take Biscuit to the hospital on Larkspur right away. If a person is in danger, call 911.', 'Yes, please.'],
+    ['es', '+17205550176', 'A mi perro Biscuit se le está hinchando la garganta.', '¿Sigue siendo una emergencia ahora mismo?', 'Sí, por favor, ayúdeme.', 'Lleve a Biscuit ahora mismo al hospital de la avenida Larkspur. Si una persona está en peligro, llame al 911.', 'Sí, por favor.'],
+  ] as const)('LC-1: (%s) a tool called before the script gets the script as its words; once the voice has said it in its own words (with the 911 line), the caller\'s yes is taken', async (lang, phone, sign, question, yes, paraphrase, yes2) => {
     const c = await w.call(phone, { clinic: er });
     c.state.language = lang;
     c.caller(sign);
@@ -586,5 +586,50 @@ describe('LC-2: a request waiting for its yes is asked about again before an ide
     c.caller("It's for Biscuit.");
     const lookup = (await c.agent.onToolCall('verify_caller', { phone: null, pet_name: 'Biscuit', owner_name: null, phone_last4: null })).output as { code: string };
     expect(lookup.code).not.toBe('ask_readback_again');
+  });
+});
+
+// Review of LC-1 (sent back): the loose match counted short words inside any text ("City Pet ER" said by "Is your pet
+// still breathing?"), and any words at all after a refusal lifted the lock ("Okay, one moment."). The script is said only
+// when its own words are: the hospital by whole words, or the emergency number. (REVIEW-LC1a, REVIEW-LC1b.)
+describe('LC-1: only the script\'s own words lift the lock (review, sent back)', () => {
+  const erOf = (name: string) => textingOn({ ...RIVERBEND_CLINIC, afterHours: 'book' as const, emergencyTransferEnabled: false, emergencies: { ...RIVERBEND_CLINIC.emergencies, mode: 'refer' as const, hospital: { name, phone: '+17205550188', address: '1200 Larkspur Avenue, Denver' } } });
+  async function start(name: string, phone: string, lang: 'en' | 'es') {
+    const c = await w.call(phone, { clinic: erOf(name) });
+    c.state.language = lang;
+    c.caller(lang === 'es' ? 'A mi perro Biscuit se le está hinchando la garganta.' : "My dog Biscuit's throat is swelling up.");
+    c.assistant(lang === 'es' ? '¿Sigue siendo una emergencia ahora mismo?' : 'Is this still an emergency right now?');
+    c.caller(lang === 'es' ? 'Sí, por favor, ayúdeme.' : 'Yes, please help.');
+    return c;
+  }
+  const code = async (c: Awaited<ReturnType<typeof start>>, answer: 'yes' | null) => ((await c.agent.onToolCall('send_text', { kind: 'emergency_hospital', ref: null, to: null, caller_answer: answer })).output as { code: string }).code;
+  for (const [lang, phone, line, yes] of [
+    ['en', '+17205550179', 'Is your pet still breathing? I am here for you, whatever you need.', 'Yes, please text me.'],
+    ['es', '+17205550180', '¿Su mascota sigue respirando? Estoy aquí para lo que necesite, de verdad.', 'Sí, mándemelo.'],
+  ] as const) {
+    it(`LC-1: (${lang}) REVIEW-LC1a: "City Pet ER": a line that never names the hospital does not count as the script said`, async () => {
+      const c = await start('City Pet ER', phone, lang);
+      c.assistant(line);
+      c.caller(yes);
+      expect(await code(c, 'yes')).toBe('emergency_in_progress');
+    });
+  }
+  for (const [lang, phone, filler, yes] of [
+    ['en', '+17205550181', 'Okay, one moment.', 'Yes please.'],
+    ['es', '+17205550182', 'Vale, un momento.', 'Sí, por favor.'],
+  ] as const) {
+    it(`LC-1: (${lang}) REVIEW-LC1b: after a refusal with the script, words without it ("${filler}") leave the next tool refused`, async () => {
+      const c = await start('Front Range Pet Emergency', phone, lang);
+      expect(await code(c, null)).toBe('emergency_in_progress');
+      c.assistant(filler);
+      c.caller(yes);
+      expect(await code(c, 'yes')).toBe('emergency_in_progress');
+    });
+  }
+  it('LC-1: "City Pet E.R." still names "City Pet ER", and a short name is matched whole only', async () => {
+    const c = await start('City Pet ER', '+17205550183', 'en');
+    c.assistant('Please take Biscuit to City Pet E.R. on Larkspur right away. Shall I text you the address?');
+    c.caller('Yes, please.');
+    expect(await code(c, 'yes')).not.toBe('emergency_in_progress');
   });
 });

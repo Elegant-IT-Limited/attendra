@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { type ClinicConfig, isClearYes, type Language, LANGUAGES, normalise, PACKS } from '@attendra/core';
+import { type ClinicConfig, isClearYes, type Language, LANGUAGES, normalise, PACKS, quoteForm } from '@attendra/core';
 import type { CallState } from '../call-state';
 
 /**
@@ -34,6 +34,24 @@ export const WHY: Record<string, Record<Language, string>> = {
   texting_off: { en: 'The clinic doesn\'t send texts during calls.', es: 'La clínica no envía mensajes durante las llamadas.' },
   too_many_attempts: { en: 'I couldn\'t find it after a few tries, so the team will help directly.', es: 'No lo encontré después de varios intentos, así que el equipo le ayudará directamente.' },
 };
+
+/**
+ * Whether the words name it (the emergency script said, LC-1): a number ("9-1-1", "911") however it was spaced; a name as
+ * whole words, all of them, or, for a name of three words or more, every word of three letters or more but one, and at
+ * least two of them (a transcriber's "Front Range Pet E.R." for "Front Range Pet Emergency", "City Pet E.R." for "City Pet
+ * ER"). A short word never counts inside another ("pet" in "your pet still breathing" is not "City Pet ER"; review).
+ */
+export function namedIn(heard: string, name: string): boolean {
+  const said = quoteForm(heard);
+  const parts = quoteForm(name).trim().split(' ').filter(Boolean);
+  if (!parts.length) return false;
+  // digits only: the number, however it was spaced or punctuated
+  if (parts.every((p) => Number.isInteger(Number(p)))) return said.split(' ').join('').includes(parts.join(''));
+  if (said.includes(` ${parts.join(' ')} `)) return true;
+  const long = parts.filter((p) => p.length > 2);
+  if (parts.length < 3 || long.length < 2) return false;
+  return long.filter((p) => said.includes(` ${p} `)).length >= Math.max(2, long.length - 1);
+}
 
 /** "Why?", "why not?", "can you say why?", "¿por qué?". */
 const WHY_ASKED = /(?:^|\b)(?:but )?(?:why|how come)\b|\b(?:say|tell me|explain|specify) why\b|(?:^|\s)(?:y )?por ?que\b|\bpor que no\b/;
