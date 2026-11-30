@@ -494,3 +494,97 @@ describe('callback-cases: a text offer gives way to the read-back waiting (paid 
     expect(out.data.text_offer).toBeTruthy();
   });
 });
+
+// Review (LC-1 follow-up): the script counted as said only when the captions held the hospital's name exactly. A
+// transcriber that writes "Front Range Pet E.R." for "Front Range Pet Emergency" left the lock on for the rest of the call:
+// the yes to the text offer and a later callback were refused, each with the script again. (REVIEW-SAFE1.)
+describe('LC-1: the script heard in other words still counts as said; nothing is written before it was given (review)', () => {
+  const er = textingOn({ ...RIVERBEND_CLINIC, afterHours: 'book' as const, emergencyTransferEnabled: false, emergencies: { ...RIVERBEND_CLINIC.emergencies, mode: 'refer' as const, hospital: { name: 'Front Range Pet Emergency', phone: '+17205550188', address: '1200 Larkspur Avenue, Denver' } } });
+  it.each([
+    ['en', '+17205550172', "My dog Biscuit's throat is swelling up.", 'Is this still an emergency right now?', 'Yes, please help.', 'Please take Biscuit to Front Range Pet E.R. right away, at 1200 Larkspur Avenue. If a person is hurt or in danger, call 911. Shall I text you the address?', 'Yes, please.'],
+    ['es', '+17205550174', 'A mi perro Biscuit se le está hinchando la garganta.', '¿Sigue siendo una emergencia ahora mismo?', 'Sí, por favor, ayúdeme.', 'Lleve a Biscuit ahora mismo a Front Range Pet E.R., en 1200 Larkspur Avenue. Si una persona está herida o en peligro, llame al 911. ¿Le envío la dirección por mensaje?', 'Sí, por favor.'],
+  ] as const)('LC-1: (%s) REVIEW-SAFE1: the hospital as a transcriber writes it ("Pet E.R."): the yes to the text offer sends it, and a later callback is taken', async (lang, phone, sign, question, yes, line, yes2) => {
+    const c = await w.call(phone, { clinic: er });
+    c.state.language = lang;
+    c.caller(sign);
+    c.assistant(question);
+    c.caller(yes);
+    c.assistant(line);
+    c.caller(yes2);
+    const out = (await c.agent.onToolCall('send_text', { kind: 'emergency_hospital', ref: null, to: null, caller_answer: 'yes' })).output as { code: string };
+    expect(out.code).not.toBe('emergency_in_progress');
+    c.assistant('Okay.');
+    c.caller(lang === 'en' ? 'Can someone from the team call me later?' : '¿Alguien del equipo me puede llamar después?');
+    const cb = (await c.agent.onToolCall('create_callback', { reason: 'Emergency follow-up', callback_number: null, topic: null })).output as { code: string };
+    expect(cb.code).not.toBe('emergency_in_progress');
+  });
+
+  it.each([
+    ['en', '+17205550175', "My dog Biscuit's throat is swelling up.", 'Is this still an emergency right now?', 'Yes, please help.', 'Please take Biscuit to the animal hospital on Larkspur right away.', 'Yes, please.'],
+    ['es', '+17205550176', 'A mi perro Biscuit se le está hinchando la garganta.', '¿Sigue siendo una emergencia ahora mismo?', 'Sí, por favor, ayúdeme.', 'Lleve a Biscuit ahora mismo al hospital de la avenida Larkspur.', 'Sí, por favor.'],
+  ] as const)('LC-1: (%s) a tool called before the script gets the script as its words; once the voice has said a turn after that, the caller\'s yes is taken', async (lang, phone, sign, question, yes, paraphrase, yes2) => {
+    const c = await w.call(phone, { clinic: er });
+    c.state.language = lang;
+    c.caller(sign);
+    c.assistant(question);
+    c.caller(yes);
+    // the voice calls the tool first: refused, with the script as its words
+    const first = (await c.agent.onToolCall('send_text', { kind: 'emergency_hospital', ref: null, to: null, caller_answer: null })).output as { code: string; say?: string };
+    expect(first.code).toBe('emergency_in_progress');
+    expect(String(first.say)).toContain('Front Range Pet Emergency');
+    // nothing is written before the voice has spoken after it
+    expect(((await c.agent.onToolCall('create_callback', { reason: 'Emergency follow-up', callback_number: null, topic: null })).output as { code: string }).code).toBe('emergency_in_progress');
+    // the voice says it, in its own words that the captions do not match, and the caller answers
+    c.assistant(paraphrase);
+    c.caller(yes2);
+    const sent = (await c.agent.onToolCall('send_text', { kind: 'emergency_hospital', ref: null, to: null, caller_answer: 'yes' })).output as { code: string };
+    expect(sent.code).not.toBe('emergency_in_progress');
+  });
+});
+
+// LC-2 (paid reruns, callback-cases EN+ES, the live turn order every time): a callback read back, a fragment, a change,
+// then "What are your hours on Sunday?". The voice then asked the visit's number question in its own words, called
+// verify_caller with nothing the caller said, and went on to "which pet?": the callback waiting for its yes was lost.
+// The prompt line (NO_NUMBER_FOR) did not hold live. A lookup of the caller with nothing they said, while a request waits
+// for its yes, gets that request's question instead: the server guard, shared by both paths.
+describe('LC-2: a request waiting for its yes is asked about again before an identity lookup it does not need', () => {
+  for (const [lang, phone, ask, hmm, reask, change, hours, profile, okay, yes] of [
+    ['en', '+17205550177', 'Hi, can someone from the team call me back about boarding my dog next month?', 'Hmm, I mean...', 'Do you want the team to call you back at this number?', 'Actually, it is about grooming, not boarding.', 'What are your hours on Sunday?', "Sure. Is your pet's profile under the number you're calling from, ending 0172?", 'Okay.', 'Yes please.'],
+    ['es', '+17205550178', 'Hola, ¿alguien del equipo me puede llamar sobre el hospedaje de mi perro el mes que viene?', 'Mmm, o sea...', '¿Quiere que el equipo le llame a este número?', 'En realidad es sobre el baño, no el hospedaje.', '¿Qué horario tienen el domingo?', 'Claro. ¿La ficha de su mascota está con el número desde el que llama, que termina en 0178?', 'Vale.', 'Sí, por favor.'],
+  ] as const) {
+    it(`LC-2: (${lang}) the live turn order: the identity lookup after the hours question gets the callback's question, and the yes makes it`, async () => {
+      const c = await w.call(phone, { clinic });
+      c.state.language = lang;
+      c.caller(ask);
+      const read = await c.delegate([{ tool: 'create_callback', args: { reason: 'Boarding next month', callback_number: null, topic: null, caller_answer: null } }]);
+      expect(read.errors).toEqual(['confirm_action']);
+      c.assistant(words(read));
+      c.caller(hmm);
+      c.assistant(reask);
+      c.caller(change);
+      const again = await c.delegate([{ tool: 'create_callback', args: { reason: 'Grooming next month', callback_number: null, topic: null, caller_answer: null } }]);
+      c.assistant(words(again));
+      c.caller(hours);
+      await c.agent.onToolCall('get_clinic_info', { question: hours, date: '2026-10-04' });
+      c.assistant(profile);
+      c.caller(okay);
+      const lookup = (await c.agent.onToolCall('verify_caller', { phone: null, pet_name: null, owner_name: null, phone_last4: null })).output as { code: string; say?: string };
+      expect(lookup.code).toBe('ask_readback_again');
+      expect(String(lookup.say)).toMatch(lang === 'es' ? /equipo/ : /call you back/);
+      c.assistant(String(lookup.say));
+      c.caller(yes);
+      const made = await c.delegate([{ tool: 'create_callback', args: { reason: 'Grooming next month', callback_number: null, topic: null, caller_answer: 'yes' } }]);
+      expect(made.errors).toEqual([null]);
+      expect(c.state.requestMade).toBe(true);
+    });
+  }
+  it('LC-2: a caller who names their pet while a request waits is looked up as usual', async () => {
+    const c = await w.call('+17205550172', { clinic });
+    c.caller('Can someone call me back about grooming?');
+    const read = await c.delegate([{ tool: 'create_callback', args: { reason: 'Grooming', callback_number: null, topic: null, caller_answer: null } }]);
+    c.assistant(words(read));
+    c.caller("It's for Biscuit.");
+    const lookup = (await c.agent.onToolCall('verify_caller', { phone: null, pet_name: 'Biscuit', owner_name: null, phone_last4: null })).output as { code: string };
+    expect(lookup.code).not.toBe('ask_readback_again');
+  });
+});

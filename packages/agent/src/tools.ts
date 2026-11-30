@@ -759,8 +759,25 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
   // the emergency script first, in full: while it is unsaid, any tool (a text, a question, a request, a transfer) gets the
   // script's own words as its result, so a tool's line is never spoken in its place (final paid run: send_text's offer
   // was said and the hospital never was). Ending the call is the staff's and the rules' own step
+  // (given as a tool's words and spoken since: said, however the captions wrote it, so the lock never outlasts the line)
+  const given = state.emergencyScriptGivenAtMs;
+  if (state.emergencyLocked && !state.emergencyScriptSaid && given !== null && state.turns.some((t) => t.speaker === 'agent' && t.startMs >= given)) {
+    state.emergencyScriptSaid = true;
+    state.emergencyScriptSaidAtTurn = state.turns.length - 1;
+  }
   if (state.emergencyLocked && !state.emergencyScriptSaid && state.emergencyScriptWords && name !== 'end_call') {
+    state.emergencyScriptGivenAtMs ??= state.lastMs();
     return refuse('emergency_in_progress', state.emergencyScriptWords);
+  }
+  // a request for the team waiting for its yes needs nobody found: a lookup of the caller with nothing they said gets that
+  // request's question instead (LC-2: after a question about the hours, the live voice asked the visit's number question,
+  // looked the caller up and asked which pet, every run, and the callback was lost)
+  const waiting = state.confirmWrite;
+  if (name === 'verify_caller' && waiting?.kind === 'request' && !state.emergencyLocked
+    && ['phone', 'pet_name', 'owner_name', 'phone_last4', 'full_name', 'date_of_birth'].every((k) => !String((parsed.data as Record<string, unknown>)[k] ?? '').trim())) {
+    waiting.askedAtMs = state.lastMs();
+    waiting.stillAsked = true;
+    return refuse('ask_readback_again', waiting.stillAsk);
   }
   if (state.emergencyLocked && !EMERGENCY_ALLOWED.has(name)) {
     if (trade.identity !== 'pet') return refuse('emergency_in_progress', PACKS[state.language].tool.callIfEmergency({ number: emergencyNumberFor(ctx.clinic, state.language) }));
