@@ -604,7 +604,9 @@ export function registerVapi(app: FastifyInstance, deps: VapiDeps): { liveCalls(
     if (m.type?.startsWith('transcript') && m.transcriptType === 'final' && (m.role === 'assistant' || m.role === 'bot') && vapiId) {
       const s = sessions.get(vapiId);
       const words = (m.transcript ?? '').trim();
-      if (s && !s.refused && !s.closed && words) act(s, s.agent.claimsIn(fromVapiVoice(words)));
+      // only a cut is said over the voice; a correction for after the line (never over an emergency or 911 line: review
+      // pass 4, LC-1) goes with the next tool result, as the conversation's own corrections do
+      if (s && !s.refused && !s.closed && words) for (const o of s.agent.claimsIn(fromVapiVoice(words))) { if (o.type !== 'instructions' || o.cut) act(s, [o]); else s.notes.push(o.content); }
       return reply.code(200).send({});
     }
     if (m.type === 'tool-calls') {

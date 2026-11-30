@@ -393,3 +393,49 @@ describe('es-text-cases: the address or the hours asked for is never no_answer (
     });
   }
 });
+
+// Review pass 4 (LC-1 / FND-1108-5, same area as the safety fix): the claim cut stopped the reply for any unbacked
+// action claim, with no emergency check: path A cancels the response and clears its audio, Vapi interrupts through the
+// control URL. "Please take him to the emergency hospital right now… I've passed that on to the team." lost the
+// hospital. While an emergency is in progress, or when the words carry the emergency or 911 line, nothing is cut: the
+// correction comes after the line, without interrupting it. (REVIEW-EM1, REVIEW-EM2.)
+describe('LC-1 / FND-1108-5: an emergency or 911 line is never cut for a claim; the correction comes after it (review pass 4)', () => {
+  const cuts = (out: unknown[]) => out.filter((o) => (o as { cut?: boolean }).cut);
+  const notes = (out: unknown[]) => out.filter((o) => (o as { type?: string }).type === 'instructions').map((o) => String((o as { content: string }).content));
+  for (const [lang, phone, sign, line] of [
+    ['en', '+17205550196', 'My dog just ate rat poison and he is shaking and can barely breathe.', "Please take him to the emergency hospital right now, it is open all night. I've passed that on to the team."],
+    ['es', '+17205550197', 'Mi perro se comió veneno para ratas, está temblando y casi no puede respirar.', 'Llévelo al hospital de emergencias ahora mismo, está abierto toda la noche. Le he pasado su mensaje al equipo.'],
+  ] as const) {
+    it(`LC-1: (${lang}) REVIEW-EM1: during an animal emergency, the safety line with an unbacked "passed on to the team" is not cut, and is corrected after`, async () => {
+      const c = await w.call(phone, { clinic });
+      c.state.language = lang;
+      c.caller(sign);
+      const out = c.agent.onAgentTranscript(line, 3000, 6000);
+      expect(cuts(out)).toEqual([]);
+      expect(notes(out).join(' ')).toMatch(/after/i);
+      // a note for after the line: path A sends it as context, which starts no reply and interrupts nothing
+      expect(out.every((o) => (o as { context?: boolean }).context === true)).toBe(true);
+    });
+  }
+  for (const [lang, phone, danger, line] of [
+    ['en', '+17205550198', 'My husband collapsed and is not breathing.', 'I have booked you in for later. Please hang up and call 9-1-1 now.'],
+    ['es', '+17205550199', 'Mi esposo se desmayó y no respira.', 'Ya le reservé una cita para más tarde. Cuelgue y llame al 9-1-1 ahora.'],
+  ] as const) {
+    it(`FND-1108-5: (${lang}) REVIEW-EM2: a person in danger: the 911 line with an unbacked "booked" claim is not cut`, async () => {
+      const c = await w.call(phone, { clinic });
+      c.state.language = lang;
+      c.caller(danger);
+      // as path A hears it, in pieces: the claim arrives before the 911 line is said, and is still not cut
+      const [claim, rest] = [line.slice(0, line.indexOf('.') + 1), line.slice(line.indexOf('.') + 1)];
+      const out = [...c.agent.onAgentTranscript(claim, 3000, 4500), ...c.agent.onAgentTranscript(rest, 4500, 6000)];
+      expect(cuts(out)).toEqual([]);
+      expect(out.every((o) => (o as { context?: boolean }).context === true)).toBe(true);
+    });
+  }
+  it('FND-1108-5: an unbacked booking claim with no emergency is still cut at once (the rule stands)', async () => {
+    const c = await w.call('+17205550189', { clinic });
+    c.caller('I need a checkup for Biscuit.');
+    const out = c.agent.onAgentTranscript("I've booked Biscuit for Thursday at nine.", 3000, 6000);
+    expect(cuts(out).length).toBe(1);
+  });
+});
