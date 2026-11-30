@@ -5,7 +5,7 @@ import {
   fold, industryPack, isOpen, isPetEmergency, LANGUAGES, normalise, localParts, matchesSpecialty, toMinutes, type Messenger, PACKS, parseDob, parsePetBirth, saidGoodbye, samePhone,
   type PatientDirectory, inProviderOrder, providerFacts, providerOrderAsked, resolveTransfer, type SchedulerAdapter, seesAge, type Slot, speakSlot, specialtyFacts, type TaskQueue,
   toolArgsFor, type ToolName, BOOKING_LEAD_MINUTES, bookingPolicy, callFacts, earliestStart, lastBookableDate, todaysHoursLine, visitTypeFacts, currentOffers, requestTopicFacts, weekHours, zonedInstant, dayShift, offerTimesLine,
-  bookableWindows, emergencyHospitalsOf, hospitalNow, hoursSummary, textAskOf, textRoute, textSituationOf, type AskedTextKind, type TextSource, type NearDirection, type Provider, type SmsTemplate, textableNumber, textingOf, bookingOf, seesAnimal, soundsLike, usualProviderOf, awayOn, specialDayOf, weekdayOf, windowsOnDate,
+  bookableWindows, emergencyHospitalsOf, hospitalNow, hoursSummary, textAskOf, textRoute, textSituationOf, type AskedTextKind, type TextSource, type NearDirection, type Provider, type SmsTemplate, textableNumber, textingOf, bookingOf, seesAnimal, listsAnimals, animalsAsked, soundsLike, usualProviderOf, awayOn, specialDayOf, weekdayOf, windowsOnDate,
 } from '@attendra/core';
 import type { Logger } from '@attendra/observability';
 import { createHash } from 'node:crypto';
@@ -457,8 +457,12 @@ function stillWantAsk(lang: CallState['language'], r: string): string {
 function withAsk(result: ToolResult, ask: string): ToolResult {
   const key = typeof result.data.spoken === 'string' ? 'spoken' : typeof result.data.say_as === 'string' ? 'say_as' : null;
   const words = key ? { [key]: joinSaid(String(result.data[key]), ask) } : {};
+  // the one question: no_answer's offer of a call back gives way to it too (final paid run: with a callback waiting, the
+  // voice went to the booking's number question instead and never asked about the callback again)
+  const data = { ...result.data };
+  delete data.no_answer;
   // no words of its own (facts only): the voice answers from the facts first, then asks it (answer_first)
-  return { ...result, data: { ...result.data, ...words, ...(key ? {} : { then_ask: ask, answer_first: true }) } };
+  return { ...result, data: { ...data, ...words, ...(key ? {} : { then_ask: ask, answer_first: true }) } };
 }
 
 /**
@@ -1099,7 +1103,12 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
       // the day comes from the model as YYYY-MM-DD ("13/02" is the model's to read as a date; REV-7), checked here
       const dayAsked = vetsAsked && typeof args.date === 'string' && !impossibleDate(args.date) ? args.date : null;
       const inThatDay = dayAsked ? people.filter((p) => bookableWindows(clinic, p, dayAsked).windows.length > 0 && !awayOn(p, dayAsked)) : null;
-      const vetsLine = inThatDay
+      // "Do you see rabbits too?": the vets listed for that animal, when the clinic has no answer of its own (final paid run)
+      const animals = !answer ? [...new Set(animalsAsked(asked))] : [];
+      const forAnimals = animals.length ? people.filter((p) => listsAnimals(p) && animals.some((a) => seesAnimal(p, a))) : [];
+      const vetsLine = forAnimals.length
+        ? PACKS[lang].vetsForAnimals({ animals: animals.join(lang === 'es' ? ' y ' : ' and '), vets: forAnimals.map((p) => providerName(p, lang)) })
+        : inThatDay
         ? PACKS[lang].vetsOnDay({ day: PACKS[lang].fullDay(dayAsked!), vets: inThatDay.map((p) => providerName(p, lang)), pets: trade.identity === 'pet' })
         : vetsAsked && people.length
         ? PACKS[lang].vetsAnswer({ vets: people.map((p) => ({ name: providerName(p, lang), specialty: p.specialty ?? null, credentials: p.credentials ?? [] })), credentialsAsked: /qualif|credential|certif|degree|trained|training|titulo|cualificacion|formacion/.test(normalise(asked)), pets: trade.identity === 'pet' })
@@ -1162,7 +1171,9 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
           ...(visitsLine ? { visits_answer: visitsLine } : {}),
           ...(vetsLine && !visitsLine ? { spoken: vetsLine} : {}),
           ...(visitsLine ? { }
-            : !answer && !passages.length && !vetsLine ? { no_answer: true } : {}),
+            // the address or the hours asked for are in these facts (final paid run: "¿Cuál es la dirección?" matched no
+            // English answer of the clinic's, and no_answer sent the voice to the booking's number question)
+            : !answer && !passages.length && !vetsLine && !asksWhere(asked) && !asksHours(asked) ? { no_answer: true } : {}),
         },
       };
     }

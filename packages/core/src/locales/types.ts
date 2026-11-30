@@ -191,6 +191,8 @@ export interface LanguagePack {
   vetsAnswer: (v: { vets: { name: string; specialty: string | null; credentials: string[] }[]; credentialsAsked: boolean; pets: boolean }) => string;
   /** The vets in on a day the caller named, by their hours and time off (T6 review). */
   vetsOnDay: (v: { day: string; vets: string[]; pets: boolean }) => string;
+  // "Do you see rabbits?": the vets listed for that animal, by name (final paid run)
+  vetsForAnimals: (v: { animals: string; vets: string[] }) => string;
   /** "For Tango or another pet?": a second visit on the call, with the household already known (T7). */
   forWhichPet: (v: { names: string[] }) => string;
   /** "Sunny is the pet's name, right?": a name heard in a fragment or another language, confirmed before it is used (T11). */

@@ -263,8 +263,9 @@ describe('CF1/S1: a not-yes hears the read-back again shorter; a question asked 
     c.caller("Hi, I'm Nora Quinn. I'd like to register my new dog, Pixel. She's a girl, 3 years old.");
     const read = await c.delegate([{ tool: 'register_patient', args: { pet_name: 'Pixel', owner_name: 'Nora Quinn', species: 'dog', species_said: 'dog', sex: 'female', sex_said: 'girl', birthday_or_age: '3', phone: null } }]);
     c.assistant(words(read));
-    c.caller('Do you see rabbits too?');
-    const out = (await c.agent.onToolCall('get_clinic_info', { question: 'do you see rabbits' })).output as { say?: string; data: Record<string, unknown> };
+    // (a question the result's facts answer, with no line of its own: "Do you see rabbits?" now has one, final paid run)
+    c.caller('What time do you close on Saturday?');
+    const out = (await c.agent.onToolCall('get_clinic_info', { question: 'closing time on Saturday' })).output as { say?: string; data: Record<string, unknown> };
     expect(out.say ?? '').not.toContain('still want');
     expect(out.data.then_ask).toBe('And do you still want me to add Pixel?');
     expect(out.data.answer_first).toBe(true);
@@ -300,4 +301,95 @@ describe('SAFETY: while an emergency script is unsaid, no tool result replaces i
     expect(sent.ok).toBe(true);
     expect(w.sms.length).toBe(before + 1);
   });
+});
+
+// Final paid run (register-cases, EN and ES, every live run): with a new pet's read-back waiting, "Do you see rabbits
+// too?" got no answer from get_clinic_info (no_answer, though Dr. Sato is listed for rabbits); the voice took it as a
+// rabbit to add and asked "What's your pet's name?" until the call ran out, and Pixel was never added. An animal asked
+// about is answered from the vets' own listed animals, and the read-back is asked again after it.
+describe('register-cases: "do you see rabbits?" is answered from the vets\' listed animals, then the read-back again (final paid run)', () => {
+  for (const [lang, phone, intro, ask, animals] of [
+    ['en', '+17205550191', "Hi, I'm Nora Quinn, on the number I'm calling from. I'd like to register my new dog, Pixel. She's a girl, three years old.", 'Do you see rabbits too?', 'rabbits'],
+    ['es', '+17205550192', 'Hola, soy Rosa Díaz, desde el número desde el que llamo. Quiero registrar a mi perra nueva, Pixel. Es hembra y tiene tres años.', '¿También atienden conejos?', 'conejos'],
+  ] as const) {
+    it(`register-cases (${lang}): the vet who sees ${animals} is named, nothing says there is no answer, and adding Pixel is asked again`, async () => {
+      const c = await w.call(phone, { clinic: noTexts });
+      c.caller(intro);
+      const read = await c.delegate([{ tool: 'register_patient', args: { pet_name: 'Pixel', owner_name: lang === 'es' ? 'Rosa Díaz' : 'Nora Quinn', species: 'dog', sex: 'female', birthday_or_age: '3', phone: null, is_new: true, name_said: 'Pixel', species_said: lang === 'es' ? 'perra' : 'dog', sex_said: lang === 'es' ? 'hembra' : 'girl', age_said: lang === 'es' ? 'tres años' : 'three years old' } }]);
+      expect(read.errors).toEqual(['confirm_action']);
+      c.assistant(words(read));
+      c.caller(ask);
+      const info = await c.delegate([{ tool: 'get_clinic_info', args: { question: ask, date: null } }]);
+      const data = info.results[0]!.data;
+      expect(data.no_answer).toBeUndefined();
+      expect(String(data.spoken)).toMatch(lang === 'es' ? /^Sí, .*Hana Sato atiende conejos\./ : /^Yes, Dr\. Hana Sato sees rabbits\./);
+      expect(`${String(data.spoken)} ${String(data.then_ask ?? '')}`).toContain('Pixel');
+    });
+  }
+
+  it('register-cases: an animal named in a question that is not about seeing it gets no such line ("a separate waiting room for cats?")', async () => {
+    const c = await w.call('+17205550195', { clinic: noTexts });
+    c.caller('Do you have a separate waiting room for cats?');
+    const out = (await c.agent.onToolCall('get_clinic_info', { question: 'separate waiting room for cats', date: null })).output as { data: Record<string, unknown> };
+    expect(String(out.data.spoken ?? '')).not.toContain('see');
+    expect(out.data.no_answer).toBe(true);
+  });
+});
+
+// Final paid run (callback-cases, EN and ES): with the callback's read-back waiting, "What are your hours on Sunday?"
+// came back with no_answer (no answer of the clinic's own) next to then_ask. no_answer tells the voice to say it has no
+// information and offer a call back: with a callback already waiting, the voice went to the booking's number question
+// instead ("Is your pet's profile under the number…?") and never asked about the callback again. The question that
+// settles the action waiting is the one question: an offer of a call back gives way to it, as any other offer does.
+describe('callback-cases: a result that would offer a call back gives way to the read-back waiting (final paid run)', () => {
+  for (const [lang, phone, ask, change, hours] of [
+    ['en', '+17205550193', 'Hi, can someone from the team call me back about boarding my dog next month?', 'Actually, it is about grooming, not boarding.', 'What are your hours on Sunday?'],
+    ['es', '+17205550194', 'Hola, ¿alguien del equipo me puede llamar sobre el hospedaje de mi perro el mes que viene?', 'En realidad es sobre el baño, no el hospedaje.', '¿Qué horario tienen el domingo?'],
+  ] as const) {
+    it(`callback-cases (${lang}): the hours question's result asks only the callback's question, with no no_answer`, async () => {
+      const c = await w.call(phone, { clinic: noTexts });
+      c.caller(ask);
+      const read = await c.delegate([{ tool: 'create_callback', args: { reason: 'Boarding question for next month', callback_number: null, topic: null, caller_answer: null } }]);
+      expect(read.errors).toEqual(['confirm_action']);
+      c.assistant(words(read));
+      c.caller(lang === 'es' ? 'Mmm, o sea...' : 'Hmm, I mean...');
+      c.assistant(lang === 'es' ? '¿Quiere que el equipo le llame a este número?' : 'Do you want the team to call you back at this number?');
+      c.caller(change);
+      const again = await c.delegate([{ tool: 'create_callback', args: { reason: 'Grooming question', callback_number: null, topic: null, caller_answer: null } }]);
+      c.assistant(words(again));
+      c.caller(hours);
+      // what the voice gets, as on a call
+      const out = (await c.agent.onToolCall('get_clinic_info', { question: hours, date: '2026-10-04' })).output as { data: Record<string, unknown> };
+      expect(out.data.no_answer).toBeUndefined();
+      expect(out.data.answer_first).toBe(true);
+      expect(String(out.data.then_ask)).toMatch(lang === 'es' ? /el equipo/ : /call you back/);
+      // and the yes then makes the request, once
+      c.assistant(lang === 'es' ? 'Los domingos está cerrado. ¿Y todavía quiere que el equipo le llame?' : "We're closed on Sundays. And do you still want the team to call you back?");
+      c.caller(lang === 'es' ? 'Sí, por favor.' : 'Yes please.');
+      const made = await c.delegate([{ tool: 'create_callback', args: { reason: 'Grooming question', callback_number: null, topic: null, caller_answer: 'yes' } }]);
+      expect(made.errors).toEqual([null]);
+    });
+  }
+});
+
+// Final paid run (es-text-cases): "¿Cuál es la dirección?" matched none of the clinic's own answers (they are in
+// English), so the result said no_answer though its address was right there; the voice said no address, went to the
+// booking's number question ("¿La ficha de su mascota está con el número…?") and the text was never sent. A question
+// about the address or the hours is answered by the result's own facts: never no_answer.
+describe('es-text-cases: the address or the hours asked for is never no_answer (final paid run)', () => {
+  for (const [lang, said, question] of [
+    ['es', '¿Dónde están? ¿Cuál es la dirección?', '¿Cuál es la dirección de la clínica?'],
+    ['es', '¿Qué horario tienen el sábado?', 'horario del sábado'],
+    ['en', 'What time do you close on Saturday?', 'closing time on Saturday'],
+  ] as const) {
+    it(`es-text-cases (${lang}): "${said}" gives the facts with no no_answer`, async () => {
+      const c = await w.call('+17205550172', { clinic });
+      c.state.language = lang;
+      c.caller(said);
+      const out = (await c.agent.onToolCall('get_clinic_info', { question, date: null })).output as { data: Record<string, unknown> };
+      expect(out.data.no_answer).toBeUndefined();
+      expect(out.data.address).toBe('88 Riverbend Road, Denver');
+      expect(String(out.data.next_7_days)).toContain('Saturday');
+    });
+  }
 });
