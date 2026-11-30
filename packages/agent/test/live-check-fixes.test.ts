@@ -494,3 +494,50 @@ describe('callback-cases: a text offer gives way to the read-back waiting (paid 
     expect(out.data.text_offer).toBeTruthy();
   });
 });
+
+// Review (LC-1 follow-up): the script counted as said only when the captions held the hospital's name exactly. A
+// transcriber that writes "Front Range Pet E.R." for "Front Range Pet Emergency" left the lock on for the rest of the call:
+// the yes to the text offer and a later callback were refused, each with the script again. (REVIEW-SAFE1.)
+describe('LC-1: the script heard in other words still counts as said; nothing is written before it was given (review)', () => {
+  const er = textingOn({ ...RIVERBEND_CLINIC, afterHours: 'book' as const, emergencyTransferEnabled: false, emergencies: { ...RIVERBEND_CLINIC.emergencies, mode: 'refer' as const, hospital: { name: 'Front Range Pet Emergency', phone: '+17205550188', address: '1200 Larkspur Avenue, Denver' } } });
+  it.each([
+    ['en', '+17205550172', "My dog Biscuit's throat is swelling up.", 'Is this still an emergency right now?', 'Yes, please help.', 'Please take Biscuit to Front Range Pet E.R. right away, at 1200 Larkspur Avenue. If a person is hurt or in danger, call 911. Shall I text you the address?', 'Yes, please.'],
+    ['es', '+17205550174', 'A mi perro Biscuit se le está hinchando la garganta.', '¿Sigue siendo una emergencia ahora mismo?', 'Sí, por favor, ayúdeme.', 'Lleve a Biscuit ahora mismo a Front Range Pet E.R., en 1200 Larkspur Avenue. Si una persona está herida o en peligro, llame al 911. ¿Le envío la dirección por mensaje?', 'Sí, por favor.'],
+  ] as const)('LC-1: (%s) REVIEW-SAFE1: the hospital as a transcriber writes it ("Pet E.R."): the yes to the text offer sends it, and a later callback is taken', async (lang, phone, sign, question, yes, line, yes2) => {
+    const c = await w.call(phone, { clinic: er });
+    c.state.language = lang;
+    c.caller(sign);
+    c.assistant(question);
+    c.caller(yes);
+    c.assistant(line);
+    c.caller(yes2);
+    const out = (await c.agent.onToolCall('send_text', { kind: 'emergency_hospital', ref: null, to: null, caller_answer: 'yes' })).output as { code: string };
+    expect(out.code).not.toBe('emergency_in_progress');
+    c.assistant('Okay.');
+    c.caller(lang === 'en' ? 'Can someone from the team call me later?' : '¿Alguien del equipo me puede llamar después?');
+    const cb = (await c.agent.onToolCall('create_callback', { reason: 'Emergency follow-up', callback_number: null, topic: null })).output as { code: string };
+    expect(cb.code).not.toBe('emergency_in_progress');
+  });
+
+  it.each([
+    ['en', '+17205550175', "My dog Biscuit's throat is swelling up.", 'Is this still an emergency right now?', 'Yes, please help.', 'Please take Biscuit to the animal hospital on Larkspur right away.', 'Yes, please.'],
+    ['es', '+17205550176', 'A mi perro Biscuit se le está hinchando la garganta.', '¿Sigue siendo una emergencia ahora mismo?', 'Sí, por favor, ayúdeme.', 'Lleve a Biscuit ahora mismo al hospital de la avenida Larkspur.', 'Sí, por favor.'],
+  ] as const)('LC-1: (%s) a tool called before the script gets the script as its words; once the voice has said a turn after that, the caller\'s yes is taken', async (lang, phone, sign, question, yes, paraphrase, yes2) => {
+    const c = await w.call(phone, { clinic: er });
+    c.state.language = lang;
+    c.caller(sign);
+    c.assistant(question);
+    c.caller(yes);
+    // the voice calls the tool first: refused, with the script as its words
+    const first = (await c.agent.onToolCall('send_text', { kind: 'emergency_hospital', ref: null, to: null, caller_answer: null })).output as { code: string; say?: string };
+    expect(first.code).toBe('emergency_in_progress');
+    expect(String(first.say)).toContain('Front Range Pet Emergency');
+    // nothing is written before the voice has spoken after it
+    expect(((await c.agent.onToolCall('create_callback', { reason: 'Emergency follow-up', callback_number: null, topic: null })).output as { code: string }).code).toBe('emergency_in_progress');
+    // the voice says it, in its own words that the captions do not match, and the caller answers
+    c.assistant(paraphrase);
+    c.caller(yes2);
+    const sent = (await c.agent.onToolCall('send_text', { kind: 'emergency_hospital', ref: null, to: null, caller_answer: 'yes' })).output as { code: string };
+    expect(sent.code).not.toBe('emergency_in_progress');
+  });
+});

@@ -759,7 +759,14 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
   // the emergency script first, in full: while it is unsaid, any tool (a text, a question, a request, a transfer) gets the
   // script's own words as its result, so a tool's line is never spoken in its place (final paid run: send_text's offer
   // was said and the hospital never was). Ending the call is the staff's and the rules' own step
+  // (given as a tool's words and spoken since: said, however the captions wrote it, so the lock never outlasts the line)
+  const given = state.emergencyScriptGivenAtMs;
+  if (state.emergencyLocked && !state.emergencyScriptSaid && given !== null && state.turns.some((t) => t.speaker === 'agent' && t.startMs >= given)) {
+    state.emergencyScriptSaid = true;
+    state.emergencyScriptSaidAtTurn = state.turns.length - 1;
+  }
   if (state.emergencyLocked && !state.emergencyScriptSaid && state.emergencyScriptWords && name !== 'end_call') {
+    state.emergencyScriptGivenAtMs ??= state.lastMs();
     return refuse('emergency_in_progress', state.emergencyScriptWords);
   }
   if (state.emergencyLocked && !EMERGENCY_ALLOWED.has(name)) {
