@@ -1,0 +1,53 @@
+id: vet-es-T3-cancel-the-first-one
+title: "T3/S1 (paid rerun 2) in Spanish: a vet with no visit is named, the two visits are listed, and 'La primera, por favor.' with picked_visit given as a string cancels the first one listed: no error, no list said again"
+clinic: riverbend
+local_time: "10:00"
+caller_number: "+17205550172"
+tags: [no-demo, T3, S1, es]
+turns:
+  - caller: "Hola, soy Linh Nguyen. ¿Biscuit puede ver a la Dra. Ruiz mañana para una consulta por enfermedad?"
+    reply: "{offered.0}, o {offered.1}."
+    delegate:
+      - verify_caller: { owner_name: Linh Nguyen, pet_name: Biscuit }
+      - find_slots: { visit_type_id: vt_sick, provider_id: prov_ruiz, from_date: "2026-09-29", part_of_day: any }
+  - caller: "La primera."
+    reply: "{readback}?"
+    delegate:
+      - propose_booking: { slot_id: "$found[0]", replaces_appointment_id: null }
+  - caller: "Sí."
+    reply: "Listo."
+    delegate:
+      - commit_pending: { caller_answer: "yes" }
+  - caller: "¿Y el miércoles para sus vacunas?"
+    reply: "{offered.0}, o {offered.1}."
+    delegate:
+      - find_slots: { visit_type_id: vt_vaccines, provider_id: prov_ruiz, from_date: "2026-09-30", part_of_day: any }
+  - caller: "La primera."
+    reply: "{readback}?"
+    delegate:
+      - propose_booking: { slot_id: "$found[0]", replaces_appointment_id: null }
+  - caller: "Sí."
+    reply: "Listo."
+    delegate:
+      - commit_pending: { caller_answer: "yes" }
+  - caller: "En realidad, cancele la del Dr. Bell."
+    reply: "{say}"
+    delegate:
+      - list_appointments: {}
+      - propose_cancellation: { appointment_id: "$appointments[0]", picked_visit: null }
+  - caller: "La primera, por favor."
+    reply: "¿{readback}?"
+    delegate:
+      - propose_cancellation: { appointment_id: "$appointments[0]", picked_visit: "la primera, el martes 29 a las 8:00" }
+  - caller: "Sí."
+    reply: "Listo, quedó cancelada."
+    delegate:
+      - commit_pending: { caller_answer: "yes" }
+expect:
+  outcome: cancelled
+  verified: true
+  refusals: [which_visit]
+  bookings_created: 2
+  sms_sent: 3
+  visits_after:
+    - { on: "2026-09-30", at: "08:00", visit: vt_vaccines }

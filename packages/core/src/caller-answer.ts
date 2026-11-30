@@ -49,7 +49,7 @@ export function answerVeto(callerAnswer: string): AnswerVeto | null {
 }
 
 // Phrases that say yes with a "no" in them, as normalised words.
-const NO_IN_A_YES = ['no problem', 'no worries', 'why not', 'no hay problema', 'no hay problem', 'como no', 'por que no', 'no te preocupes', 'no se preocupe'];
+const NO_IN_A_YES = ['no problem', 'not a problem', 'no worries', 'why not', 'no hay problema', 'no hay problem', 'como no', 'por que no', 'no te preocupes', 'no se preocupe'];
 // Sounds and little words that answer nothing, as normalised words.
 const FILLER = new Set(['mm', 'mmm', 'hmm', 'hm', 'um', 'umm', 'uh', 'uhh', 'uhm', 'er', 'erm', 'eh', 'ah', 'the', 'a', 'an', 'so', 'well', 'la', 'el', 'lo', 'perdon', 'perdone', 'este', 'pues', 'sorry']);
 // A goodbye: one of BYE, with nothing but these around it.

@@ -14,10 +14,11 @@ export const IsoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 // (a quote sent as true or false is no quote: the value itself is checked against the caller's words; paid rerun 2026-11-30)
 export const SaidQuote = z.preprocess((v) => (typeof v === 'boolean' ? null : v), z.string().trim().min(1).max(120).nullable().default(null));
 /** The visit the caller picked, by what they named, with their own words for it (G6). */
-export const PickedVisit = z.object({
+// (given as a plain string, the model's own words for it: no error; the caller's words decide which; paid rerun 2)
+export const PickedVisit = z.preprocess((v) => (typeof v === 'string' ? null : v), z.object({
   by: z.enum(['vet', 'pet', 'owner', 'date', 'time']),
   said: z.string().trim().min(1).max(120),
-}).nullable().default(null).describe('When the caller has more than one visit: how they picked this one (by its vet, pet, owner, date or time) and their own words for it. Null when they have one visit or did not pick.');
+}).nullable().default(null).describe('When the caller has more than one visit: how they picked this one (by its vet, pet, owner, date or time) and their own words for it. Null when they have one visit or did not pick.'));
 
 export const ToolArgs = {
   // the patient's name and date of birth, and the phone number on their file: null means the number they are calling from

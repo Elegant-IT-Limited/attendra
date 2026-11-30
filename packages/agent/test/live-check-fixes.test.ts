@@ -196,3 +196,77 @@ describe('S2: a new pet\'s details said at the start are never asked again (paid
     expect(again.errors).not.toContain('ask_sex');
   });
 });
+
+describe('T3/S1: the visit to cancel picked "the first one" from the list, as a model passes it (paid rerun 2)', () => {
+  /** A fresh clinic where Biscuit has exactly two visits, both with Dr. Ruiz, on Tuesday and Wednesday. */
+  async function twoVisits(lang: 'en' | 'es') {
+    const v = await world(seedRiverbend);
+    const c = await v.call('+17205550172', { clinic: noTexts });
+    c.state.language = lang;
+    c.caller(lang === 'en' ? 'Hi, Linh Nguyen. Can Biscuit come in on Tuesday and on Wednesday for sick visits?' : 'Hola, soy Linh Nguyen. ¿Biscuit puede venir el martes y el miércoles a consultas por enfermedad?');
+    await c.delegate([{ tool: 'verify_caller', args: { owner_name: 'Linh Nguyen', pet_name: 'Biscuit' } }]);
+    for (const day of ['2026-09-29', '2026-09-30']) {
+      const found = await c.delegate([{ tool: 'find_slots', args: { visit_type_id: 'vt_sick', provider_id: 'prov_ruiz', from_date: day, part_of_day: 'any' } }]);
+      const slot = (found.results[0]!.data.slots as { slot_id: string }[])[0]!.slot_id;
+      c.caller(lang === 'en' ? 'The first one.' : 'La primera.');
+      await c.delegate([{ tool: 'propose_booking', args: { slot_id: slot, replaces_appointment_id: null } }]);
+      c.readBack('?');
+      c.caller(lang === 'en' ? 'Yes.' : 'Sí.');
+      expect((await c.delegate([{ tool: 'commit_pending', args: { caller_answer: 'yes' } }])).errors).toEqual([null]);
+      c.assistant(lang === 'en' ? 'All set.' : 'Listo.');
+    }
+    c.caller(lang === 'en' ? 'Actually, cancel the one with Dr. Bell.' : 'En realidad, cancele la del Dr. Bell.');
+    const appts = (await c.delegate([{ tool: 'list_appointments', args: {} }])).results[0]!.data.appointments as { appointment_id: string }[];
+    expect(appts).toHaveLength(2);
+    const ask = await c.delegate([{ tool: 'propose_cancellation', args: { appointment_id: appts[0]!.appointment_id, picked_visit: null } }]);
+    expect(ask.errors).toEqual(['which_visit']);
+    c.assistant(words(ask));
+    return { v, c, appts, ask };
+  }
+  it.each(['en', 'es'] as const)('T3: (%s) a vet with no visit named, then "the first one": picked_visit given as a string is no error, and the first listed visit is read back', async (lang) => {
+    const { v, c, appts } = await twoVisits(lang);
+    try {
+      c.caller(lang === 'en' ? 'The first one, please.' : 'La primera, por favor.');
+      const picked = await c.delegate([{ tool: 'propose_cancellation', args: { appointment_id: appts[0]!.appointment_id, picked_visit: lang === 'en' ? 'the first one, Tuesday at 8' : 'la primera, el martes a las 8:00' } }]);
+      expect(picked.errors).toEqual([null]);
+      expect(c.state.pending).toMatchObject({ kind: 'cancel', appointmentId: appts[0]!.appointment_id });
+    } finally { await v.t.close(); }
+  }, 90_000);
+  it.each(['en', 'es'] as const)('S1: (%s) asked which visit again with no progress: never the same list word for word a second time', async (lang) => {
+    const { v, c, appts, ask } = await twoVisits(lang);
+    try {
+      c.caller(lang === 'en' ? 'Hmm.' : 'Mmm.');
+      const second = await c.delegate([{ tool: 'propose_cancellation', args: { appointment_id: appts[0]!.appointment_id, picked_visit: null } }]);
+      expect(second.errors).toEqual(['which_visit']);
+      expect(words(second)).not.toBe(words(ask));
+      expect(words(second).length).toBeLessThan(words(ask).length);
+    } finally { await v.t.close(); }
+  }, 90_000);
+});
+
+describe('CF1/S1: a not-yes hears the read-back again shorter; a question asked before the answer is answered first (paid rerun 2)', () => {
+  it.each([['en', 'Add Pixel, okay?'], ['es', '¿Agrego a Mía?']] as const)('CF1: (%s) "Sorry, what?" to a new pet\'s read-back: asked once more, shorter', async (lang, short) => {
+    const c = await w.call(lang === 'en' ? '+17205550101' : '+17205550102', { clinic: noTexts });
+    c.state.language = lang;
+    const pet = lang === 'en' ? { pet_name: 'Pixel', owner_name: 'Nora Quinn', species: 'dog', species_said: 'dog', sex: 'female', sex_said: 'girl', birthday_or_age: '3', phone: null } : { pet_name: 'Mía', owner_name: 'Rosa Díaz', species: 'dog', species_said: 'perra', sex: 'female', sex_said: 'hembra', birthday_or_age: '3', phone: null };
+    c.caller(lang === 'en' ? "Hi, I'm Nora Quinn. I'd like to register my new dog, Pixel. She's a girl, 3 years old." : 'Hola, soy Rosa Díaz. Quiero registrar a mi perra nueva, Mía. Es hembra y tiene 3 años.');
+    const read = await c.delegate([{ tool: 'register_patient', args: pet }]);
+    c.assistant(words(read));
+    c.caller(lang === 'en' ? 'Sorry, what?' : 'Perdón, ¿qué?');
+    const again = await c.delegate([{ tool: 'register_patient', args: { ...pet, caller_answer: 'unclear' } }]);
+    expect(again.errors).toEqual(['no_clear_yes']);
+    expect(words(again)).toBe(short);
+  });
+
+  it('S1: a question with only facts in its result, while a write waits: the settle is a fact for after the answer, never the voice\'s only words', async () => {
+    const c = await w.call('+17205550103', { clinic: noTexts });
+    c.caller("Hi, I'm Nora Quinn. I'd like to register my new dog, Pixel. She's a girl, 3 years old.");
+    const read = await c.delegate([{ tool: 'register_patient', args: { pet_name: 'Pixel', owner_name: 'Nora Quinn', species: 'dog', species_said: 'dog', sex: 'female', sex_said: 'girl', birthday_or_age: '3', phone: null } }]);
+    c.assistant(words(read));
+    c.caller('Do you see rabbits too?');
+    const out = (await c.agent.onToolCall('get_clinic_info', { question: 'do you see rabbits' })).output as { say?: string; data: Record<string, unknown> };
+    expect(out.say ?? '').not.toContain('still want');
+    expect(out.data.then_ask).toBe('And do you still want me to add Pixel?');
+    expect(out.data.answer_first).toBe(true);
+  });
+});
