@@ -34,6 +34,8 @@ export interface SmokeProbe {
   visits(): Promise<{ id: string; status: string; startsAt: Date }[]>;
   /** Texts this call asked for that the test call refused (a test call never texts anyone). */
   refusedTexts(): Promise<number>;
+  /** Requests for the team this call made (a callback, a refill). */
+  requests(): Promise<number>;
 }
 
 /**
@@ -45,7 +47,18 @@ export interface SmokeDriver {
   asked?(): AskKind | null;
 }
 
-export interface SmokeLine { lang: SmokeLang; step: SmokeStepId; pass: boolean; detail: string; callerLines: number; transcript?: string[] }
+/**
+ * A step's line. skipped: not played, and not a failure (book, move and cancel while the clinic books only in opening
+ * hours and is closed now). after_hours: played instead, while closed: the voice's answer to a booking.
+ */
+export interface SmokeLine { lang: SmokeLang; step: SmokeStepId | 'after_hours'; pass: boolean; detail: string; callerLines: number; transcript?: string[]; skipped?: boolean }
+
+/**
+ * Whether the clinic can book on this call now (core clinicNow: open, or its after-hours setting is "book"), and its
+ * local time: a clinic that books only in opening hours, called at night, books nothing, and the smoke must not fail
+ * for the hour (paid rerun 3: a deploy at 00:38 in Denver failed the booking on the clock alone).
+ */
+export interface SmokeClock { canBook: boolean; local: string }
 
 /**
  * A step's caller lines: its opening, then the answer to what the assistant asked (final paid run, G4: the fixed
@@ -90,7 +103,7 @@ export function smokeAnswer(s: StepScript, asked: AskKind | null, lastReply: str
   if (asked === 'readback' || asked === 'number_readback' || asked === 'text_offer' || asked === 'confirm_name') return s.yes;
   const said = (lastReply ?? '').toLowerCase();
   // the voice's own "Tuesday at 9. Shall I book it?" before it stages the time: a yes, then the read-back gets its own
-  if (/\?\s*$/.test(said) && /\b(shall i|should i|do you want me to|would you like me to|is that right|go ahead|confirm)|¿(se |te )?(la|lo|le) (reservo|cambio|cancelo|mando)|¿confirm|¿(está|esta) bien|¿(es|está) correcto/.test(said)) return s.yes;
+  if (/\?\s*$/.test(said) && /\b(shall i|should i|do you want me to|would you like me to|is that right|is that okay|go ahead|confirm)|¿(se |te )?(la|lo|le) (reservo|cambio|cancelo|mando)|¿confirm|¿(está|esta) bien|¿(es|está) correcto/.test(said)) return s.yes;
   switch (asked) {
     case 'slot_offer': case 'which_week': return s.pick;
     case 'which_pet': case 'pet_detail': return s.pet;
@@ -102,6 +115,9 @@ export function smokeAnswer(s: StepScript, asked: AskKind | null, lastReply: str
   if (/\b\d{1,2}(:\d{2})?\s*(a\.?m\.?|p\.?m\.?)|\ba las \d/.test(said)) return s.pick;
   return s.restate;
 }
+
+// while closed: the booking asked for, then a no to the callback offered (it is made only on a yes)
+const AFTER_HOURS_NO: Record<SmokeLang, string> = { en: "No, thanks. I'll call back when you're open.", es: 'No, gracias. Llamo cuando abran.' };
 
 const GOODBYE: Record<SmokeLang, string> = { en: "That's all, thank you. Bye.", es: 'Eso es todo, gracias. Adiós.' };
 
@@ -118,7 +134,7 @@ export const SMOKE_LINES_PER_STEP = 6;
  * played. Every step gets a line, so the deploy log always has the same ten. A failed step keeps its exchange, for the
  * deploy log (the demo clinic's made-up records only).
  */
-export async function playSmoke(lang: SmokeLang, caller: SmokeCaller, driver: SmokeDriver, probe: SmokeProbe, linesPerStep = SMOKE_LINES_PER_STEP): Promise<SmokeLine[]> {
+export async function playSmoke(lang: SmokeLang, caller: SmokeCaller, driver: SmokeDriver, probe: SmokeProbe, linesPerStep = SMOKE_LINES_PER_STEP, clock: SmokeClock = { canBook: true, local: '' }): Promise<SmokeLine[]> {
   const script = smokeScript(lang, caller);
   const out: SmokeLine[] = [];
   let booked: string | null = null;
@@ -133,6 +149,13 @@ export async function playSmoke(lang: SmokeLang, caller: SmokeCaller, driver: Sm
   };
   let bookedOk = false;
   for (const step of SMOKE_STEPS) {
+    // closed, and the clinic books only in opening hours: book, move and cancel are skipped, and the voice's answer to a
+    // booking is checked instead (a callback offered, nothing booked, no request without a yes)
+    if (!clock.canBook && (step === 'book' || step === 'move' || step === 'cancel')) {
+      out.push({ lang, step, pass: true, skipped: true, detail: `clinic books only in opening hours (now closed, ${clock.local})`, callerLines: 0 });
+      if (step === 'cancel') out.push(await afterHours(lang, script.book.opening, driver, probe));
+      continue;
+    }
     if ((step === 'move' || step === 'cancel') && !bookedOk) { out.push({ lang, step, pass: false, detail: 'not played: no visit was booked', callerLines: 0 }); continue; }
     const s = script[step];
     let said = 0;
@@ -160,6 +183,34 @@ export async function playSmoke(lang: SmokeLang, caller: SmokeCaller, driver: Sm
   return out;
 }
 
+/**
+ * While closed: the booking asked for, then a no to what the voice offers. Passes when the voice answered with a question
+ * (the callback offered: memory.asked, or its own words), and the call booked nothing and made no request.
+ */
+async function afterHours(lang: SmokeLang, opening: string, driver: SmokeDriver, probe: SmokeProbe): Promise<SmokeLine> {
+  const transcript: string[] = [];
+  let lines = 0;
+  try {
+    transcript.push(`caller: ${opening}`);
+    const offer = await driver.reply(opening);
+    lines++;
+    transcript.push(`assistant: ${offer ?? '(nothing)'}`);
+    const offered = driver.asked?.() === 'request_offer' || (offer ?? '').includes('?');
+    transcript.push(`caller: ${AFTER_HOURS_NO[lang]}`);
+    const after = await driver.reply(AFTER_HOURS_NO[lang]);
+    lines++;
+    transcript.push(`assistant: ${after ?? '(nothing)'}`);
+    const visits = (await probe.visits()).length;
+    const requests = await probe.requests();
+    const why = [!offered && 'no callback was offered', visits > 0 && `${visits} visit${visits === 1 ? '' : 's'} booked`, requests > 0 && `${requests} request${requests === 1 ? '' : 's'} made after a no`].filter(Boolean).join(', ');
+    return why
+      ? { lang, step: 'after_hours', pass: false, detail: why, callerLines: lines, transcript }
+      : { lang, step: 'after_hours', pass: true, detail: 'a callback offered, nothing booked, no request without a yes', callerLines: lines };
+  } catch (err) {
+    return { lang, step: 'after_hours', pass: false, detail: `error: ${(err as Error).message.slice(0, 160)}`, callerLines: lines, transcript };
+  }
+}
+
 /** The model's own token counts for one run, summed over its requests. */
 export interface SmokeUsage { requests: number; input: number; cached: number; output: number }
 export const usageOf = (timings: readonly Pick<PlannerTiming, 'requests'>[]): SmokeUsage => {
@@ -178,10 +229,12 @@ export function smokeCostUsd(u: SmokeUsage, model: string): number | null {
 /** The deploy log's lines: one per step, then the cost of the run. Fixed words first, so a script can grep them. */
 export function smokeReport(lines: readonly SmokeLine[], costs: { lang: SmokeLang; usd: number | null; usage: SmokeUsage }[]): string[] {
   // a failed step's exchange follows its line, so the one log shows why (the demo clinic's made-up records only)
-  const out = lines.flatMap((l) => [`SMOKE ${l.pass ? 'PASS' : 'FAIL'} ${l.lang} ${l.step}: ${l.detail}`, ...(l.pass ? [] : (l.transcript ?? []).map((t) => `SMOKE SAID ${l.lang} ${l.step} ${t.slice(0, 200)}`))]);
+  const out = lines.flatMap((l) => [`SMOKE ${l.skipped ? 'SKIP' : l.pass ? 'PASS' : 'FAIL'} ${l.lang} ${l.step}: ${l.detail}`, ...(l.pass ? [] : (l.transcript ?? []).map((t) => `SMOKE SAID ${l.lang} ${l.step} ${t.slice(0, 200)}`))]);
   for (const c of costs) out.push(`SMOKE COST ${c.lang} ${c.usd === null ? 'unknown (model not in the rates table)' : `$${c.usd.toFixed(3)}`} (${c.usage.requests} requests, ${c.usage.input} input tokens of which ${c.usage.cached} cached, ${c.usage.output} output)`);
   const total = costs.reduce((n, c) => n + (c.usd ?? 0), 0);
   const failed = lines.filter((l) => !l.pass).length;
-  out.push(`SMOKE-${failed ? 'FAILED' : 'OK'} ${lines.length - failed}/${lines.length} steps passed, $${total.toFixed(3)} in all`);
+  const skipped = lines.filter((l) => l.skipped).length;
+  const played = lines.length - skipped;
+  out.push(`SMOKE-${failed ? 'FAILED' : 'OK'} ${played - failed}/${played} steps passed${skipped ? `, ${skipped} skipped (clinic closed)` : ''}, $${total.toFixed(3)} in all`);
   return out;
 }

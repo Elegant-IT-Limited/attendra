@@ -40,7 +40,7 @@ function fakeCall(after: Partial<Record<'identify' | 'book' | 'move' | 'cancel' 
       return 'Could you say that again?';
     },
   };
-  const probe: SmokeProbe = { identified: async () => identified, visits: async () => visits, refusedTexts: async () => texts };
+  const probe: SmokeProbe = { identified: async () => identified, visits: async () => visits, refusedTexts: async () => texts, requests: async () => 0 };
   return { driver, probe, said };
 }
 
@@ -88,7 +88,7 @@ describe('G4: the deploy\'s smoke call', () => {
     expect(out.at(-1)).toBe('SMOKE-FAILED 1/2 steps passed, $0.123 in all');
   });
 
-  it('G4: on a real database it plays a made-up household, records a browser test call, cancels what a failed step left, and never touches the settings', async () => {
+  it('G4: on a real database it plays a made-up household, records a browser test call, cancels what a failed step left, and never touches the settings', { timeout: 60_000 }, async () => {
     const t = await openTestDatabase();
     try {
       const cipher = createPhiCipher(TEST_DATA_KEY);
@@ -145,6 +145,13 @@ describe('G4: the smoke call script takes its clinic from the deploy', () => {
     expect(r.stdout).toMatch(/SMOKE-FAILED could not start: --clinic <id> is required/);
     expect(r.status).toBe(2);
   }, 70_000);
+
+  it('G4: --at pins the clock for --local-demo only: a deploy calls the clinic at its real time (exit 2, nothing called)', () => {
+    const env = { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '', OPENAI_API_KEY: 'sk-made-up-for-a-test', DATABASE_URL: 'postgres://nobody@127.0.0.1:9/none', ATTENDRA_DATA_KEY: TEST_DATA_KEY };
+    const r = spawnSync(process.execPath, ['--import', 'tsx', SCRIPT, '--clinic', 'clinic_made_up', '--at=10:00'], { cwd: new URL('..', import.meta.url).pathname, env, encoding: 'utf8', timeout: 60_000 });
+    expect(r.stdout).toMatch(/SMOKE-FAILED could not start: --at is for --local-demo only/);
+    expect(r.status).toBe(2);
+  }, 70_000);
 });
 
 // Final paid run (G4): the smoke booked nothing in 4 caller lines, in English and Spanish, so move and cancel never
@@ -156,13 +163,15 @@ describe('G4 under CF2: the smoke caller follows the confirm flow (final paid ru
   // careful: the voice asks which day suits before it searches, and repeats the time picked and asks before it stages
   // it, as a realtime model often does; the server's read-back then still needs its own yes. The four fixed caller lines
   // answered those questions out of turn and ran out before the read-back's yes.
-  function cf2Voice(caller: { owner: string; pet: string; phone: string }, careful = false): Planner {
+  // quiet: a voice that answers a booking at night with no offer at all (a real failure the smoke must still catch)
+  function cf2Voice(caller: { owner: string; pet: string; phone: string }, careful = false, quiet = false): Planner {
     let mode: 'book' | 'move' | 'cancel' | 'text' | null = null;
     let picked = false;
     let dayAsked = false;
     let offered: string[] = [];
     let booked: string | null = null;
     let lastText: Record<string, unknown> | null = null;
+    let lastError: string | null = null;
     const words = (r: { data: Record<string, unknown> }) => String(r.data.say ?? r.data.spoken ?? r.data.readback ?? (Array.isArray(r.data.slots) ? `I have ${(r.data.slots as { start?: string }[]).map((x, i) => `${i === 0 ? '9:00 am' : '10:00 am'}`).join(' or ')}. Which works?` : 'Done.'));
     return {
       readsNotes: true,
@@ -172,6 +181,7 @@ describe('G4 under CF2: the smoke caller follows the confirm flow (final paid ru
         const yes = /^(yes|sí)(?!\p{L})/u.test(line);
         const run = async (tool: string, args: Record<string, unknown>) => {
           const r = await execute(tool as never, args);
+          lastError = typeof r.data.error === 'string' ? r.data.error : null;
           if (Array.isArray(r.data.slots)) offered = (r.data.slots as { slot_id: string }[]).map((x) => x.slot_id);
           if (r.data.booked === true && typeof r.data.appointment_id === 'string') booked = r.data.appointment_id;
           return { say: words(r) };
@@ -180,6 +190,7 @@ describe('G4 under CF2: the smoke caller follows the confirm flow (final paid ru
         if (asked === 'number_readback' && yes && !input.state.verifiedPatient) return run('verify_caller', { owner_name: caller.owner, pet_name: caller.pet, phone: caller.phone });
         const search = () => { dayAsked = false; return run('find_slots', { visit_type_id: 'vt_wellness', provider_id: null, from_date: '2026-12-07', part_of_day: 'any' }); };
         if (dayAsked && /any day|cualquier día/.test(line)) return search();
+        if (quiet && /checkup|chequeo/.test(line)) return { say: input.state.language === 'es' ? 'Entendido.' : 'Sure, noted.' };
         if (/checkup|chequeo/.test(line)) {
           mode = 'book';
           if (!careful) return search();
@@ -201,6 +212,8 @@ describe('G4 under CF2: the smoke caller follows the confirm flow (final paid ru
         }
         if (yes && asked === 'readback') return run('commit_pending', { caller_answer: 'yes' });
         if (yes && picked) return stage();
+        // "Shall I send it to the number on your file?" (no caller ID): yes, to that number
+        if (yes && mode === 'text' && lastText && lastError === 'no_number') lastText = { ...lastText, to: caller.phone };
         if (yes && mode === 'text' && lastText) return run('send_text', { ...lastText, caller_answer: 'yes' });
         if (/my number is|mi número es/.test(line) && mode === 'text' && lastText) { lastText = { ...lastText, to: caller.phone }; return run('send_text', lastText); }
         return { say: 'Sorry, could you say that again?' };
@@ -220,7 +233,9 @@ describe('G4 under CF2: the smoke caller follows the confirm flow (final paid ru
         const log = createLogger({ name: 'test', destination: new Writable({ write: (_c, _e, done) => done() }) });
         // Monday 2026-11-30, 10:00 at the clinic
         const call = await openSmokeCall({ db: t.db, cipher, clinicId, planner: cf2Voice(caller, careful), log, now: () => new Date('2026-11-30T17:00:00Z') });
-        const lines = await playSmoke(lang, caller, call.driver, call.probe);
+        // open at 10:00 on a Monday: the clinic books now, and the whole flow runs
+        expect(call.clock).toEqual({ canBook: true, local: '10:00 America/Denver' });
+        const lines = await playSmoke(lang, caller, call.driver, call.probe, undefined, call.clock);
         expect(lines.map((l) => `${l.step} ${l.pass}${l.pass ? '' : ` ${l.detail} ${(l.transcript ?? []).join(' | ')}`}`)).toEqual(['identify true', 'book true', 'move true', 'cancel true', 'text true']);
         // the number read back, then a pick, a read-back and its yes: more than the old four lines would allow for the booking
         expect(lines.find((l) => l.step === 'book')!.callerLines).toBeLessThanOrEqual(SMOKE_LINES_PER_STEP);
@@ -232,6 +247,51 @@ describe('G4 under CF2: the smoke caller follows the confirm flow (final paid ru
       }
     }, 60_000);
   }
+
+  // Paid rerun 3: the smoke ran at 07:38Z, 00:38 in Denver; the demo clinic books only in opening hours, so the voice
+  // rightly offered a callback and the booking failed on the clock. The owner deploys at any hour: while the clinic
+  // cannot book, book, move and cancel are skipped with its local time, and the voice's answer is checked instead.
+  for (const [lang, quiet] of [['en', false], ['es', false], ['en', true], ['es', true]] as const) {
+    it(`G4 (${lang}, closed${quiet ? ', a voice that offers nothing' : ''}): book, move and cancel are skipped with the clinic's time; ${quiet ? 'no callback offered still fails' : 'identify, the after-hours answer and the text pass'}`, async () => {
+      const t = await openTestDatabase();
+      try {
+        const cipher = createPhiCipher(TEST_DATA_KEY);
+        await seedRiverbend(t.db, cipher);
+        const clinicId = RIVERBEND_CLINIC.id;
+        const caller = (await pickSmokeCaller(t.db, cipher, clinicId))!;
+        const log = createLogger({ name: 'test', destination: new Writable({ write: (_c, _e, done) => done() }) });
+        // Monday 2026-11-30, 00:38 at the clinic, as the paid rerun's deploy
+        const call = await openSmokeCall({ db: t.db, cipher, clinicId, planner: cf2Voice(caller, false, quiet), log, now: () => new Date('2026-11-30T07:38:00Z') });
+        expect(call.clock).toEqual({ canBook: false, local: '00:38 America/Denver' });
+        const lines = await playSmoke(lang, caller, call.driver, call.probe, undefined, call.clock);
+        const report = smokeReport(lines, [{ lang, usd: 0, usage: { requests: 0, input: 0, cached: 0, output: 0 } }]);
+        expect(report).toContain(`SMOKE SKIP ${lang} book: clinic books only in opening hours (now closed, 00:38 America/Denver)`);
+        expect(report.filter((l) => l.startsWith(`SMOKE SKIP ${lang} `)).map((l) => l.split(' ')[3])).toEqual(['book:', 'move:', 'cancel:']);
+        expect(await call.probe.visits()).toEqual([]);
+        expect(await call.probe.requests()).toBe(0);
+        if (quiet) {
+          expect(report).toContain(`SMOKE FAIL ${lang} after_hours: no callback was offered`);
+          expect(report.at(-1)).toMatch(/^SMOKE-FAILED /);
+        } else {
+          expect(lines.map((l) => `${l.step} ${l.pass}${l.pass ? '' : ` ${l.detail} ${(l.transcript ?? []).join(' | ')}`}`)).toEqual(['identify true', 'book true', 'move true', 'cancel true', 'after_hours true', 'text true']);
+          expect(report).toContain(`SMOKE PASS ${lang} after_hours: a callback offered, nothing booked, no request without a yes`);
+          expect(report.at(-1)).toBe('SMOKE-OK 3/3 steps passed, 3 skipped (clinic closed), $0.000 in all');
+        }
+        await call.close({ requests: 0, input: 0, cached: 0, output: 0 }, 'gpt-realtime-2.1');
+      } finally {
+        await t.close();
+      }
+    }, 60_000);
+  }
+
+  it('G4 (closed): a request made after the caller\'s no, or a visit booked, fails the after-hours check', async () => {
+    const said: string[] = [];
+    const driver: SmokeDriver = { reply: async (text) => { said.push(text); return 'We book in opening hours. Shall I ask the team to call you?'; }, asked: () => 'request_offer' };
+    const probe: SmokeProbe = { identified: async () => true, visits: async () => [], refusedTexts: async () => 1, requests: async () => (said.some((x) => x.startsWith('No, thanks')) ? 1 : 0) };
+    const lines = await playSmoke('en', CALLER, driver, probe, undefined, { canBook: false, local: '23:10 America/Denver' });
+    expect(lines.find((l) => l.step === 'after_hours')).toMatchObject({ pass: false, detail: '1 request made after a no' });
+    expect(smokeReport(lines, []).at(-1)).toMatch(/^SMOKE-FAILED 2\/3 steps passed, 3 skipped/);
+  });
 
   it('G4: the answer is the one the waiting question needs: a yes only to a read-back, the first time to an offer, the number when asked', () => {
     const s = smokeScript('en', CALLER).book;

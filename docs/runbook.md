@@ -91,6 +91,7 @@ Commands are for the production compose file (`docker compose -f <your prod comp
 - The smoke call in the dashboard (Calls, the demo clinic, a browser test call): what the assistant said at the failed step.
 - `SMOKE FAIL settings`: the demo clinic's settings changed during the smoke. The smoke never writes them; look at the audit log at once.
 - `SMOKE-FAILED could not start`: the key, the database or the demo clinic was missing; nothing was called.
+- `SMOKE SKIP <language> book|move|cancel: clinic books only in opening hours (now closed, HH:MM <zone>)`: the deploy ran while the demo clinic was closed and books only in opening hours. Not a failure: `SMOKE PASS|FAIL <language> after_hours` checks the assistant offered a callback and booked or requested nothing after the caller's no, and the run passes on identify, that answer and the text (`SMOKE-OK 3/3 steps passed, 3 skipped (clinic closed)` per language). To measure the whole flow at any hour on a laptop: `--local-demo --at=10:00`.
 
 **Usual fix.** A real regression (the same step fails on a test call by hand): roll back (`deploy.sh --rollback`), then fix it test first. A one-off model wobble (passes when run again: `deploy.sh --smoke-only`): note it in the channel. A visit the smoke left booked is cancelled by the smoke itself; anything else goes with the demo clinic's nightly reset.
 

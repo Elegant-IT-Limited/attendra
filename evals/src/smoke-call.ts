@@ -5,13 +5,13 @@
  * against the real schedule. smoke.ts has the steps and the checks; this file has the call around them.
  */
 import { CallAgent, CallState, type Planner, type PlannerTiming } from '@attendra/agent';
-import { callPath, ClinicConfig, type Messenger } from '@attendra/core';
+import { callPath, ClinicConfig, clinicNow, type Messenger } from '@attendra/core';
 import { CallEventLog, CallRepository, clinicById, type Database, type PhiCipher, phiContext, PostgresAuditLog, PostgresPatientDirectory, PostgresTaskQueue, schema, withClinic } from '@attendra/db';
 import type { Logger } from '@attendra/observability';
 import { BuiltinScheduler } from '@attendra/scheduling';
 import { and, asc, eq, isNotNull, isNull } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
-import type { SmokeCaller, SmokeDriver, SmokeProbe, SmokeUsage } from './smoke';
+import type { SmokeCaller, SmokeClock, SmokeDriver, SmokeProbe, SmokeUsage } from './smoke';
 
 /**
  * The household the smoke call plays: the clinic's own made-up records (the demo clinic's baseline), never one a call
@@ -51,6 +51,8 @@ export interface SmokeCall {
   probe: SmokeProbe;
   /** Every model request of the call, with its tokens. */
   timings: PlannerTiming[];
+  /** Whether the clinic books on this call now, and its local time (book, move and cancel are skipped when it cannot). */
+  clock: SmokeClock;
   /** Ends the call as a caller's hang-up, with what it cost, and writes the rest of its event log. */
   close(usage: SmokeUsage, model: string): Promise<void>;
 }
@@ -133,10 +135,15 @@ export async function openSmokeCall(o: { db: Database; cipher: PhiCipher; clinic
     visits: () => withClinic(db, clinic.id, (tx) => tx.select({ id: a.id, status: a.status, startsAt: a.startsAt }).from(a)
       .where(and(eq(a.clinicId, clinic.id), eq(a.createdByCallId, callId))).orderBy(asc(a.startsAt))),
     refusedTexts: async () => refused,
+    requests: async () => (await withClinic(db, clinic.id, (tx) => tx.select({ id: schema.tasks.id }).from(schema.tasks)
+      .where(and(eq(schema.tasks.clinicId, clinic.id), eq(schema.tasks.callId, callId))))).length,
   };
+  // the clinic's own clock and after-hours setting, as the call's facts read them (core clinicNow): open, or "book" after hours
+  const local = clinicNow(clinic, now());
+  const clock: SmokeClock = { canBook: local.visitsNow === 'book', local: `${local.time} ${local.zone}` };
 
   return {
-    callId, driver, probe, timings,
+    callId, driver, probe, timings, clock,
     async close(usage, model) {
       await agent.onCallEnd().catch(() => {});
       await calls.close(clinic.id, callId, {
