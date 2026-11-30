@@ -19,7 +19,7 @@ import { householdNames } from './flow/voice-tools';
 import type { CallState } from './call-state';
 import { answerForAsked, answersFromFaqs, asksIfOffered } from './knowledge';
 import { askedVisitWords, asksWhatVisits, bookableVisits, closestVisits, visitChoicesIn, visitSharesTopic } from './visit-offer';
-import { asksAboutTraining, asksAboutVets, asksEmergencyHandling, asksWhichVet, offersCallback, requestHeldForPrivacy, saysTextsNotArriving, textsNotArrivingNote, withoutMeaningAsk } from './flow/guards';
+import { namedIn, asksAboutTraining, asksAboutVets, asksEmergencyHandling, asksWhichVet, offersCallback, requestHeldForPrivacy, saysTextsNotArriving, textsNotArrivingNote, withoutMeaningAsk } from './flow/guards';
 import { ordinalIn, type UpcomingVisit, visitChangedLine, visitMeant, vetsNamedIn, whichVisitLine, whichVisitShort } from './flow/visit-pick';
 import { outOfScopeLine } from '@attendra/knowledge/scope';
 
@@ -759,9 +759,11 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
   // the emergency script first, in full: while it is unsaid, any tool (a text, a question, a request, a transfer) gets the
   // script's own words as its result, so a tool's line is never spoken in its place (final paid run: send_text's offer
   // was said and the hospital never was). Ending the call is the staff's and the rules' own step
-  // (given as a tool's words and spoken since: said, however the captions wrote it, so the lock never outlasts the line)
+  // (given as a tool's words and spoken since, with its own words in it: the hospital or the emergency number; "Okay, one
+  // moment." is not the script; review, LC-1)
   const given = state.emergencyScriptGivenAtMs;
-  if (state.emergencyLocked && !state.emergencyScriptSaid && given !== null && state.turns.some((t) => t.speaker === 'agent' && t.startMs >= given)) {
+  if (state.emergencyLocked && !state.emergencyScriptSaid && given !== null
+    && state.turns.some((t) => t.speaker === 'agent' && t.startMs >= given && state.emergencyScriptKeys.some((k) => namedIn(t.text, k)))) {
     state.emergencyScriptSaid = true;
     state.emergencyScriptSaidAtTurn = state.turns.length - 1;
   }

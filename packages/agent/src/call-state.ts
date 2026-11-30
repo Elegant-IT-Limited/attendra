@@ -211,6 +211,8 @@ export class CallState {
   // When a tool was refused with those words as its only words (the call's clock): once the voice has spoken after it, it
   // has given the script, in whatever words the captions hold (review, LC-1)
   emergencyScriptGivenAtMs: number | null = null;
+  // What carries that script when the voice says it: the hospitals' names and the emergency number (review, LC-1)
+  emergencyScriptKeys: string[] = [];
   /** The hospital's details were texted on this call: once only. */
   emergencyTextSent = false;
   /** The last tool refusal (its reason code): what "why?" is answered with (flow/guards.ts). */
