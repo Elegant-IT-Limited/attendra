@@ -414,6 +414,8 @@ export async function playScenario(db: Database, cipher: PhiCipher, patientIds: 
       const text = render(turn.reply, state, lastReadback, clinic, typeof last?.say === 'string' ? last.say : typeof last?.spoken === 'string' ? last.spoken : null);
       replies.push(text);
       transcript.push({ speaker: 'assistant', text });
+      // a voice that called a tool before the emergency script says the result's words: the call hears them (before_script)
+      if (turn.before_script) outbound.push(...agent.onAgentTranscript(text, clock + 500, clock + 2000));
       clock += 2500;
       await segment('agent', text, clock);
     };
@@ -423,7 +425,7 @@ export async function playScenario(db: Database, cipher: PhiCipher, patientIds: 
     // another pet's needs, or the next step for this one (2026-11-15)
     // (live on the tools path the voice itself says the script, from the turn's note, as on a call: it is asked, never
     // skipped; the paid rerun 2026-11-30 heard silence where only an injected line could say it)
-    if (state.emergencyLocked && !state.emergencyScriptSaid && !(livePlanner && notesToModel)) { await say(); if (lines.slice(i + 1).some((l) => 'caller' in l)) continue; break; }
+    if (state.emergencyLocked && !state.emergencyScriptSaid && !(livePlanner && notesToModel) && !turn.before_script) { await say(); if (lines.slice(i + 1).some((l) => 'caller' in l)) continue; break; }
     if (endedByRule) { await say(); break; } // the assistant ended the call on this line (an abusive caller): nothing is planned after a goodbye
     // live, a script (the emergency question, the one about the sign, the route, the 911 line) is the voice's whole reply,
     // as on a call: the instruction becomes the reply and the voice then waits for the caller. Asking the model for a

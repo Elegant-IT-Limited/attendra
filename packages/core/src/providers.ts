@@ -152,6 +152,18 @@ const ANIMALS = new Set([
 /** Whether a vet lists any kind of animal among what they see; one who lists none sees every animal. */
 export const listsAnimals = (p: Pick<Provider, 'categories'>) => p.categories.some((c) => wordsOf(c).some((w) => ANIMALS.has(w)));
 
+/**
+ * The kinds of animal a caller's question names ("Do you see rabbits too?", "¿Atienden conejos?"), as said: what a
+ * vet's listed animals can answer (final paid run: the question got no answer, and the voice asked for a rabbit's name).
+ */
+export const animalsAsked = (question: string): string[] => {
+  const words = wordsOf(question);
+  // only a question about seeing the animal: "a separate waiting room for cats?" is not one (it is the clinic's to answer)
+  if (!words.some((w) => SEES.has(w))) return [];
+  return words.filter((w) => ANIMALS.has(w) || (w.endsWith('s') && ANIMALS.has(w.slice(0, -1))));
+};
+const SEES = new Set(['see', 'treat', 'treats', 'take', 'accept', 'accepts', 'handle', 'atienden', 'atiende', 'tratan', 'trata', 'ven', 'aceptan', 'acepta', 'reciben', 'recibe']);
+
 /** Whether a vet sees this kind of animal: listed for it (a rabbit under "Exotics" too), or lists no animals at all. */
 export function seesAnimal(p: Pick<Provider, 'categories'>, species: string): boolean {
   if (!listsAnimals(p)) return true;

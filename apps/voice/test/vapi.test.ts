@@ -387,6 +387,21 @@ describe('Vapi calling our tools', () => {
     await post({ type: 'end-of-call-report', call: c, endedReason: 'customer-ended-call', durationSeconds: 5 }, LOCATION_SECRET, OAK);
   });
 
+  it('FND-1108-5 / LC-1: a 911 line with an unbacked "booked" claim in it is never interrupted; the correction waits for the line (review pass 4, EN and ES)', async () => {
+    for (const [id, phone, danger, line] of [
+      ['vapi-oak-911-claim', '+13035550166', 'My husband collapsed and is not breathing.', 'I have booked you in for later. Please hang up and call 9-1-1 now.'],
+      ['vapi-oak-911-claim-es', '+13035550167', 'Mi esposo se desmayó y no respira.', 'Ya le reservé una cita para más tarde. Cuelgue y llame al 9-1-1 ahora.'],
+    ] as const) {
+      const c = { id, type: 'inboundPhoneCall', customer: { number: phone }, monitor: { controlUrl: CONTROL } };
+      await post({ type: 'tool-calls', call: c, toolCallList: [{ id: `${id}-1`, function: { name: 'clinic_now', arguments: {} } }] }, LOCATION_SECRET, OAK);
+      await post({ type: 'conversation-update', call: c, messages: [{ role: 'user', message: danger, secondsFromStart: 2, duration: 2000 }] }, LOCATION_SECRET, OAK);
+      controls.length = 0;
+      await post({ type: 'transcript', transcriptType: 'final', role: 'assistant', transcript: line, call: c }, LOCATION_SECRET, OAK);
+      expect(controls.filter((x) => x.body.interruptAssistantEnabled === true)).toEqual([]);
+      await post({ type: 'end-of-call-report', call: c, endedReason: 'customer-ended-call', durationSeconds: 5 }, LOCATION_SECRET, OAK);
+    }
+  });
+
   it('FND-1108-5: the assistant says "booked" with no booking: corrected over the voice as soon as Vapi has the words, never with the next tool result', async () => {
     controls.length = 0;
     const c = { id: 'vapi-oak-claim', type: 'inboundPhoneCall', customer: { number: '+13035550164' }, monitor: { controlUrl: CONTROL } };
