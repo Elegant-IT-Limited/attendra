@@ -169,8 +169,13 @@ describe('texting during a call', () => {
       const c = await w.call('+13035550147', { clinic: vet });
       c.caller(flag);
       c.assistant(EMERGENCY_LINES.question(c.state.language));
-      expect(JSON.stringify(c.caller(yes))).toContain(offer);
-      c.assistant(offer);
+      const routed = c.caller(yes);
+      expect(JSON.stringify(routed)).toContain(offer);
+      // the voice says the script's words, the hospital first, then the offer (final paid run: nothing is texted before
+      // the hospital is said)
+      const script = routed.flatMap((o) => (o.type === 'instructions' ? o.content.split('"').filter((_, i) => i % 2 === 1) : [])).join(' ');
+      expect(script).toContain(offer);
+      c.assistant(script);
       c.caller(c.state.language === 'es' ? 'Sí, por favor.' : 'Yes, please.');
       const out = await c.delegate([{ tool: 'send_text', args: { kind: 'directions', ref: null, to: null, caller_answer: 'yes' } }]);
       expect(out.errors).toEqual([null]);
