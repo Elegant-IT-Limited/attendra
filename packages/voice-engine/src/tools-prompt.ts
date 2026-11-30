@@ -71,12 +71,18 @@ export function toolWork(clinic: ClinicConfig): string[] {
   ];
 }
 
+/**
+ * What needs no number (paid rerun 3: a callback asked for, and one waiting for its yes after a question about the hours,
+ * were met with the visit's number question, and the request was never made).
+ */
+export const NO_NUMBER_FOR = 'A question about the clinic, a callback or a request for the team needs no number: never ask it then, and a change or request waiting for the caller\'s yes is asked about again before anything new.';
+
 /** The number question for a visit, said by the voice before any tool when the caller wants one (the flow's first step). */
 function numberLine(clinic: ClinicConfig, caller: CallFacts['caller']): string {
   if (industryPack(clinic.industry).identity !== 'pet') return '';
   const last4 = caller?.last4 ?? null;
   const asks = clinic.languages.map((l) => `"${PACKS[l].profileNumberQuestion({ last4 })}"`).join(' or ');
-  return `${last4 ? `Caller ID shows the number they are calling from, ending ${last4}.` : 'There is no caller ID on this call.'} When the caller wants to book, move or cancel a visit, the first question is the number, in the caller's language: ${asks} A question about the clinic needs no number.`;
+  return `${last4 ? `Caller ID shows the number they are calling from, ending ${last4}.` : 'There is no caller ID on this call.'} When the caller wants to book, move or cancel a visit, the first question is the number, in the caller's language: ${asks} ${NO_NUMBER_FOR}`;
 }
 
 /** The start of toolWork's line on words before a tool call: none, on GPT-Live and Vapi (Vapi's voice says its own short line). */
@@ -102,7 +108,7 @@ export function toolsVoiceStaticPrompt(clinic: ClinicConfig): string {
   const acks = clinic.talk?.acknowledgements ?? true;
   return [
     ...trimForPathA(voiceLines(clinic)).map((l) => (acks && l.startsWith(NO_WORDS_BEFORE_TOOLS) ? ACK_BEFORE_TOOLS : l)),
-    industryPack(clinic.industry).identity === 'pet' ? 'When the caller wants to book, move or cancel a visit, the first question is the number the pet\'s profile is under, in the words the call facts give. A question about the clinic needs no number.' : '',
+    industryPack(clinic.industry).identity === 'pet' ? 'When the caller wants to book, move or cancel a visit, the first question is the number the pet\'s profile is under, in the words the call facts give. ' + NO_NUMBER_FOR : '',
   ].filter(Boolean).join('\n');
 }
 
@@ -117,7 +123,7 @@ export function toolsVapiPrompt(clinic: ClinicConfig): string {
   return [
     ...voiceLines(clinic),
     'The call facts (today\'s date at the clinic, and whether there is caller ID) come as a message at the start of the call: use them, never a date of your own.',
-    industryPack(clinic.industry).identity === 'pet' ? 'When the caller wants to book, move or cancel a visit, the first question is the number the pet\'s profile is under, in the words the call facts give. A question about the clinic needs no number.' : '',
+    industryPack(clinic.industry).identity === 'pet' ? 'When the caller wants to book, move or cancel a visit, the first question is the number the pet\'s profile is under, in the words the call facts give. ' + NO_NUMBER_FOR : '',
   ].filter(Boolean).join('\n');
 }
 
