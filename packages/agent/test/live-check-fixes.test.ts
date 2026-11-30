@@ -681,3 +681,54 @@ describe('LC-1: generic words never name a hospital, and only the route\'s own k
     expect(await text(b)).not.toBe('emergency_in_progress');
   });
 });
+
+// Review pass 9: "BluePearl Pet Hospital" said or transcribed as "Blue Pearl" never counted (the lock stuck for the
+// call); "Denver Animal Emergency" counted for "Are you in Denver right now?". A long distinctive word also matches two
+// or three heard words run together; a name's only distinctive word counts next to another word of the name.
+describe('LC-1: a name split by the transcriber still counts; a lone distinctive word needs the name around it (review pass 9)', () => {
+  const erOf = (name: string) => textingOn({ ...RIVERBEND_CLINIC, afterHours: 'book' as const, emergencyTransferEnabled: false, emergencies: { ...RIVERBEND_CLINIC.emergencies, mode: 'refer' as const, hospital: { name, phone: '+17205550188', address: '1200 Larkspur Avenue, Denver' } } });
+  async function start(name: string, phone: string, lang: 'en' | 'es' = 'en') {
+    const c = await w.call(phone, { clinic: erOf(name) });
+    c.state.language = lang;
+    c.caller(lang === 'en' ? "My dog Biscuit's throat is swelling up." : 'A mi perro Biscuit se le está hinchando la garganta.');
+    c.assistant(lang === 'en' ? 'Is this still an emergency right now?' : '¿Sigue siendo una emergencia ahora mismo?');
+    c.caller(lang === 'en' ? 'Yes, please help.' : 'Sí, por favor, ayúdeme.');
+    return c;
+  }
+  const text = async (c: Awaited<ReturnType<typeof start>>) => ((await c.agent.onToolCall('send_text', { kind: 'emergency_hospital', ref: null, to: null, caller_answer: 'yes' })).output as { code: string }).code;
+  for (const [lang, phone, line, yes] of [
+    ['en', '+17205550190', 'Please take Biscuit to Blue Pearl Pet Hospital right now. If a person is hurt, call 911. Shall I text you the address?', 'Yes, please.'],
+    ['es', '+17205550191', 'Lleve a Biscuit ahora mismo a Blue Pearl Pet Hospital. Si una persona está herida, llame al 911. ¿Le envío la dirección por mensaje?', 'Sí, por favor.'],
+  ] as const) {
+    it(`LC-1: REVIEW-LC9b: (${lang}) "BluePearl Pet Hospital" as the transcriber splits it, "Blue Pearl", counts`, async () => {
+      const c = await start('BluePearl Pet Hospital', phone, lang);
+      c.assistant(line);
+      c.caller(yes);
+      expect(await text(c)).not.toBe('emergency_in_progress');
+    });
+  }
+  for (const [lang, phone, line, yes] of [
+    ['en', '+17205550192', 'Are you in Denver right now? Stay with Biscuit.', 'Yes, please text me.'],
+    ['es', '+17205550193', '¿Está usted en Denver ahora mismo? Quédese con Biscuit.', 'Sí, mándemelo.'],
+  ] as const) {
+    it(`LC-1: REVIEW-LC9d: (${lang}) "Denver Animal Emergency": a line that only says "Denver" is not the hospital named`, async () => {
+      const c = await start('Denver Animal Emergency', phone, lang);
+      c.assistant(line);
+      c.caller(yes);
+      expect(await text(c)).toBe('emergency_in_progress');
+    });
+  }
+  it('LC-1: still named: "Denver Animal Emergency" said as "the Denver Animal E.R.", "Front Range" for "Front Range Animal Hospital", "City Pet E.R."; never a part of one longer word', async () => {
+    for (const [name, phone, line, named] of [
+      ['Denver Animal Emergency', '+17205550194', 'Please take Biscuit to the Denver Animal E.R. right now.', true],
+      ['Front Range Animal Hospital', '+17205550195', 'Please take Biscuit to Front Range right now, at 1200 Larkspur Avenue.', true],
+      ['City Pet ER', '+17205550196', 'Please take Biscuit to City Pet E.R. on Larkspur right away.', true],
+      ['BluePearl Pet Hospital', '+17205550197', 'Your pet is a true bluepearlescent beauty, stay calm.', false],
+    ] as const) {
+      const c = await start(name, phone);
+      c.assistant(line);
+      c.caller('Yes, please.');
+      expect(await text(c) !== 'emergency_in_progress').toBe(named);
+    }
+  });
+});

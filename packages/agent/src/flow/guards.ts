@@ -52,8 +52,20 @@ export function namedIn(heard: string, name: string): boolean {
   const parts = quoteForm(name).trim().split(' ').filter(Boolean);
   if (!parts.length) return false;
   if (parts.every((p) => Number.isInteger(Number(p)))) return said.split(' ').join('').includes(parts.join(''));
+  if (said.includes(` ${parts.join(' ')} `)) return true;
   const distinct = parts.filter((p) => p.length > 2 && !GENERIC_NAME_WORDS.has(p));
-  return distinct.length ? distinct.every((p) => said.includes(` ${p} `)) : said.includes(` ${parts.join(' ')} `);
+  if (!distinct.length) return false;
+  const heardWords = said.trim().split(' ');
+  // where a word was said: as a whole word, or, five letters or more, as two or three heard words run together ("Blue
+  // Pearl" for "BluePearl"; review pass 9), never inside one longer word. Each place is [first, last] heard word.
+  const places = (p: string): [number, number][] => heardWords.flatMap((_, i) => [0, 1, 2]
+    .filter((k) => (k === 0 || p.length >= 5) && heardWords.slice(i, i + k + 1).length === k + 1 && heardWords.slice(i, i + k + 1).join('') === p)
+    .map((k): [number, number] => [i, i + k]));
+  if (distinct.length > 1) return distinct.every((p) => places(p).length > 0);
+  // a name's only distinctive word counts next to another word of it ("City Pet E.R.", "the Denver Animal E.R."), never
+  // alone ("Are you in Denver right now?" for "Denver Animal Emergency")
+  const others = new Set(parts.filter((x) => x !== distinct[0]));
+  return places(distinct[0]!).some(([a, b]) => others.has(heardWords[a - 1] ?? '') || others.has(heardWords[b + 1] ?? ''));
 }
 
 /** "Why?", "why not?", "can you say why?", "¿por qué?". */
