@@ -288,6 +288,7 @@ export class CallAgent {
     this.state.emergencyScriptGivenAtMs = null;
     this.state.emergencyScriptSaidAtTurn = null;
     this.emergencyScript = { content: script, number: forTrade && hospital ? hospital.name : number, sentAt: this.ctx.now().getTime(), said: false, heard: '' };
+    this.noteScriptKeys();
     // once per call, the first time a kind serious enough is heard: "this is an emergency"
     // on its own does not ring anyone, and must not stop the chest pain after it from doing so
     // (at a clinic for animals a person in danger hears the public number only: the clinic's line is for its patients)
@@ -481,6 +482,7 @@ export class CallAgent {
       this.state.emergencyScriptGivenAtMs = null;
       this.state.emergencyScriptSaidAtTurn = null;
       this.emergencyScript = { content: line, number: language === 'es' ? 'demostración' : 'demo', sentAt: this.ctx.now().getTime(), said: false, heard: '' };
+      this.noteScriptKeys();
       // then one offer of a message for the team, and the caller's goodbye ends the call (call quality Q9, 2026-11-18: the
       // call went on to booking and identity, past "ya está bien, gracias" and "hang up")
       const message = language === 'es' ? '¿Quiere que deje un mensaje para que el equipo le llame?' : 'Would you like me to take a message so the team can call you back?';
@@ -495,6 +497,7 @@ export class CallAgent {
       s.emergencyTransferSent = true;
       const line = EMERGENCY_LINES.transfer(language);
       this.emergencyScript = { content: line, number: language === 'es' ? 'equipo' : 'team', sentAt: this.ctx.now().getTime(), said: false, heard: '' };
+      this.noteScriptKeys();
       return [...this.emergencyLine(c, `Say calmly, in ${PACKS[language].name}, word for word: "${line}" Then say nothing more: the call is being put through.`),
         { type: 'transfer', uri: `tel:${route.number}`, afterMs: AFTER_EMERGENCY_SCRIPT_MS, quiet: true }];
     }
@@ -510,6 +513,7 @@ export class CallAgent {
     this.state.emergencyScriptGivenAtMs = null;
     this.state.emergencyScriptSaidAtTurn = null;
     this.emergencyScript = { content: line, number: route.hospital ? route.hospital.name : number, sentAt: this.ctx.now().getTime(), said: false, heard: '' };
+    this.noteScriptKeys();
     return this.emergencyLine(c, `Say calmly, in ${PACKS[language].name}, word for word: "${line}" Then say: "${language === 'es' ? `Si una persona está herida o en peligro, llame al ${number}.` : `If a person is hurt or in danger, call ${number}.`}"${offer} `
       + `Say the hospital once: never again unless they ask where to go. Do not give medical or first-aid advice, and do not book a routine visit for ${pet ?? 'this pet'}.`);
   }
@@ -528,6 +532,7 @@ export class CallAgent {
     const backup = c.route?.backup;
     const line = EMERGENCY_LINES.transferFailed(language, c.route?.number ?? null);
     this.emergencyScript = { content: line, number: language === 'es' ? 'urgente' : 'urgent', sentAt: this.ctx.now().getTime(), said: false, heard: '' };
+    this.noteScriptKeys();
     return this.emergencyLine(c, `Say calmly, in ${PACKS[language].name}, word for word: "${line}"`
       + (backup ? ` Only if they say they can't wait, say: "${EMERGENCY_LINES.cantWait(language, backup)}"` : '')
       + ' Say each of these once. Do not give medical advice.');
@@ -597,8 +602,18 @@ export class CallAgent {
   private noteScriptWords(instruction: string) {
     const quoted = instruction.split('"').filter((_, i) => i % 2 === 1).map((x) => x.trim()).filter(Boolean);
     this.state.emergencyScriptWords = quoted.length ? quoted.join(' ') : null;
-    this.state.emergencyScriptKeys = [...emergencyHospitalsOf(this.ctx.clinic.emergencies).map((h) => h.name), emergencyNumberFor(this.ctx.clinic, this.state.language)];
     this.state.emergencyScriptGivenAtMs = null;
+    this.noteScriptKeys();
+  }
+
+  /**
+   * What carries the script now, by its route (review pass 8): a hospital's route by the hospital's name or its phone
+   * number; the 911 route by the emergency number. The number for a person never lifts a hospital route's lock.
+   */
+  private noteScriptKeys() {
+    const key = this.emergencyScript?.number;
+    const hospital = key ? emergencyHospitalsOf(this.ctx.clinic.emergencies).find((h) => h.name === key) : undefined;
+    this.state.emergencyScriptKeys = hospital ? [hospital.name, hospital.phone.slice(-10)] : key ? [key] : [];
   }
 
   /** A clear no: the flag clears, the call books as usual with a note for the team, and the caller hears once what to do if it comes back. */

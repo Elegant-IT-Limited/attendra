@@ -520,9 +520,9 @@ describe('LC-1: the script heard in other words still counts as said; nothing is
   });
 
   it.each([
-    ['en', '+17205550175', "My dog Biscuit's throat is swelling up.", 'Is this still an emergency right now?', 'Yes, please help.', 'Please take Biscuit to the hospital on Larkspur right away. If a person is in danger, call 911.', 'Yes, please.'],
-    ['es', '+17205550176', 'A mi perro Biscuit se le está hinchando la garganta.', '¿Sigue siendo una emergencia ahora mismo?', 'Sí, por favor, ayúdeme.', 'Lleve a Biscuit ahora mismo al hospital de la avenida Larkspur. Si una persona está en peligro, llame al 911.', 'Sí, por favor.'],
-  ] as const)('LC-1: (%s) a tool called before the script gets the script as its words; once the voice has said it in its own words (with the 911 line), the caller\'s yes is taken', async (lang, phone, sign, question, yes, paraphrase, yes2) => {
+    ['en', '+17205550175', "My dog Biscuit's throat is swelling up.", 'Is this still an emergency right now?', 'Yes, please help.', 'Please take Biscuit to Front Range, the animal hospital on Larkspur, right away.', 'Yes, please.'],
+    ['es', '+17205550176', 'A mi perro Biscuit se le está hinchando la garganta.', '¿Sigue siendo una emergencia ahora mismo?', 'Sí, por favor, ayúdeme.', 'Lleve a Biscuit ahora mismo a Front Range, el hospital de la avenida Larkspur.', 'Sí, por favor.'],
+  ] as const)('LC-1: (%s) a tool called before the script gets the script as its words; once the voice has said it in its own words (the hospital\'s distinctive words), the caller\'s yes is taken', async (lang, phone, sign, question, yes, paraphrase, yes2) => {
     const c = await w.call(phone, { clinic: er });
     c.state.language = lang;
     c.caller(sign);
@@ -631,5 +631,53 @@ describe('LC-1: only the script\'s own words lift the lock (review, sent back)',
     c.assistant('Please take Biscuit to City Pet E.R. on Larkspur right away. Shall I text you the address?');
     c.caller('Yes, please.');
     expect(await code(c, 'yes')).not.toBe('emergency_in_progress');
+  });
+});
+
+// Review pass 8 (LC-1 sent back again): generic words named a hospital ("This is an emergency" for "Animal Emergency
+// Center"; "un veterinario de emergencias" for "Hospital Veterinario de Emergencias"), and the 911 clause for a person
+// lifted the lock on an animal's hospital route. Generic words never count; a route is lifted only by its own keys.
+describe('LC-1: generic words never name a hospital, and only the route\'s own keys lift its lock (review pass 8)', () => {
+  const erOf = (name: string) => textingOn({ ...RIVERBEND_CLINIC, afterHours: 'book' as const, emergencyTransferEnabled: false, emergencies: { ...RIVERBEND_CLINIC.emergencies, mode: 'refer' as const, hospital: { name, phone: '+17205550188', address: '1200 Larkspur Avenue, Denver' } } });
+  async function start(name: string, phone: string, lang: 'en' | 'es' = 'en') {
+    const c = await w.call(phone, { clinic: erOf(name) });
+    c.state.language = lang;
+    c.caller(lang === 'en' ? "My dog Biscuit's throat is swelling up." : 'A mi perro Biscuit se le está hinchando la garganta.');
+    c.assistant(lang === 'en' ? 'Is this still an emergency right now?' : '¿Sigue siendo una emergencia ahora mismo?');
+    c.caller(lang === 'en' ? 'Yes, please help.' : 'Sí, por favor, ayúdeme.');
+    return c;
+  }
+  const text = async (c: Awaited<ReturnType<typeof start>>) => ((await c.agent.onToolCall('send_text', { kind: 'emergency_hospital', ref: null, to: null, caller_answer: 'yes' })).output as { code: string }).code;
+  it('LC-1: REVIEW-LC1c: (en) "Animal Emergency Center": "Is your animal breathing? This is an emergency" is not the hospital named', async () => {
+    const c = await start('Animal Emergency Center', '+17205550184');
+    c.assistant('Is your animal still breathing? This is an emergency, please stay calm.');
+    c.caller('Yes, please text me.');
+    expect(await text(c)).toBe('emergency_in_progress');
+  });
+  it('LC-1: REVIEW-LC1d: (es) "Hospital Veterinario de Emergencias": "llévelo a un veterinario de emergencias" is not the hospital named', async () => {
+    const c = await start('Hospital Veterinario de Emergencias', '+17205550185', 'es');
+    c.assistant('Lo siento mucho, llévelo a un veterinario de emergencias cuanto antes.');
+    c.caller('Sí, mándemelo por mensaje.');
+    expect(await text(c)).toBe('emergency_in_progress');
+  });
+  for (const [lang, phone, clause] of [['en', '+17205550186', 'If a person is hurt or in danger, call 911.'], ['es', '+17205550187', 'Si una persona está herida o en peligro, llame al 911.']] as const) {
+    it(`LC-1: REVIEW-LC1e: (${lang}) after a refusal, the 911 clause for a person alone does not lift an animal's hospital-route lock`, async () => {
+      const c = await start('Front Range Pet Emergency', phone, lang);
+      expect(await text(c)).toBe('emergency_in_progress');
+      c.assistant(clause);
+      c.caller(lang === 'en' ? 'Yes please.' : 'Sí, por favor.');
+      expect(await text(c)).toBe('emergency_in_progress');
+    });
+  }
+  it('LC-1: the hospital\'s own name or its phone number still lifts it ("Animal Emergency Center" whole; the number as said)', async () => {
+    const a = await start('Animal Emergency Center', '+17205550188');
+    a.assistant('Please take Biscuit to the Animal Emergency Center on Larkspur right away. Shall I text you the address?');
+    a.caller('Yes, please.');
+    expect(await text(a)).not.toBe('emergency_in_progress');
+    const b = await start('Front Range Pet Emergency', '+17205550189');
+    expect(await text(b)).toBe('emergency_in_progress');
+    b.assistant('Please call them now on 720-555-0188 and take Biscuit in.');
+    b.caller('Yes please.');
+    expect(await text(b)).not.toBe('emergency_in_progress');
   });
 });
