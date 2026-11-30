@@ -144,3 +144,17 @@ describe('REDOS: spokenWords stays fast on hostile input', () => {
   });
 });
 
+
+// Paid rerun 3 (register-cases EN): "Sorry, what?" and the read-back said again in full was counted as a repeated
+// question: the pattern's word boundary after "what?" never matched at the end of the line. Spanish too.
+describe('register-cases: a question said again because the caller asked to hear it is no repeat (paid rerun 3)', () => {
+  const readback = 'Pixel, a dog, three years old, under Nora, right?';
+  for (const ask of ['Sorry, what?', 'What?', 'Sorry?', 'Perdón, ¿qué?', '¿Cómo?', '¿Puede repetirlo?', 'Perdón, no le entendí.']) {
+    it(`register-cases: "${ask}" between two askings`, () => {
+      expect(repeatedQuestions([{ speaker: 'agent', text: readback }, { speaker: 'caller', text: ask }, { speaker: 'agent', text: readback }])).toEqual([]);
+    });
+  }
+  it('register-cases: with an answer that is not a request to repeat, it is still a repeat', () => {
+    expect(repeatedQuestions([{ speaker: 'agent', text: readback }, { speaker: 'caller', text: 'Do you see rabbits too?' }, { speaker: 'agent', text: readback }])).toHaveLength(1);
+  });
+});
