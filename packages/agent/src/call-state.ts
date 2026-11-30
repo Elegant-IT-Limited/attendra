@@ -59,6 +59,8 @@ export interface ConfirmWrite {
   key: string;
   // The read-back as the caller heard it.
   readback: string;
+  // The read-back once more, shorter, after an answer that was not a yes.
+  short: string;
   // "And do you still want me to …?": asked once when the call turned to something else before the answer (R4).
   stillAsk: string;
   // The call's clock when it was read back: the caller's answer is what they say after it.
