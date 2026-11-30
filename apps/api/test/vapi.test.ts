@@ -182,6 +182,9 @@ describe('Vapi per location (provisioning)', () => {
   it('G4: POST .../vapi/sync sends the assistant only when it changed, never the number, and refuses a location not on Vapi', async () => {
     // the deploy's re-sync (the cloud's deploy.sh, step 5c): new code changes what the assistant is built from, with no
     // settings save to set off the automatic update. A change made straight in the database stands in for that.
+    // TamalList runs this test without the ones above it, so it makes the assistant and number and switches over itself.
+    if (!(await vapiState()).vapi?.phoneNumberId) expect((await api.request('PUT', `${P}/clinics/${C}/vapi`, { body: {}, authorization: auth })).statusCode).toBe(200);
+    if ((await vapiState()).engine !== 'vapi') expect((await api.request('PUT', `${P}/clinics/${C}/voice-engine`, { body: { engine: 'vapi' }, authorization: auth })).statusCode).toBe(200);
     expect((await vapiState()).engine).toBe('vapi');
     await api.t.owner.execute(sql`update clinics set config = jsonb_set(config, '{greeting}', to_jsonb(${'Thanks for calling Maple Street Family Medicine, this is the AI assistant, new since a deploy. How can I help?'}::text)) where id = ${C}`);
     expect((await api.request('GET', `${P}/clinics/${C}/vapi`, { authorization: auth })).json().inSync).toBe(false);
