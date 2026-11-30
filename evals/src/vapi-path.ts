@@ -103,6 +103,8 @@ export const VAPI_PATH_SCENARIOS = [
   'vet-S1-settle-first-one-question', 'vet-es-S1-settle-first-one-question', 'vet-CF1-no-to-swap-settles-it', 'vet-es-CF1-no-to-swap-settles-it', 'vet-S1-clinic-question-no-number-question', 'vet-es-S1-clinic-question-no-number-question', 'vet-S2-age-in-words', 'vet-es-S2-age-in-words', 'vet-S3-medical-no-not-offered-again', 'vet-es-S3-medical-no-not-offered-again',
   // review pass 2 of the confirm rule (2026-11-30): fragments, common yeses, a goodbye, writes in the turn they are asked
   'vet-S3-goodbye-is-no-yes', 'vet-CF2-refill-same-turn', 'vet-CF2-text-unasked', 'vet-CF2-callback-first-yes', 'vet-CF2-fragment-mm', 'vet-CF2-fragment-um', 'vet-es-CF2-fragment-perdon', 'vet-CF2-yes-but-reasked', 'vet-es-CF2-si-pero-reasked', 'vet-CF2-yes-no-problem', 'vet-es-CF2-si-no-hay-problema', 'vet-CF2-sure-why-not', 'vet-CF2-propose-commit-same-turn', 'vet-CF2-old-readback', 'vet-es-S3-goodbye-is-no-yes',
+  // paid rerun 2: "the first one" from the visits listed
+  'vet-T3-cancel-the-first-one', 'vet-es-T3-cancel-the-first-one',
 ] as const;
 
 export interface VapiPathResult { id: string; passed: boolean; failures: string[]; outcome: string; ms: number }
