@@ -130,12 +130,19 @@ describe('T4-vad-review: ordinary talk is never a late turn end', () => {
 
 // CodeQL js/polynomial-redos (CI on #194–#197): the redaction marker check ran in polynomial time on many '['
 describe('REDOS: spokenWords stays fast on hostile input', () => {
-  it('REDOS: "[" repeated 50,000 times then "x" is counted in under 50 ms, and the markers are still found', async () => {
+  it('REDOS: "[" repeated 50,000 times then "x" is counted in under 50 ms at its fastest of 5 runs, and the markers are still found (FLK-16)', async () => {
     const { spokenWords } = await import('../src/call-markers');
-    const t0 = performance.now();
-    spokenWords('['.repeat(50_000) + 'x');
-    spokenWords('removed]'.repeat(10_000));
-    expect(performance.now() - t0).toBeLessThan(50);
+    const hostile = () => { spokenWords('['.repeat(50_000) + 'x'); spokenWords('removed]'.repeat(10_000)); };
+    // one cold sample on the deploy gate's single shared CPU took over 50 ms (FLK-16); the fastest of 5 warm runs still
+    // shows the polynomial regex this replaced, which took seconds
+    hostile();
+    let fastest = Infinity;
+    for (let i = 0; i < 5; i++) {
+      const t0 = performance.now();
+      hostile();
+      fastest = Math.min(fastest, performance.now() - t0);
+    }
+    expect(fastest).toBeLessThan(50);
     expect(spokenWords('removed] then [SSN removed]')).toBeUndefined();
     expect(spokenWords('It is [card number removed], thanks')).toBeUndefined();
     expect(spokenWords('[SSN removed]')).toBeUndefined();
