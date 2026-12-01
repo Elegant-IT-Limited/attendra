@@ -125,8 +125,11 @@ export function sameQuestion(a: string, b: string): boolean {
   return x.length >= 12 && x === y;
 }
 
-/** The caller asked to hear it again ("say that again", "sorry?"): a question asked again after that is no repeat. */
-const ASKED_TO_REPEAT = /\b(again|repeat|what\?|sorry\?|pardon|didn't catch|did not catch|say that)\b/;
+/**
+ * The caller asked to hear it again ("say that again", "sorry, what?", "perdón, ¿qué?"): a question asked again after that
+ * is no repeat. ("what?" ends the line: no word boundary after its "?", paid rerun 3.)
+ */
+const ASKED_TO_REPEAT = /\b(?:again|repeat|repet\w*|pardon|didn't catch|did not catch|say that|otra vez|perd[oó]n|no (?:le |lo |la )?(?:entend|o[ií]))|(?:\bwhat|\bsorry|(?<!por )qu[eé]|c[oó]mo)\?/;
 
 /**
  * Each time the assistant asked a question it had already asked, with the caller speaking in between: the first asking

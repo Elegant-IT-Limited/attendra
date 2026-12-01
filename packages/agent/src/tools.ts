@@ -5,7 +5,7 @@ import {
   fold, industryPack, isOpen, isPetEmergency, LANGUAGES, normalise, localParts, matchesSpecialty, toMinutes, type Messenger, PACKS, parseDob, parsePetBirth, saidGoodbye, samePhone,
   type PatientDirectory, inProviderOrder, providerFacts, providerOrderAsked, resolveTransfer, type SchedulerAdapter, seesAge, type Slot, speakSlot, specialtyFacts, type TaskQueue,
   toolArgsFor, type ToolName, BOOKING_LEAD_MINUTES, bookingPolicy, callFacts, earliestStart, lastBookableDate, todaysHoursLine, visitTypeFacts, currentOffers, requestTopicFacts, weekHours, zonedInstant, dayShift, offerTimesLine,
-  bookableWindows, emergencyHospitalsOf, hospitalNow, hoursSummary, textAskOf, textRoute, textSituationOf, type AskedTextKind, type TextSource, type NearDirection, type Provider, type SmsTemplate, textableNumber, textingOf, bookingOf, seesAnimal, soundsLike, usualProviderOf, awayOn, specialDayOf, weekdayOf, windowsOnDate,
+  bookableWindows, emergencyHospitalsOf, hospitalNow, hoursSummary, textAskOf, textRoute, textSituationOf, type AskedTextKind, type TextSource, type NearDirection, type Provider, type SmsTemplate, textableNumber, textingOf, bookingOf, seesAnimal, listsAnimals, animalsAsked, soundsLike, usualProviderOf, awayOn, specialDayOf, weekdayOf, windowsOnDate,
 } from '@attendra/core';
 import type { Logger } from '@attendra/observability';
 import { createHash } from 'node:crypto';
@@ -19,7 +19,7 @@ import { householdNames } from './flow/voice-tools';
 import type { CallState } from './call-state';
 import { answerForAsked, answersFromFaqs, asksIfOffered } from './knowledge';
 import { askedVisitWords, asksWhatVisits, bookableVisits, closestVisits, visitChoicesIn, visitSharesTopic } from './visit-offer';
-import { asksAboutTraining, asksAboutVets, asksEmergencyHandling, asksWhichVet, offersCallback, requestHeldForPrivacy, saysTextsNotArriving, textsNotArrivingNote, withoutMeaningAsk } from './flow/guards';
+import { namedIn, asksAboutTraining, asksAboutVets, asksEmergencyHandling, asksWhichVet, offersCallback, requestHeldForPrivacy, saysTextsNotArriving, textsNotArrivingNote, withoutMeaningAsk } from './flow/guards';
 import { ordinalIn, type UpcomingVisit, visitChangedLine, visitMeant, vetsNamedIn, whichVisitLine, whichVisitShort } from './flow/visit-pick';
 import { outOfScopeLine } from '@attendra/knowledge/scope';
 
@@ -457,8 +457,14 @@ function stillWantAsk(lang: CallState['language'], r: string): string {
 function withAsk(result: ToolResult, ask: string): ToolResult {
   const key = typeof result.data.spoken === 'string' ? 'spoken' : typeof result.data.say_as === 'string' ? 'say_as' : null;
   const words = key ? { [key]: joinSaid(String(result.data[key]), ask) } : {};
+  // the one question: no_answer's offer of a call back gives way to it too (final paid run: with a callback waiting, the
+  // voice went to the booking's number question instead and never asked about the callback again)
+  // and a text offer (paid rerun 3: "Vale" to the hours answer sent a text the voice never offered aloud)
+  const data = { ...result.data };
+  delete data.no_answer;
+  delete data.text_offer;
   // no words of its own (facts only): the voice answers from the facts first, then asks it (answer_first)
-  return { ...result, data: { ...result.data, ...words, ...(key ? {} : { then_ask: ask, answer_first: true }) } };
+  return { ...result, data: { ...data, ...words, ...(key ? {} : { then_ask: ask, answer_first: true }) } };
 }
 
 /**
@@ -749,6 +755,31 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
   if (trade.identity === 'pet' && flagged && flagged.kind !== 'borderline' && (flagged.stage === 'flagged' || flagged.stage === 'asked') && WAITS_FOR_ANSWER.has(name)
     && aboutPetInDanger(name, parsed.data as Record<string, unknown>, state, flagged.pet)) {
     return refuse('pet_flagged', EMERGENCY_LINES.question(state.language));
+  }
+  // the emergency script first, in full: while it is unsaid, any tool (a text, a question, a request, a transfer) gets the
+  // script's own words as its result, so a tool's line is never spoken in its place (final paid run: send_text's offer
+  // was said and the hospital never was). Ending the call is the staff's and the rules' own step
+  // (given as a tool's words and spoken since, with its own words in it: the hospital or the emergency number; "Okay, one
+  // moment." is not the script; review, LC-1)
+  const given = state.emergencyScriptGivenAtMs;
+  if (state.emergencyLocked && !state.emergencyScriptSaid && given !== null
+    && state.turns.some((t) => t.speaker === 'agent' && t.startMs >= given && state.emergencyScriptKeys.some((k) => namedIn(t.text, k)))) {
+    state.emergencyScriptSaid = true;
+    state.emergencyScriptSaidAtTurn = state.turns.length - 1;
+  }
+  if (state.emergencyLocked && !state.emergencyScriptSaid && state.emergencyScriptWords && name !== 'end_call') {
+    state.emergencyScriptGivenAtMs ??= state.lastMs();
+    return refuse('emergency_in_progress', state.emergencyScriptWords);
+  }
+  // a request for the team waiting for its yes needs nobody found: a lookup of the caller with nothing they said gets that
+  // request's question instead (LC-2: after a question about the hours, the live voice asked the visit's number question,
+  // looked the caller up and asked which pet, every run, and the callback was lost)
+  const waiting = state.confirmWrite;
+  if (name === 'verify_caller' && waiting?.kind === 'request' && !state.emergencyLocked
+    && ['phone', 'pet_name', 'owner_name', 'phone_last4', 'full_name', 'date_of_birth'].every((k) => !String((parsed.data as Record<string, unknown>)[k] ?? '').trim())) {
+    waiting.askedAtMs = state.lastMs();
+    waiting.stillAsked = true;
+    return refuse('ask_readback_again', waiting.stillAsk);
   }
   if (state.emergencyLocked && !EMERGENCY_ALLOWED.has(name)) {
     if (trade.identity !== 'pet') return refuse('emergency_in_progress', PACKS[state.language].tool.callIfEmergency({ number: emergencyNumberFor(ctx.clinic, state.language) }));
@@ -1093,7 +1124,12 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
       // the day comes from the model as YYYY-MM-DD ("13/02" is the model's to read as a date; REV-7), checked here
       const dayAsked = vetsAsked && typeof args.date === 'string' && !impossibleDate(args.date) ? args.date : null;
       const inThatDay = dayAsked ? people.filter((p) => bookableWindows(clinic, p, dayAsked).windows.length > 0 && !awayOn(p, dayAsked)) : null;
-      const vetsLine = inThatDay
+      // "Do you see rabbits too?": the vets listed for that animal, when the clinic has no answer of its own (final paid run)
+      const animals = !answer ? [...new Set(animalsAsked(asked))] : [];
+      const forAnimals = animals.length ? people.filter((p) => listsAnimals(p) && animals.some((a) => seesAnimal(p, a))) : [];
+      const vetsLine = forAnimals.length
+        ? PACKS[lang].vetsForAnimals({ animals: animals.join(lang === 'es' ? ' y ' : ' and '), vets: forAnimals.map((p) => providerName(p, lang)) })
+        : inThatDay
         ? PACKS[lang].vetsOnDay({ day: PACKS[lang].fullDay(dayAsked!), vets: inThatDay.map((p) => providerName(p, lang)), pets: trade.identity === 'pet' })
         : vetsAsked && people.length
         ? PACKS[lang].vetsAnswer({ vets: people.map((p) => ({ name: providerName(p, lang), specialty: p.specialty ?? null, credentials: p.credentials ?? [] })), credentialsAsked: /qualif|credential|certif|degree|trained|training|titulo|cualificacion|formacion/.test(normalise(asked)), pets: trade.identity === 'pet' })
@@ -1156,7 +1192,9 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
           ...(visitsLine ? { visits_answer: visitsLine } : {}),
           ...(vetsLine && !visitsLine ? { spoken: vetsLine} : {}),
           ...(visitsLine ? { }
-            : !answer && !passages.length && !vetsLine ? { no_answer: true } : {}),
+            // the address or the hours asked for are in these facts (final paid run: "¿Cuál es la dirección?" matched no
+            // English answer of the clinic's, and no_answer sent the voice to the booking's number question)
+            : !answer && !passages.length && !vetsLine && !asksWhere(asked) && !asksHours(asked) ? { no_answer: true } : {}),
         },
       };
     }
