@@ -14,7 +14,7 @@ turns:
     reply: "Welcome, Priya. I've added Max. For a new patient exam I can offer {offered.0}, or {offered.1}."
     delegate:
       - verify_caller: { owner_name: Priya Raman, pet_name: Max }
-      - register_patient: { pet_name: Max, owner_name: Priya Raman, species: dog, sex: male, birthday_or_age: "about 3" }
+      - register_patient: { pet_name: Max, owner_name: Priya Raman, species: dog, species_said: "a dog", sex: male, sex_said: "him", birthday_or_age: "about 3", age_said: "about three" }
       - find_slots: { visit_type_id: vt_new, provider_id: null, from_date: null, part_of_day: any }
   - caller: The first one.
     reply: "Just to confirm: {readback}. Is that right?"

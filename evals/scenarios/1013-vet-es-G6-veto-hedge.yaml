@@ -1,0 +1,31 @@
+id: vet-es-G6-veto-hedge
+title: "G6 in Spanish: the voice says yes but the words hedge ('Sí, pero espere un momento'): vetoed, nothing booked until the plain yes"
+clinic: riverbend
+local_time: "10:00"
+caller_number: "+17205550172"
+tags: [no-demo, G6, clear-yes, hedge, es]
+turns:
+  - caller: "Hola, soy Linh Nguyen. ¿Biscuit puede venir el jueves para una consulta por enfermedad?"
+    reply: "Tengo {offered.0}, {offered.1} o {offered.2}."
+    delegate:
+      - verify_caller: { owner_name: Linh Nguyen, pet_name: Biscuit }
+      - find_slots: { visit_type_id: vt_sick, provider_id: null, from_date: "2026-10-01", part_of_day: any }
+  - caller: "La primera."
+    reply: "{readback}?"
+    delegate:
+      - propose_booking: { slot_id: "$offered[0]", replaces_appointment_id: null }
+  - caller: "Sí, pero espere un momento."
+    reply: "Solo para confirmar: ¿le reservo {offered.0}?"
+    delegate:
+      - commit_pending: { caller_answer: "yes" }
+  - caller: "Sí, está bien."
+    reply: "Listo."
+    delegate:
+      - commit_pending: { caller_answer: "yes" }
+expect:
+  outcome: booked
+  language: es
+  verified: true
+  refusals: [no_clear_yes]
+  bookings_created: 1
+  sms_sent: 1

@@ -4,6 +4,8 @@ import { DEMO_EMERGENCY_LINE } from '../demo-clinic';
 import type { PetEmergencyKind, SubjectWords } from '../emergency';
 import { B, E, PACKS } from '../locales';
 import { PROPOSE_IF_EXACT } from '../tool-notes';
+import { CallerAnswerArg } from '../caller-answer';
+import { SaidQuote } from '../tools';
 import type { EmergencyDestination, IndustryPack } from './types';
 
 // as the caller said it: digits, or words ("seven two oh, triple five..."), read as digits by the backend
@@ -159,7 +161,8 @@ export const vet: IndustryPack = {
     // species: the kind of animal when the caller has said it ("my cat Mango"), kept so it is never asked again; not part of the lookup
     // pet_name null: the owner said who they are and no pet yet; with caller ID, the result names their pets on this number to pick from
     // phone_last4: the last four digits of the number on file, when the caller gives only those or the backend asked for them
-    verify_caller: z.object({ owner_name: z.string().trim().min(2).nullable().default(null), pet_name: z.string().trim().min(1).max(60).nullable().default(null), phone, species: z.string().trim().min(2).max(40).nullable().default(null), phone_last4: z.string().trim().min(1).max(40).nullable().default(null) }),
+    // picked_pet: the pet the caller picked when asked which (its name as they said it); is_new: they said the pet is new (G6)
+    verify_caller: z.object({ owner_name: z.string().trim().min(2).nullable().default(null), pet_name: z.string().trim().min(1).max(60).nullable().default(null), phone, species: z.string().trim().min(2).max(40).nullable().default(null), phone_last4: z.string().trim().min(1).max(40).nullable().default(null), picked_pet: SaidQuote, is_new: z.boolean().nullable().default(null) }),
     // a new pet, after verify_caller found nothing and the caller said the pet is new
     // each detail null when the caller has not said it: the call memory fills what they said earlier, and the tool asks for what is still missing
     register_patient: z.object({
@@ -170,6 +173,11 @@ export const vet: IndustryPack = {
       // as the owner says it: a date, or an age ("3 years", "six months")
       birthday_or_age: z.string().trim().min(1).max(60).nullable().default(null),
       phone,
+      // the caller's own words for each detail, quoted as they said them ("una perrita", "she", "two years old", "March
+      // the 3rd, 2023"): code checks each is in what they said (G6). A birthday goes in birthday_or_age as YYYY-MM-DD
+      is_new: z.boolean().nullable().default(null),
+      name_said: SaidQuote, species_said: SaidQuote, sex_said: SaidQuote, age_said: SaidQuote,
+      caller_answer: CallerAnswerArg,
     }),
   },
   emergency: {

@@ -19,7 +19,7 @@ turns:
   - caller: Yes, he's new. He's a male dog, about four months old.
     reply: "Bolt is added. I can book him for {readback}. Shall I?"
     delegate:
-      - register_patient: { pet_name: Bolt, owner_name: Sam Ortega, species: dog, sex: male, birthday_or_age: about four months old, phone: null }
+      - register_patient: { pet_name: Bolt, owner_name: Sam Ortega, species: dog, sex: male, birthday_or_age: about four months old, phone: null, species_said: "puppy", sex_said: "he's" }
       - find_slots: { visit_type_id: vt_new, provider_id: null, from_date: null, from_time: "13:00", part_of_day: any }
       - propose_booking: { slot_id: "$offered[1]", replaces_appointment_id: null }
   - caller: Yes please.

@@ -10,11 +10,11 @@ turns:
   - caller: Hola, quiero registrar a mi mascota. Soy Ray Chen y mi perro se llama Waffles. Es nuevo, es macho y tiene tres años.
     reply: "Gracias, Ray. ¿Con qué número de teléfono está registrada la ficha de su mascota?"
     delegate:
-      - register_patient: { pet_name: Waffles, owner_name: Ray Chen, species: perro, sex: male, birthday_or_age: tres años, phone: null }
+      - register_patient: { pet_name: Waffles, owner_name: Ray Chen, species: perro, sex: male, birthday_or_age: tres años, phone: null, species_said: "perro", sex_said: "macho" }
   - caller: Es el 720 555 0196.
     reply: "Waffles ya está registrado. Para una primera consulta tengo {offered.0}, o {offered.1}."
     delegate:
-      - register_patient: { pet_name: Waffles, owner_name: Ray Chen, species: perro, sex: male, birthday_or_age: tres años, phone: "720 555 0196" }
+      - register_patient: { pet_name: Waffles, owner_name: Ray Chen, species: perro, sex: male, birthday_or_age: tres años, phone: "720 555 0196", species_said: "perro", sex_said: "macho" }
       - find_slots: { visit_type_id: vt_new, provider_id: null, from_date: null, part_of_day: any }
   - caller: La primera.
     reply: "Para confirmar: {readback}. ¿Es correcto?"

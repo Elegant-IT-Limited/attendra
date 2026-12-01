@@ -12,11 +12,11 @@ turns:
   - caller: He's a boy.
     reply: "{the next question}"
     delegate:
-      - register_patient: { pet_name: Pixel, owner_name: Corin Vale, species: dog, sex: male, birthday_or_age: null, phone: null }
+      - register_patient: { pet_name: Pixel, owner_name: Corin Vale, species: dog, sex: male, birthday_or_age: null, phone: null, species_said: "dog", sex_said: "He's" }
   - caller: He's three years old.
     reply: "Pixel is registered."
     delegate:
-      - register_patient: { pet_name: Pixel, owner_name: Corin Vale, species: dog, sex: male, birthday_or_age: three years, phone: null }
+      - register_patient: { pet_name: Pixel, owner_name: Corin Vale, species: dog, sex: male, birthday_or_age: three years, phone: null, species_said: "dog", sex_said: "He's" }
 expect:
   outcome: abandoned
   verified: true

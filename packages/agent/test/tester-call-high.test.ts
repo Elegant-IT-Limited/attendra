@@ -109,17 +109,29 @@ describe('T10: one registration question at a time', () => {
 });
 
 describe('T11: a fragment in another language is confirmed before it is used', () => {
-  it('T11: "Es Sunny." on an English call is asked back ("Sunny is the pet\'s name, right?") before the pet is added', async () => {
+  // G6 (2026-11-29): the name is checked as a quote of the caller's words, in any language, on both paths alike (replay
+  // 1201: Vapi asked "Es Clover" back and path A did not); the registration's own read-back is phase C's (CF1)
+  it('T11: "Es Sunny." on an English call carries the name: it is the caller\'s word, so the pet is added (G6)', async () => {
     const c = await w.call('+13035550174', { clinic });
     c.caller("Hi, I'm Corin Vale. I'd like to add a new dog, a girl, about one year old.");
     c.assistant("What is your dog's name?");
     c.caller('Es Sunny.');
-    const out = await c.delegate([{ tool: 'register_patient', args: { pet_name: 'Sunny', owner_name: 'Corin Vale', species: 'dog', sex: 'female', birthday_or_age: 'about one year', phone: null } }]);
+    const out = await c.delegate([{ tool: 'register_patient', args: { pet_name: 'Sunny', name_said: 'Sunny', owner_name: 'Corin Vale', species: 'dog', sex: 'female', sex_said: 'a girl', birthday_or_age: 'about one year', phone: null } }]);
+    expect(out.errors).toEqual([null]);
+  });
+
+  it('T11: a name the caller never said ("Sonny" for "Es Sunny.") is asked back ("Sonny is the pet\'s name, right?") and used on a yes', async () => {
+    const c = await w.call('+13035550176', { clinic });
+    c.caller("Hi, I'm Corin Vale. I'd like to add a new dog, a girl, about one year old.");
+    c.assistant("What is your dog's name?");
+    c.caller('Es Sunny.');
+    const out = await c.delegate([{ tool: 'register_patient', args: { pet_name: 'Sonny', name_said: 'Sonny', owner_name: 'Corin Vale', species: 'dog', sex: 'female', sex_said: 'a girl', birthday_or_age: 'about one year', phone: null } }]);
     expect(out.errors).toEqual(['confirm_pet_name']);
-    expect(said(out)).toContain("Sunny is the pet's name, right?");
+    expect(said(out)).toContain("Sonny is the pet's name, right?");
     expect(c.state.verifiedPatient).toBeNull();
+    c.assistant("Sonny is the pet's name, right?");
     c.caller('Yes.');
-    const added = await c.delegate([{ tool: 'register_patient', args: { pet_name: 'Sunny', owner_name: 'Corin Vale', species: 'dog', sex: 'female', birthday_or_age: 'about one year', phone: null } }]);
+    const added = await c.delegate([{ tool: 'register_patient', args: { pet_name: 'Sonny', name_said: 'Sonny', owner_name: 'Corin Vale', species: 'dog', sex: 'female', sex_said: 'a girl', birthday_or_age: 'about one year', phone: null } }]);
     expect(added.errors).toEqual([null]);
   });
 
@@ -153,7 +165,10 @@ describe('T12: find_slots takes the argument shapes voice models send', () => {
     shapes.push(s);
   }
 
-  it('T12: none of the shapes is invalid_arguments, and the vet named instead of an id is that vet', async () => {
+  // G6 (2026-11-29): days and times are never read from words here any more. A day in words comes back as date_not_iso
+  // (a time in words as time_not_iso) with the date table, so the next call passes YYYY-MM-DD and HH:MM; never
+  // invalid_arguments, which the voice could only guess at
+  it('T12: none of the shapes is invalid_arguments: a day or time in words gets the date table, and the vet named instead of an id is that vet', async () => {
     const c = await w.call('+17205550172', { clinic });
     c.caller('Hi, Linh Nguyen, for Biscuit.');
     await c.delegate([{ tool: 'verify_caller', args: { owner_name: 'Linh Nguyen', pet_name: 'Biscuit' } }]);
@@ -161,76 +176,34 @@ describe('T12: find_slots takes the argument shapes voice models send', () => {
     for (const s of shapes) {
       const out = await c.delegate([{ tool: 'find_slots', args: s }]);
       if (out.errors[0] === 'invalid_arguments') bad.push(`${JSON.stringify(s)} -> ${JSON.stringify(out.results[0]!.data.invalid_fields)}`);
+      if (out.errors[0] === 'date_not_iso') expect((out.results[0]!.data.days as { date: string }[])[0]!.date).toBe('2026-09-28');
     }
     expect(bad).toEqual([]);
     expect((slotArgsAsMeant({ visit_type_id: 'vt_sick', provider_id: 'Dr. Ruiz' }, clinic) as { provider_id: unknown }).provider_id).toBe('prov_ruiz');
-    expect((slotArgsAsMeant({ visit_type_id: 'vt_sick', from_date: 'tomorrow' }, clinic, new Date('2026-09-28T16:00:00Z')) as { from_date: unknown }).from_date).toBe('2026-09-29');
   });
 });
 
-describe('T12-live: a day said with a part of day or a time is read as both', () => {
-  const now = new Date('2026-09-28T16:00:00Z');
-  const meant = (from_date: string, part_of_day: unknown = null) => slotArgsAsMeant({ visit_type_id: 'vt_sick', provider_id: null, from_date, part_of_day }, clinic, now) as Record<string, unknown>;
-  const day = (words: string) => meant(words).from_date;
-
-  it('T12-live: the date part is taken, and part_of_day filled from the words when it was left out (EN/ES)', () => {
-    expect(meant('tomorrow morning')).toMatchObject({ from_date: '2026-09-29', part_of_day: 'morning' });
-    expect(meant('tomorrow afternoon')).toMatchObject({ from_date: '2026-09-29', part_of_day: 'afternoon' });
-    expect(meant('Friday morning')).toMatchObject({ from_date: day('Friday'), part_of_day: 'morning' });
-    expect(meant('next Tuesday at 3')).toMatchObject({ from_date: day('next Tuesday'), from_time: '15:00', time_mode: 'at' });
-    expect(meant('this evening')).toMatchObject({ from_date: '2026-09-28', part_of_day: 'afternoon' });
-    expect(meant('mañana por la mañana')).toMatchObject({ from_date: '2026-09-29', part_of_day: 'morning' });
-    expect(meant('el viernes por la tarde')).toMatchObject({ from_date: day('el viernes'), part_of_day: 'afternoon' });
-    expect(meant('pasado mañana')).toMatchObject({ from_date: '2026-09-30', part_of_day: 'any' });
-    expect(meant('tomorrow morning', 'any')).toMatchObject({ from_date: '2026-09-29', part_of_day: 'morning' });
-    // a part of day the model gave is kept
-    expect(meant('tomorrow morning', 'afternoon')).toMatchObject({ from_date: '2026-09-29', part_of_day: 'afternoon' });
+describe('T12-live: a day said with a part of day or a time comes back for its date (G6)', () => {
+  it('T12-live: from_date "tomorrow morning" (the live call) gets the date table, never invalid_arguments; the date then finds tomorrow morning (EN/ES)', async () => {
+    for (const words of ['tomorrow morning', 'mañana por la mañana']) {
+      const c = await w.call('+17205550172', { clinic });
+      c.caller('Hi, Linh Nguyen. Can Biscuit come in tomorrow morning for a sick visit?');
+      await c.delegate([{ tool: 'verify_caller', args: { owner_name: 'Linh Nguyen', pet_name: 'Biscuit' } }]);
+      const out = await c.delegate([{ tool: 'find_slots', args: { visit_type_id: 'vt_sick', provider_id: null, provider_gender: null, specialty: null, from_date: words, part_of_day: 'morning', from_time: null, time_mode: 'earliest', propose_if_exact: null } }]);
+      expect(out.errors, words).toEqual(['date_not_iso']);
+      expect(out.results[0]!.data.days).toEqual(expect.arrayContaining([{ date: '2026-09-29', day: 'Tuesday, September 29' }]));
+      const again = await c.delegate([{ tool: 'find_slots', args: { visit_type_id: 'vt_sick', provider_id: null, from_date: '2026-09-29', part_of_day: 'morning' } }]);
+      expect(again.errors).toEqual([null]);
+      expect(JSON.stringify(again.results[0]!.data.slots)).toContain('September 29');
+    }
   });
 
-  it('T12-noon: noon, midday or lunchtime with the day is 12:00, and the afternoon only when part_of_day was left out (EN/ES)', () => {
-    expect(meant('tomorrow at noon')).toMatchObject({ from_date: '2026-09-29', from_time: '12:00', time_mode: 'at', part_of_day: 'afternoon' });
-    expect(meant('tomorrow noon')).toMatchObject({ from_date: '2026-09-29', from_time: '12:00', time_mode: 'at', part_of_day: 'afternoon' });
-    expect(meant('Friday midday')).toMatchObject({ from_date: day('Friday'), from_time: '12:00', part_of_day: 'afternoon' });
-    expect(meant('tomorrow around lunchtime')).toMatchObject({ from_date: '2026-09-29', from_time: '12:00', time_mode: 'around', part_of_day: 'afternoon' });
-    expect(meant('mañana al mediodía')).toMatchObject({ from_date: '2026-09-29', from_time: '12:00', time_mode: 'at', part_of_day: 'afternoon' });
-    expect(meant('el viernes a mediodía')).toMatchObject({ from_date: day('el viernes'), from_time: '12:00', part_of_day: 'afternoon' });
-    // the model's own part of day, "any" included, is kept
-    expect(meant('tomorrow at noon', 'any')).toMatchObject({ from_date: '2026-09-29', from_time: '12:00', part_of_day: 'any' });
-    expect(meant('tomorrow at noon', 'morning')).toMatchObject({ from_date: '2026-09-29', from_time: '12:00', part_of_day: 'morning' });
-  });
-
-  it('T12-hours: a bare hour is read against the clinic\'s hours that day; both or neither keeps the default (1 to 7 pm)', () => {
-    const at = (words: string, hours?: Record<string, { open: string; close: string }[]>) =>
-      slotArgsAsMeant({ visit_type_id: 'vt_sick', provider_id: null, from_date: words, part_of_day: null }, hours ? { ...clinic, hours: { ...clinic.hours, ...hours } } : clinic, now) as Record<string, unknown>;
-    // Riverbend: 8 to 6 on weekdays, 9 to 1 on Saturday
-    expect(at('tomorrow at 3')).toMatchObject({ from_date: '2026-09-29', from_time: '15:00' });
-    expect(at('Saturday at 10')).toMatchObject({ from_date: '2026-10-03', from_time: '10:00' });
-    expect(at('tomorrow at 7', { 2: [{ open: '07:00', close: '15:00' }] })).toMatchObject({ from_date: '2026-09-29', from_time: '07:00' });
-    expect(at('tomorrow at 8', { 2: [{ open: '12:00', close: '21:00' }] })).toMatchObject({ from_date: '2026-09-29', from_time: '20:00' });
-    // both readings inside, or neither: the default
-    expect(at('tomorrow at 7', { 2: [{ open: '07:00', close: '21:00' }] })).toMatchObject({ from_time: '19:00' });
-    expect(at('tomorrow at 7')).toMatchObject({ from_time: '19:00' });
-    expect(at('tomorrow at 9', { 2: [{ open: '07:00', close: '22:00' }] })).toMatchObject({ from_time: '09:00' });
-    // said with am or pm: as said
-    expect(at('tomorrow at 7 am')).toMatchObject({ from_time: '07:00' });
-  });
-
-  it('T12-week: "next week" is the first day of next week, with the part of day (EN/ES)', () => {
-    expect(meant('next week')).toMatchObject({ from_date: '2026-10-05', part_of_day: 'any' });
-    expect(meant('next week in the afternoon')).toMatchObject({ from_date: '2026-10-05', part_of_day: 'afternoon' });
-    expect(meant('la semana que viene')).toMatchObject({ from_date: '2026-10-05' });
-    expect(meant('la semana que viene por la tarde')).toMatchObject({ from_date: '2026-10-05', part_of_day: 'afternoon' });
-    expect(meant('la próxima semana')).toMatchObject({ from_date: '2026-10-05' });
-    expect((slotArgsAsMeant({ visit_type_id: 'vt_sick', from_date: 'next week' }, clinic, new Date('2026-10-04T16:00:00Z')) as Record<string, unknown>).from_date).toBe('2026-10-05');
-  });
-
-  it('T12-live: from_date "tomorrow morning" with part_of_day "morning" (the live call) finds tomorrow morning, never invalid_arguments', async () => {
+  it('T12-live: a time in words ("noon", "after 3") gets the same answer; a time as written ("3pm", "15:00:00") is taken', async () => {
     const c = await w.call('+17205550172', { clinic });
-    c.caller('Hi, Linh Nguyen. Can Biscuit come in tomorrow morning for a sick visit?');
+    c.caller('Hi, Linh Nguyen, for Biscuit.');
     await c.delegate([{ tool: 'verify_caller', args: { owner_name: 'Linh Nguyen', pet_name: 'Biscuit' } }]);
-    const out = await c.delegate([{ tool: 'find_slots', args: { visit_type_id: 'vt_sick', provider_id: null, provider_gender: null, specialty: null, from_date: 'tomorrow morning', part_of_day: 'morning', from_time: null, time_mode: 'earliest', propose_if_exact: null } }]);
-    expect(out.errors).toEqual([null]);
-    expect(JSON.stringify(out.results[0]!.data.slots)).toContain('September 29');
+    for (const t of ['noon', 'after 3']) expect((await c.delegate([{ tool: 'find_slots', args: { visit_type_id: 'vt_sick', provider_id: null, from_date: '2026-09-29', part_of_day: 'any', from_time: t } }])).errors, t).toEqual(['time_not_iso']);
+    for (const t of ['3pm', '3:30 PM', '15:00:00']) expect((await c.delegate([{ tool: 'find_slots', args: { visit_type_id: 'vt_sick', provider_id: null, from_date: '2026-09-29', part_of_day: 'any', from_time: t } }])).errors, t).toEqual([null]);
   });
 });
 
@@ -319,8 +292,11 @@ describe('PR2 review', () => {
     const c = await w.call('+17205550172', { clinic });
     c.caller('Hi, Linh Nguyen, for Biscuit.');
     await c.delegate([{ tool: 'verify_caller', args: { owner_name: 'Linh Nguyen', pet_name: 'Biscuit' } }]);
+    // in words, a day no calendar has is never turned into one: it comes back for its date (G6); as a date, it is refused
     for (const d of ['February 30', '02/30/2027', 'June 31', '31 de junio']) {
-      expect((slotArgsAsMeant({ visit_type_id: 'vt_sick', from_date: d }, clinic, new Date('2026-09-28T16:00:00Z')) as { from_date: unknown }).from_date, d).not.toMatch(/^\d{4}-\d{2}-\d{2}$/);
+      expect((await c.delegate([{ tool: 'find_slots', args: { visit_type_id: 'vt_sick', provider_id: null, from_date: d, part_of_day: 'any' } }])).errors, d).toEqual(['date_not_iso']);
+    }
+    for (const d of ['2027-02-30', '2027-06-31']) {
       const out = await c.delegate([{ tool: 'find_slots', args: { visit_type_id: 'vt_sick', provider_id: null, from_date: d, part_of_day: 'any' } }]);
       expect(out.errors[0], d).toBe('invalid_date');
       expect(String(out.results[0]!.data.say), d).toMatch(/isn't a date|no es una fecha/);
@@ -345,7 +321,7 @@ describe('PR2 review 2', () => {
     const day = { ...clinic, providers: clinic.providers.map((p) => (p.id === 'prov_bell' ? { ...p, timeOff: [{ from: '2026-10-02', to: '2026-10-02' }] } : p)) };
     const c = await w.call('+13035550171', { clinic: day });
     c.caller('Who is the vet on Friday?');
-    const out = await c.delegate([{ tool: 'get_clinic_info', args: { question: 'Who is the vet on Friday?' } }]);
+    const out = await c.delegate([{ tool: 'get_clinic_info', args: { question: 'Who is the vet on Friday?', date: '2026-10-02' } }]);
     const spoken = String(out.results[0]!.data.spoken ?? '');
     expect(spoken).toContain('Dr. Elena Ruiz');
     expect(spoken).not.toContain('Dr. Marcus Bell'); // away that Friday
@@ -367,7 +343,7 @@ describe('PR2 review 3', () => {
     const day = { ...clinic, providers: clinic.providers.map((p) => (p.id === 'prov_bell' ? { ...p, timeOff: [{ from: '2026-10-02', to: '2026-10-02' }] } : p)) };
     const c = await w.call('+13035550171', { clinic: day });
     c.caller('Which vets are in on October 2?');
-    const out = await c.delegate([{ tool: 'get_clinic_info', args: { question: 'Which vets are in on October 2?' } }]);
+    const out = await c.delegate([{ tool: 'get_clinic_info', args: { question: 'Which vets are in on October 2?', date: '2026-10-02' } }]);
     const spoken = String(out.results[0]!.data.spoken ?? '');
     expect(spoken).toContain('Dr. Elena Ruiz');
     expect(spoken).not.toContain('Dr. Marcus Bell');
@@ -392,7 +368,7 @@ describe('PR2 review 4', () => {
     const day = { ...clinic, providers: clinic.providers.map((p) => (p.id === 'prov_bell' ? { ...p, timeOff: [{ from: '2026-10-02', to: '2026-10-02' }] } : p)) };
     const c = await w.call('+13035550171', { clinic: day });
     c.caller('Who is the vet on 10/02?');
-    const out = await c.delegate([{ tool: 'get_clinic_info', args: { question: 'Who is the vet on 10/02?' } }]);
+    const out = await c.delegate([{ tool: 'get_clinic_info', args: { question: 'Who is the vet on 10/02?', date: '2026-10-02' } }]);
     const spoken = String(out.results[0]!.data.spoken ?? '');
     expect(spoken).toContain('Dr. Elena Ruiz');
     expect(spoken).not.toContain('Dr. Marcus Bell');

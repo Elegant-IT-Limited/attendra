@@ -21,7 +21,7 @@ turns:
   - caller: Rex, es nuevo. Soy Sam Rivera, tiene tres años.
     reply: "Ya agregué a Rex. Le puedo ofrecer {offered.0}, o {offered.1}."
     delegate:
-      - register_patient: { pet_name: Rex, owner_name: Sam Rivera, species: perro, sex: male, birthday_or_age: tres años, phone: "720 555 0187" }
+      - register_patient: { pet_name: Rex, owner_name: Sam Rivera, species: perro, sex: male, birthday_or_age: tres años, phone: "720 555 0187", species_said: "perro", sex_said: "es nuevo", age_said: "tres años" }
       - find_slots: { visit_type_id: vt_new, provider_id: null, from_date: null, part_of_day: any }
   - caller: La primera.
     reply: "Para confirmar: {readback}. ¿Es correcto?"

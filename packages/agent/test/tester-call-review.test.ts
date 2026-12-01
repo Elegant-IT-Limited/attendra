@@ -1,5 +1,5 @@
 import { CallState } from '../src';
-import { petFactNotSaid } from '../src/flow/pet-facts';
+import { unsaidPetFact } from '../src/flow/pet-facts';
 import { visitMeant } from '../src/flow/visit-pick';
 import { describe, expect, it } from 'vitest';
 
@@ -11,36 +11,36 @@ const call = (...turns: [('caller' | 'agent'), string][]) => {
   return s;
 };
 
-describe('T1 review: the caller\'s own words, read as they say them', () => {
-  it('T1-review: a birthday with an ordinal or a month name, and "a year and a half", are what the caller said', () => {
-    expect(petFactNotSaid(call(['caller', 'She was born March 3rd 2023.']), { birthday_or_age: '2023-03-03' })).toBeNull();
-    expect(petFactNotSaid(call(['caller', 'She was born March 3rd 2023.']), { birthday_or_age: 'March 3, 2023' })).toBeNull();
-    expect(petFactNotSaid(call(['caller', "He's about a year and a half."]), { birthday_or_age: '1.5 years' })).toBeNull();
-    expect(petFactNotSaid(call(['caller', 'Tiene año y medio.']), { birthday_or_age: '1.5 años' })).toBeNull();
-    expect(petFactNotSaid(call(['caller', 'Nació el 3 de marzo de 2023.']), { birthday_or_age: '2023-03-03' })).toBeNull();
-    // and still never a date or age they did not say
-    expect(petFactNotSaid(call(['caller', 'She was born March 3rd 2023.']), { birthday_or_age: '2022-03-03' })).toBe('age');
-    expect(petFactNotSaid(call(['caller', "He's about a year."]), { birthday_or_age: '1.5 years' })).toBe('age');
+describe('T1 review: the caller\'s own words, quoted (G6: a quote checked in their words, not word lists)', () => {
+  const said = (s: CallState, args: Record<string, unknown>) => unsaidPetFact(s, args);
+  it('T1-review: a birthday with an ordinal or a month name, and "a year and a half", are taken with the caller\'s own words as the quote', () => {
+    expect(said(call(['caller', 'She was born March 3rd 2023.']), { birthday_or_age: '2023-03-03', age_said: 'March 3rd 2023' })).toBeNull();
+    expect(said(call(['caller', "He's about a year and a half."]), { birthday_or_age: '1.5 years', age_said: 'a year and a half' })).toBeNull();
+    expect(said(call(['caller', 'Tiene año y medio.']), { birthday_or_age: '1.5 años', age_said: 'año y medio' })).toBeNull();
+    expect(said(call(['caller', 'Nació el 3 de marzo de 2023.']), { birthday_or_age: '2023-03-03', age_said: '3 de marzo de 2023' })).toBeNull();
+    // and still never a date or age they did not say: a year that is not the quote's, a quote they never said, no quote
+    expect(said(call(['caller', 'She was born March 3rd 2023.']), { birthday_or_age: '2022-03-03', age_said: 'March 3rd 2023' })).toBe('age');
+    expect(said(call(['caller', "He's about a year."]), { birthday_or_age: '1.5 years', age_said: 'a year and a half' })).toBe('age');
+    expect(said(call(['caller', 'She was born March 3rd 2023.']), { birthday_or_age: '2023-03-03' })).toBe('age');
   });
 
-  it('T1-review2: a date is checked as year, month and day: the wrong month, or a month and day never said, is asked for', () => {
-    expect(petFactNotSaid(call(['caller', 'She was born May 3rd 2023.']), { birthday_or_age: '2023-03-03' })).toBe('age');
-    expect(petFactNotSaid(call(['caller', 'She is 3. Born 2023.']), { birthday_or_age: '2023-03-03' })).toBe('age');
-    expect(petFactNotSaid(call(['caller', 'Nació el 3 de mayo de 2023.']), { birthday_or_age: '2023-03-03' })).toBe('age');
-    expect(petFactNotSaid(call(['caller', 'She was born on March 3rd.'], ['caller', 'In 2023.']), { birthday_or_age: '2023-03-03' })).toBeNull();
-    expect(petFactNotSaid(call(['caller', 'Born 3/3/2023.']), { birthday_or_age: '2023-03-03' })).toBeNull();
-    expect(petFactNotSaid(call(['caller', 'She was born in March 2023.']), { birthday_or_age: 'March 2023' })).toBeNull();
+  it('T1-review2: a quote must be the caller\'s words, across their turns, accents and punctuation aside', () => {
+    expect(said(call(['caller', 'Sí, eso.']), { birthday_or_age: 'dos años', age_said: 'dos años' })).toBe('age');
+    expect(said(call(['caller', 'She was born on March 3rd.'], ['caller', 'In 2023.']), { birthday_or_age: '2023-03-03', age_said: 'March 3rd' })).toBeNull();
+    expect(said(call(['caller', 'Born 3/3/2023.']), { birthday_or_age: '2023-03-03', age_said: '3/3/2023' })).toBeNull();
+    expect(said(call(['caller', 'She was born in March 2023.']), { birthday_or_age: 'March 2023' })).toBeNull();
   });
 
-  it('T1-review: a yes counts only for a question that named the value, never for a statement ("Got it, Tango is a cat." "Okay.")', () => {
-    expect(petFactNotSaid(call(['agent', 'Got it, Tango is a cat.'], ['caller', 'Okay.']), { species: 'cat' })).toBe('species');
-    expect(petFactNotSaid(call(['agent', 'Is Tango a cat?'], ['caller', 'Yes.']), { species: 'cat' })).toBeNull();
+  it('T1-review: the assistant\'s own sentence is never the caller\'s words ("Got it, Tango is a cat." "Okay.", "Is Tango a cat?" "Yes.")', () => {
+    expect(said(call(['agent', 'Got it, Tango is a cat.'], ['caller', 'Okay.']), { species: 'cat' })).toBe('species');
+    expect(said(call(['agent', 'Is Tango a cat?'], ['caller', 'Yes.']), { species: 'cat' })).toBe('species');
+    expect(said(call(['agent', 'Is Tango a cat?'], ['caller', 'Yes, a cat.']), { species: 'cat', species_said: 'a cat' })).toBeNull();
   });
 
-  it('T1-review: "she" counts for the sex only when it is about the pet', () => {
-    expect(petFactNotSaid(call(['caller', 'My neighbour said she can drive me. I have a new dog, Rex, two years old.']), { species: 'dog', sex: 'female' })).toBe('sex');
-    expect(petFactNotSaid(call(['caller', "I have a new dog, Rex. She's two years old."]), { species: 'dog', sex: 'female' })).toBeNull();
-    expect(petFactNotSaid(call(['caller', "She's a girl."]), { sex: 'female' })).toBeNull();
+  it('T1-review: the sex as the caller said it, quoted ("she", "a girl"); a word for it they never said is asked for', () => {
+    expect(said(call(['caller', 'I have a new dog, Rex, two years old.']), { species: 'dog', sex: 'female', sex_said: 'she' })).toBe('sex');
+    expect(said(call(['caller', "I have a new dog, Rex. She's two years old."]), { species: 'dog', sex: 'female', sex_said: "She's" })).toBeNull();
+    expect(said(call(['caller', "She's a girl."]), { sex: 'female', sex_said: 'a girl' })).toBeNull();
   });
 });
 

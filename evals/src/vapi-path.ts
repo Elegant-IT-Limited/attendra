@@ -70,6 +70,13 @@ export const VAPI_PATH_SCENARIOS = [
   'vet-G8-team-moved-visit', 'vet-es-G8-team-moved-visit', 'vet-G8-team-cancelled-visit', 'vet-es-G8-team-cancelled-visit',
   // ...or gave it to another vet at the same time (G8 review)
   'vet-G8-team-gave-visit-to-another-vet', 'vet-es-G8-team-gave-visit-to-another-vet',
+  // G5: the pending-question state, on both paths: a bare yes to several times, a change left waiting when the caller turns
+  // to another pet (REV-3), a yes to a newer question
+  'vet-G5-bare-yes-to-three-times', 'vet-es-G5-bare-yes-to-three-times', 'vet-REV-3-switch-pet-settles-change', 'vet-es-REV-3-switch-pet-settles-change', 'vet-G5-yes-to-newer-question', 'vet-es-G5-yes-to-newer-question',
+  // G6: structured answers with a code veto, quoted facts, dates as YYYY-MM-DD, the medical check on the whole turn
+  'vet-FND-1108-4-yes-heard', 'vet-es-FND-1108-4-yes-heard', 'vet-G6-veto-hedge', 'vet-es-G6-veto-hedge', 'vet-G6-fragments-quoted-facts', 'vet-es-G6-fragments-quoted-facts',
+  'vet-REV-5-birthday-as-iso', 'vet-es-REV-5-birthday-as-iso', 'vet-REV-7-vet-on-iso-date', 'vet-es-REV-7-vet-on-iso-date', 'vet-G6-day-in-words-gets-date-table', 'vet-es-G6-day-in-words-gets-date-table',
+  'vet-REV-9-dose-next-to-refill', 'vet-es-REV-9-dose-next-to-refill',
   // a plain yes in either language at every clinic (owner decision, 26 Nov)
   'vet-YES-ANY-LANG-si-at-english-clinic', 'vet-es-YES-ANY-LANG-yes-at-spanish-clinic',
   // "move it" / "cancel it" right after a booking, and "move that one": played since the Vapi script reads $booked and
