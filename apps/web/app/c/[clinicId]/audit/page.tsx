@@ -80,6 +80,7 @@ const ACTIONS: Record<string, string> = {
   'call.closed': 'Finished a call',
   'call.transcript.read': 'Read a call transcript to summarise it',
   'call.summary.written': 'Wrote a call summary',
+  'digest.lines.read': "Read the assistant's lines to count them for the daily check",
   'patient.busy.shown': 'Saw that a patient was already booked then',
   'patient.lookups.rehashed': 'Updated how patient names are matched',
   'call.lookups.rehashed': 'Updated how calls are found by their number',

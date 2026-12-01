@@ -55,3 +55,78 @@ describe('the daily digest', () => {
     expect(text).toContain('Stalls (5 s of silence after the caller spoke): 0 in 0 calls.');
   });
 });
+
+describe('G3: the daily digest reads the event log (call_events)', () => {
+  // a caller turn answered in `reply` ms, at `at` ms into the call, as the realtime path logs it
+  const turn = (at: number, reply: number) => [
+    { type: 'input_audio_buffer.speech_started', atMs: at - 1500 },
+    { type: 'input_audio_buffer.speech_stopped', atMs: at },
+    { type: 'output_audio_buffer.started', atMs: at + reply },
+  ];
+  const realtime = (o: Partial<DigestCall> = {}) => call({ path: 'gpt-realtime/tools', refusals: [], agentLines: ['Your visit is booked.'], maxGapMs: 1200, ...o });
+
+  it('G3: shows reply p50 and p90 for each call path, from the log', () => {
+    const text = dailyDigest([
+      realtime({ events: [...turn(5000, 800), ...turn(12_000, 1000), ...turn(20_000, 3000)] }),
+      call({ path: 'vapi/tools', refusals: [], agentLines: [], maxGapMs: 900, events: [{ type: 'vapi.caller.stopped', atMs: 4000 }, { type: 'vapi.assistant.started', atMs: 5400 }] }),
+    ]);
+    expect(text).toContain('Per call path, from the event log:');
+    expect(text).toContain('gpt-realtime/tools: 1 call, 1 with an event log.');
+    expect(text).toContain('Reply: p50 1.0 s, p90 3.0 s (3 turns in 1 call).');
+    expect(text).toContain('vapi/tools: 1 call, 1 with an event log.');
+    expect(text).toContain('Reply: p50 1.4 s, p90 1.4 s (1 turn in 1 call).');
+  });
+
+  it('G3: counts provider errors by code, replies held while the caller talked and answers too large', () => {
+    const text = dailyDigest([realtime({
+      events: [
+        ...turn(5000, 900),
+        { type: 'error', atMs: 6000, errorCode: 'string_above_max_length', errorType: 'invalid_request_error' },
+        { type: 'error', atMs: 7000, errorCode: 'string_above_max_length', errorType: 'invalid_request_error' },
+        { type: 'error', atMs: 8000, errorCode: null, errorType: 'server_error' },
+        { type: 'gate.held_caller_talking', atMs: 8100 }, { type: 'gate.held_caller_talking', atMs: 8200 }, { type: 'gate.released_no_words', atMs: 8300 },
+        { type: 'item_too_large', atMs: 9000 },
+      ],
+    })]);
+    expect(text).toContain('Provider errors: 3 (string_above_max_length: 2, server_error: 1).');
+    expect(text).toContain('Replies held while the caller talked (held_caller_talking): 2.');
+    expect(text).toContain('Answers too large for the model (item_too_large): 1.');
+  });
+
+  it('G3: counts stalls, long waits with turns held open past the words, refusal loops and internal talk', () => {
+    const text = dailyDigest([
+      // a turn nobody answered for 7 s: a stall in the log; the call row's longest wait counts a turn held open past its words
+      realtime({ events: [...turn(5000, 7000), ...turn(20_000, 900)], maxGapMs: 11_000, agentLines: ['It is still running in the background.', 'Booked.'],
+        refusals: [{ tool: 'book_appointment', code: 'slot_taken' }, { tool: 'book_appointment', code: 'slot_taken' }, { tool: 'book_appointment', code: 'slot_taken' }] }),
+      realtime({ events: turn(5000, 600), maxGapMs: 2000 }),
+    ]);
+    expect(text).toContain('Stalls (no reply within 5 s): 1 (2 calls).');
+    expect(text).toContain('Waits over 5 s, counting turns held open past the words: 1 call, longest 11.0 s.');
+    expect(text).toContain('Refusal loops (one tool refusing 3 times or more): 1 call (book_appointment/slot_taken in 1).');
+    expect(text).toContain('Internal talk: 1 line (2 calls).');
+  });
+
+  it('G3: a metric with no data says "not measured", never 0', () => {
+    // a call with no event log, no transcript left and no wait recorded, on a path without the turn gate
+    const text = dailyDigest([call({ path: 'vapi/tools', events: [], refusals: [], agentLines: null, maxGapMs: null, stalls: null })]);
+    const path = text.slice(text.indexOf('vapi/tools:'));
+    expect(path).toContain('vapi/tools: 1 call, 0 with an event log.');
+    for (const metric of ['Reply', 'Stalls (no reply within 5 s)', 'Waits over 5 s, counting turns held open past the words', 'Internal talk', 'Provider errors', 'Replies held while the caller talked (held_caller_talking)', 'Answers too large for the model (item_too_large)']) {
+      // every regex special character escaped, the backslash too (CodeQL js/incomplete-sanitization)
+      expect(path).toMatch(new RegExp(`${metric.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}: not measured`));
+    }
+    expect(path).not.toMatch(/: 0\b/);
+    // with a log but no item_too_large row yet (the event is new in this batch), it still is not a 0
+    const logged = dailyDigest([realtime({ events: [...turn(5000, 800), { type: 'gate.queued', atMs: 5100 }] })]);
+    expect(logged).toMatch(/Answers too large for the model \(item_too_large\): not measured/);
+    expect(logged).toContain('Provider errors: none (1 call with a log).');
+    expect(logged).toContain('Replies held while the caller talked (held_caller_talking): none (1 call with a log).');
+  });
+
+  it('G3: a quiet day still has no event section, and no caller detail ever reaches it', () => {
+    expect(dailyDigest([])).not.toContain('event log');
+    const text = dailyDigest([realtime({ events: turn(5000, 800), agentLines: ['Bella is booked with Dr. Rivera at (555) 555-0123.'] })]);
+    expect(text).not.toContain('Bella');
+    expect(text).not.toMatch(/555-0123/);
+  });
+});
