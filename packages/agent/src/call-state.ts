@@ -205,6 +205,14 @@ export class CallState {
   emergencyNotes: string[] = [];
   /** How the call's emergency ended, for the Calls page. */
   emergencyResult: EmergencyResult | null = null;
+  // The words of the emergency script the voice was given, still to be said: every tool's result is these words until
+  // they are said (final paid run: a tool's own line was spoken in place of the hospital).
+  emergencyScriptWords: string | null = null;
+  // When a tool was refused with those words as its only words (the call's clock): once the voice has spoken after it, it
+  // has given the script, in whatever words the captions hold (review, LC-1)
+  emergencyScriptGivenAtMs: number | null = null;
+  // What carries that script when the voice says it: the hospitals' names and the emergency number (review, LC-1)
+  emergencyScriptKeys: string[] = [];
   /** The hospital's details were texted on this call: once only. */
   emergencyTextSent = false;
   /** The last tool refusal (its reason code): what "why?" is answered with (flow/guards.ts). */

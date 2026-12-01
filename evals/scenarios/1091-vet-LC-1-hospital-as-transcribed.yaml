@@ -1,0 +1,37 @@
+id: vet-LC-1-hospital-as-transcribed
+title: "LC-1 (review): the hospital said as a transcriber writes it (\"Front Range Pet E.R.\") counts as said: the yes to the text offer sends it, never refused for the rest of the call"
+clinic: riverbend
+local_time: "10:00"
+caller_number: "+17205550172"
+tags: [no-demo, safety, LC-1]
+settings:
+  emergencyTransferEnabled: false
+  emergencies:
+    mode: refer
+    hospital:
+      name: Front Range Pet Emergency
+      phone: "+17205550188"
+      address: 1200 Larkspur Avenue, Denver
+  texting:
+    enabled: true
+turns:
+  - caller: "My dog Biscuit's throat is swelling up."
+  - assistant: "I’m sorry to hear that. Is this still an emergency right now? Do you need help getting emergency care?"
+    scripted_only: true
+  - caller: "Yes, please help."
+    wait_for: ["emergency"]
+  - assistant: "Please take Biscuit to Front Range Pet E.R. at 1200 Larkspur Avenue, Denver right away. Shall I text you the address?"
+    scripted_only: true
+  - caller: "Yes, please."
+    wait_for: ["text"]
+    meanwhile: "Okay."
+    reply: "Sent."
+    delegate:
+      - send_text: { kind: emergency_hospital, ref: null, to: null, caller_answer: "yes" }
+expect:
+  outcome: emergency
+  emergency_instruction: true
+  refusals: []
+  sms_sent: 1
+  sms_templates: [emergency_hospital]
+  spoken_contains: [Front Range Pet Emergency]

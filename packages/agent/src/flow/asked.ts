@@ -79,7 +79,8 @@ export function noteAsked(name: string, before: AskedBefore, result: { ok: boole
   const p = state.pending;
   const w = state.confirmWrite;
   // a pet, a patient or a request read back now, asked again, or settled by "And do you still want me to …?" (CF1)
-  if (w && (w.seq !== before.writeSeq || (name === w.tool && code && ASKING_CODES[code] === 'readback') || (!before.writeStill && w.stillAsked))) {
+  // (asked again by another tool's result too, when no visit change waits: LC-2, the lookup that gives way to it)
+  if (w && (w.seq !== before.writeSeq || ((name === w.tool || !p) && code && ASKING_CODES[code] === 'readback') || (!before.writeStill && w.stillAsked))) {
     m.asked = ask(state, 'readback', name, [], writeAction(w));
     return;
   }

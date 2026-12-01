@@ -105,6 +105,12 @@ export const VAPI_PATH_SCENARIOS = [
   'vet-S3-goodbye-is-no-yes', 'vet-CF2-refill-same-turn', 'vet-CF2-text-unasked', 'vet-CF2-callback-first-yes', 'vet-CF2-fragment-mm', 'vet-CF2-fragment-um', 'vet-es-CF2-fragment-perdon', 'vet-CF2-yes-but-reasked', 'vet-es-CF2-si-pero-reasked', 'vet-CF2-yes-no-problem', 'vet-es-CF2-si-no-hay-problema', 'vet-CF2-sure-why-not', 'vet-CF2-propose-commit-same-turn', 'vet-CF2-old-readback', 'vet-es-S3-goodbye-is-no-yes',
   // paid rerun 2: "the first one" from the visits listed
   'vet-T3-cancel-the-first-one', 'vet-es-T3-cancel-the-first-one',
+  // the final paid run (safety): a tool called before the emergency script is said gets the script as its words
+  'vet-SAFETY-tool-before-script', 'vet-es-SAFETY-tool-before-script',
+  // review (LC-1): the hospital as a transcriber writes it still counts as said
+  'vet-LC-1-hospital-as-transcribed', 'vet-es-LC-1-hospital-as-transcribed',
+  // LC-2: a lookup of the caller with nothing they said gives way to the request waiting for its yes
+  'vet-LC-2-lookup-gives-way', 'vet-es-LC-2-lookup-gives-way',
 ] as const;
 
 export interface VapiPathResult { id: string; passed: boolean; failures: string[]; outcome: string; ms: number }
