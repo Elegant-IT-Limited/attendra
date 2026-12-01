@@ -15,5 +15,7 @@ describe('CQ2-R7: the eval flags a reply that opens with a filler preamble', () 
     expect(flagged.failures.some((f) => f.startsWith('opened with a filler preamble')), JSON.stringify(flagged.failures)).toBe(true);
     const plain = await runScenario(call('Dr. Elena Ruiz works today.'));
     expect(plain.failures.filter((f) => f.startsWith('opened with a filler preamble'))).toEqual([]);
-  });
+    // two scripted calls on an in-process Postgres, like the other eval-runner tests: their 60 s, not the 20 s default
+    // (10.5 s on a CI worker; timed out on the deploy gate's single CPU, DEP-G1)
+  }, 60_000);
 });
