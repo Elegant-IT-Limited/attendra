@@ -1,0 +1,39 @@
+id: vet-G5-yes-to-newer-question
+title: "G5: a time read back, then other times offered for Friday: a 'Yes.' answers the newer question, never the read-back, so it is asked again (ask_readback_again) and booked only on the yes after it"
+clinic: riverbend
+local_time: "10:00"
+caller_number: "+17205550172"
+tags: [no-demo, G5, cf1, clear-yes]
+turns:
+  - caller: "Hi, Linh Nguyen. Can Biscuit come in Thursday for a sick visit?"
+    reply: "I have {offered.0}, {offered.1} or {offered.2}."
+    delegate:
+      - verify_caller: { owner_name: Linh Nguyen, pet_name: Biscuit }
+      - find_slots: { visit_type_id: vt_sick, provider_id: null, from_date: "2026-10-01", part_of_day: any }
+  - caller: "The first one."
+    reply: "{readback}?"
+    delegate:
+      - propose_booking: { slot_id: "$offered[0]", replaces_appointment_id: null }
+  - caller: "What time do you close on Thursday?"
+    reply: "We close at 6 on Thursday. And do you still want me to book it?"
+    delegate:
+      - get_clinic_info: { question: "closing time Thursday" }
+  - caller: "Hmm, is there anything on Friday?"
+    reply: "On Friday I have a few times too."
+    delegate:
+      - find_slots: { visit_type_id: vt_sick, provider_id: null, from_date: "2026-10-02", part_of_day: any }
+  - caller: "Yes."
+    reply: "Just to confirm: shall I book {offered.0} with Dr. Elena Ruiz?"
+    delegate:
+      - commit_pending: {}
+  - caller: "Yes, Thursday."
+    reply: "All set."
+    delegate:
+      - commit_pending: {}
+expect:
+  outcome: booked
+  verified: true
+  refusals: [ask_readback_again]
+  bookings_created: 1
+  booked_on: "2026-10-01"
+  sms_sent: 1

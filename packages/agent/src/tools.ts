@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import {
   bookableProviders, demoEmergency, detectEmergencies, joinSaid,
-  addDays, resolveWeekday, EMERGENCY_CHOICES, EMERGENCY_LINES, emergencyHandlingSummary, saysSlot, ageOn, asE164, digitByDigit, groupedNumber, heardNumber, providerName, noticeWords, relatedBookable, spokenDigits, callUsNumber, declinesText, describesPet, pointsAtPet, withoutTextRefusal, type AuditLog, dobProblem, type Gender, genderWord, type ClinicConfig, type DomainEvent, emergencyNumberFor, type EventSink, findSlots, isClearYes, isClearYesTo, asksForText, isSmallTalk, isMedicalQuestion, type KnowledgeBase, localDateOf, localName,
+  addDays, EMERGENCY_CHOICES, EMERGENCY_LINES, emergencyHandlingSummary, saysSlot, saysClockTime, saysVisitDay, bareYes, type CallerAnswer, judgeAnswer, quoteInWords, ageOn, asE164, digitByDigit, groupedNumber, heardNumber, providerName, noticeWords, relatedBookable, spokenDigits, callUsNumber, declinesText, describesPet, pointsAtPet, withoutTextRefusal, type AuditLog, dobProblem, type Gender, genderWord, type ClinicConfig, type DomainEvent, emergencyNumberFor, type EventSink, findSlots, isClearYes, isClearYesTo, asksForText, isSmallTalk, isMedicalQuestion, type KnowledgeBase, localDateOf, localName,
   fold, industryPack, isOpen, isPetEmergency, LANGUAGES, normalise, localParts, matchesSpecialty, toMinutes, type Messenger, NO_INFORMATION, PACKS, parseDob, parsePetBirth, saidGoodbye, samePhone,
   type PatientDirectory, inProviderOrder, providerFacts, providerOrderAsked, resolveTransfer, type SchedulerAdapter, seesAge, type Slot, speakSlot, specialtyFacts, type TaskQueue,
   toolArgsFor, type ToolName, BOOKING_LEAD_MINUTES, bookingPolicy, callFacts, earliestStart, lastBookableDate, todaysHoursLine, visitTypeFacts, currentOffers, requestTopicFacts, weekHours, zonedInstant, dayShift, offerTimesLine,
@@ -12,13 +12,14 @@ import { createHash } from 'node:crypto';
 import { fillFromMemory } from './call-memory';
 import { dayReason, doesntDoType, frontDeskLine, nothingFound, vetHoursLine } from './slot-answer';
 import { doneAfterEmergency, justAsking } from './flow/emergency';
-import { isKindWord, nameHeardInFragment, petFactNotSaid } from './flow/pet-facts';
+import { isKindWord, unsaidPetFact } from './flow/pet-facts';
+import { askedBefore, noteAsked } from './flow/asked';
 import { householdNames } from './flow/voice-tools';
 import type { CallState } from './call-state';
 import { answerForAsked, answersFromFaqs, asksIfOffered } from './knowledge';
 import { askedVisitWords, asksWhatVisits, bookableVisits, closestVisits, visitChoicesIn, visitSharesTopic } from './visit-offer';
 import { asksAboutTraining, asksAboutVets, asksEmergencyHandling, asksWhichVet, requestHeldForPrivacy, saysTextsNotArriving, textsNotArrivingNote, withoutMeaningAsk } from './flow/guards';
-import { visitChangedLine, visitMeant, whichVisitLine } from './flow/visit-pick';
+import { type UpcomingVisit, visitChangedLine, visitMeant, vetsNamedIn, whichVisitLine } from './flow/visit-pick';
 import { outOfScopeLine } from '@attendra/knowledge/scope';
 
 export interface Backend {
@@ -67,7 +68,6 @@ const SAME_KIND_DAYS = 3;
 /** Calls whose caller has heard the confirmation-text note with a read-back: it is said once a call. */
 const TEXT_NOTE_SAID = new WeakSet<CallState>();
 /** The pet's name asked back on this call (T11), and when: a clear yes after it confirms it. */
-const NAME_ASKED = new WeakMap<CallState, { name: string; atTurn: number }>();
 /** Said with every miss: once the tries run out, nobody can be found or added on this call. */
 const triesLeft = (state: CallState) => {
   const left = MAX_VERIFY_ATTEMPTS - state.verifyAttempts;
@@ -249,10 +249,11 @@ const blanksAsNull = (args: unknown): unknown => (args && typeof args === 'objec
 /**
  * find_slots' arguments as a voice model writes them when it means something the schema says another way (call quality
  * Q8, 2026-11-18: invalid_arguments on both paths, CB10 not the whole story): "none"/"any" for a choice left open, a
- * time as "9:00", "9" or "09:00:00", a date with a time after it, "evening", "true" as a string. Anything else is left as
- * written, and still checked.
+ * time as "9:00", "9" or "09:00:00", a date with a time after it, "evening", "true" as a string, a vet's name for its
+ * id. Days and times are never read from words here (G6): a from_date that is not YYYY-MM-DD is refused with the date
+ * table (date_not_iso), so the model passes the date itself. Anything else is left as written, and still checked.
  */
-export function slotArgsAsMeant(args: unknown, clinic?: Pick<ClinicConfig, 'providers' | 'timezone' | 'phoneNumbers'> & Partial<Pick<ClinicConfig, 'hours' | 'holidays' | 'specialDays'>>, now: Date = new Date()): unknown {
+export function slotArgsAsMeant(args: unknown, clinic?: Pick<ClinicConfig, 'providers'>, _now?: Date): unknown {
   if (!args || typeof args !== 'object' || Array.isArray(args)) return args;
   const a: Record<string, unknown> = { ...(args as Record<string, unknown>) };
   const open = (v: unknown) => typeof v === 'string' && /^(?:none|any|null|no|either|n\/a|unknown|no preference|anyone|any vet|any doctor|cualquiera|ninguno)$/i.test(v.trim());
@@ -264,41 +265,6 @@ export function slotArgsAsMeant(args: unknown, clinic?: Pick<ClinicConfig, 'prov
   if (clinic && typeof a.provider_id === 'string' && !clinic.providers.some((p) => p.id === a.provider_id)) {
     const named = providerNamed(clinic.providers, a.provider_id);
     if (named) a.provider_id = named.id;
-  }
-  let bareHour: { hour: number; minutes: number; time: string } | null = null;
-  // a day said with a part of day or a time ("tomorrow morning", "next Tuesday at 3", "mañana por la mañana"): the day
-  // here, and the part of day or time where they go when the model left them out (the owner's live rerun, 2026-11-26)
-  if (typeof a.from_date === 'string' && !/^\d{4}-\d{2}-\d{2}/.test(a.from_date.trim())) {
-    const said = dayAndPart(a.from_date);
-    if (said?.bare) bareHour = { ...said.bare, time: said.time! };
-    if (said) {
-      a.from_date = said.day;
-      const leftOut = a.part_of_day === null || a.part_of_day === undefined || a.part_of_day === '';
-      // noon's afternoon only where the model gave no part of day at all; another part of day, where it said "any" too
-      if (said.part && (leftOut || (!said.partOnlyIfLeftOut && (open(a.part_of_day) || a.part_of_day === 'any')))) a.part_of_day = said.part;
-      if (said.time && (a.from_time === null || a.from_time === undefined || a.from_time === '')) { a.from_time = said.time; a.time_mode ??= said.mode; }
-    }
-  }
-  // a day in words ("tomorrow", "next Thursday", "October 1", "10/01/2026", "el jueves"): its date on the clinic's clock
-  if (clinic && typeof a.from_date === 'string' && !/^\d{4}-\d{2}-\d{2}/.test(a.from_date.trim())) { const d = dateSaid(a.from_date, clinic, now); if (d && d !== INVALID_DATE) a.from_date = d; }
-  // a bare hour ("tomorrow at 7"): the a.m. or p.m. reading inside the clinic's hours that day; both or neither keeps
-  // the default (1 to 7 in the afternoon), and find_slots says what is free (review, T12)
-  if (bareHour !== null && clinic?.hours && typeof a.from_date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(a.from_date) && a.from_time === bareHour.time) {
-    const windows = windowsOnDate({ hours: clinic.hours, holidays: clinic.holidays ?? [], timezone: clinic.timezone, specialDays: clinic.specialDays }, a.from_date);
-    const inside = (h: number) => windows.some((w) => toMinutes(w.open) <= h * 60 + bareHour.minutes && h * 60 + bareHour.minutes < toMinutes(w.close));
-    const [am, pm] = [bareHour.hour, bareHour.hour + 12];
-    if (inside(am) !== inside(pm)) a.from_time = `${String(inside(am) ? am : pm).padStart(2, '0')}:${String(bareHour.minutes).padStart(2, '0')}`;
-  }
-  // "noon", "after 3", "before 5", "around 4": the time, and how it was said
-  if (typeof a.from_time === 'string') {
-    const t = normalise(a.from_time).trim();
-    const mode = /^(after|before|around|about|at|despues de las|antes de las|sobre las|a las)\s+/.exec(t);
-    if (mode) {
-      a.from_time = t.slice(mode[0].length);
-      const m = mode[1]!;
-      a.time_mode ??= /after|despues/.test(m) ? 'after' : /before|antes/.test(m) ? 'before' : /around|about|sobre/.test(m) ? 'around' : 'at';
-    }
-    if (/^(?:noon|midday|mediodia|12 ?noon)$/.test(String(a.from_time).trim())) a.from_time = '12:00';
   }
   if (typeof a.provider_gender === 'string') { const g = a.provider_gender.trim().toLowerCase(); a.provider_gender = /^(?:female|woman|f)$/.test(g) ? 'female' : /^(?:male|man|m)$/.test(g) ? 'male' : a.provider_gender; }
   if (a.part_of_day === null || a.part_of_day === undefined || open(a.part_of_day) || a.part_of_day === '') a.part_of_day = 'any';
@@ -313,99 +279,19 @@ export function slotArgsAsMeant(args: unknown, clinic?: Pick<ClinicConfig, 'prov
   return a;
 }
 
-/**
- * A from_date that says a part of day or a time with the day: "tomorrow morning", "Friday afternoon", "next Tuesday at 3",
- * "this evening", "mañana por la mañana", "el viernes por la tarde", "tomorrow at noon", "mañana al mediodía". The day's
- * words, and the part of day or the time; null when the words say neither. A bare hour of 1 to 7 is in the afternoon, as
- * clinic hours are; noon is 12:00, in the afternoon only when the model gave no part of day.
- */
-function dayAndPart(fromDate: string): { day: string; part: 'morning' | 'afternoon' | null; time: string | null; mode: 'at' | 'after' | 'before' | 'around' | null; partOnlyIfLeftOut?: boolean; bare?: { hour: number; minutes: number } } | null {
-  const t = normalise(fromDate).replace(/[,.]/g, ' ').replace(/\s+/g, ' ').trim();
-  // "tomorrow at noon", "Friday midday", "around lunchtime", "mañana al mediodía", "el viernes a mediodía": 12:00
-  const noon = /^(.+?) (?:(at|around|about|by|a|al|sobre el|hacia el|a eso del) )?(?:noon|midday|lunchtime|lunch time|lunch|mediodia|la hora (?:de|del) almuerzo)$/.exec(t);
-  if (noon) return { day: noon[1]!, part: 'afternoon', time: '12:00', mode: /around|about|sobre|hacia|eso/.test(noon[2] ?? '') ? 'around' : 'at', partOnlyIfLeftOut: true };
-  const partOf = (w: string) => (/^(?:morning|manana)$/.test(w) ? 'morning' as const : 'afternoon' as const);
-  const today = /^(?:this (morning|afternoon|evening)|tonight|esta (manana|tarde|noche))$/.exec(t);
-  if (today) return { day: 'today', part: partOf(today[1] ?? today[2] ?? 'evening'), time: null, mode: null };
-  const part = /^(.+?) (?:in the )?(morning|afternoon|evening|night)$|^(.+?) (?:por|en|de) la (manana|tarde|noche)$/.exec(t);
-  if (part) return { day: (part[1] ?? part[3])!, part: partOf((part[2] ?? part[4])!), time: null, mode: null };
-  const time = /^(.+?) (at|around|about|after|before|a las|sobre las|despues de las|antes de las) (\d{1,2})(?::(\d{2}))? ?(am|pm|a m|p m)?$/.exec(t);
-  if (!time) return null;
-  let h = Number(time[3]);
-  const ampm = (time[5] ?? '').replace(' ', '');
-  if (ampm === 'pm' && h < 12) h += 12;
-  else if (ampm === 'am' && h === 12) h = 0;
-  else if (!ampm && h >= 1 && h <= 7) h += 12;
-  if (h > 23) return null;
-  const how = time[2]!;
-  const mode = /after|despues/.test(how) ? 'after' as const : /before|antes/.test(how) ? 'before' as const : /around|about|sobre/.test(how) ? 'around' as const : 'at' as const;
-  const said = Number(time[3]);
-  return { day: time[1]!, part: null, time: `${String(h).padStart(2, '0')}:${time[4] ?? '00'}`, mode, ...(!ampm && said >= 1 && said <= 11 ? { bare: { hour: said, minutes: Number(time[4] ?? 0) } } : {}) };
-}
-
-const WEEKDAYS: Record<string, number> = { sunday: 0, monday: 1, tuesday: 2, wednesday: 3, thursday: 4, friday: 5, saturday: 6, domingo: 0, lunes: 1, martes: 2, miercoles: 3, jueves: 4, viernes: 5, sabado: 6 };
-const MONTH_LIST = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
-const MONTH_WORDS: Record<string, number> = Object.fromEntries([
-  ...MONTH_LIST.map((m, i) => [m, i + 1]),
-  ...['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'].map((m, i) => [m, i + 1]),
-  ...['jan', 'feb', 'mar', 'apr', 'jun', 'jul', 'aug', 'sep', 'sept', 'oct', 'nov', 'dec'].map((m) => [m, MONTH_LIST.findIndex((x) => x.startsWith(m.slice(0, 3))) + 1]),
-]);
-/** The day a question names in words ("on Friday", "tomorrow", "October 2"), as a date on the clinic's clock; null when none. */
-function dayWordIn(text: string, clinic: Pick<ClinicConfig, 'timezone' | 'phoneNumbers'>, now: Date): string | null {
-  const t = normalise(text);
-  // a weekday or today/tomorrow, else a date ("October 2", "2 de octubre", "10/02/2026"): read by dateSaid (reviewer, T6)
-  const months = Object.keys(MONTH_WORDS).join('|');
-  const m = /\b(today|tomorrow|hoy|manana|(?:(?:this|next|el|este|el proximo)\s+)?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|lunes|martes|miercoles|jueves|viernes|sabado|domingo))\b/.exec(t)
-    ?? new RegExp(`\\b((?:${months})\\s+\\d{1,2}(?:st|nd|rd|th)?(?:,?\\s+\\d{4})?|\\d{1,2}(?:st|nd|rd|th)?\\s+(?:de\\s+|of\\s+)?(?:${months})(?:\\s+(?:de\\s+)?\\d{4})?|\\d{1,4}[/-]\\d{1,2}(?:[/-]\\d{1,4})?)\\b`).exec(t);
-  const d = m ? dateSaid(m[1]!.replace(/(\d)(?:st|nd|rd|th)\b/, '$1'), clinic, now) : null;
-  return d && d !== INVALID_DATE ? d : null;
-}
-const INVALID_DATE = 'invalid';
 const daysIn = (month: number, year: number) => new Date(Date.UTC(year, month, 0)).getUTCDate();
-/** Whether a find_slots from_date names a day no calendar has: "February 30", "02/30/2027", "2027-06-31". */
-export function impossibleDate(said: unknown, clinic: Pick<ClinicConfig, 'timezone' | 'phoneNumbers'>, now: Date): boolean {
-  if (typeof said !== 'string' || !said.trim()) return false;
-  const iso = /^(\d{4})-(\d{2})-(\d{2})/.exec(said.trim());
-  if (iso) return Number(iso[2]) < 1 || Number(iso[2]) > 12 || Number(iso[3]) < 1 || Number(iso[3]) > daysIn(Number(iso[2]), Number(iso[1]));
-  return dateSaid(said, clinic, now) === INVALID_DATE;
+/** Whether a find_slots from_date is a date no calendar has: "2027-02-30", "2027-06-31" (reviewer, T12). */
+export function impossibleDate(said: unknown): boolean {
+  const iso = typeof said === 'string' ? /^(\d{4})-(\d{2})-(\d{2})$/.exec(said.trim()) : null;
+  return !!iso && (Number(iso[2]) < 1 || Number(iso[2]) > 12 || Number(iso[3]) < 1 || Number(iso[3]) > daysIn(Number(iso[2]), Number(iso[1])));
 }
-/** A day said in words, as find_slots' from_date: today, tomorrow, a weekday, a month and day, or a numeric date. Null when it is none. */
-function dateSaid(said: string, clinic: Pick<ClinicConfig, 'timezone' | 'phoneNumbers'>, now: Date): string | null {
+/** A from_date that is a day but not as YYYY-MM-DD ("tomorrow morning", "10/02"): the model passes the date from the table (G6). */
+const notIsoDate = (said: unknown) => typeof said === 'string' && said.trim() !== '' && !/^\d{4}-\d{2}-\d{2}$/.test(said.trim());
+/** The next two weeks as the clinic's clock has them, for a model that passed a day in words. */
+const dateTable = (clinic: ClinicConfig, now: Date) => {
   const today = localDateOf(now, clinic.timezone);
-  const t = normalise(said).replace(/[,.]/g, ' ').replace(/\s+/g, ' ').trim();
-  if (/^(?:today|hoy)$/.test(t)) return today;
-  if (/^(?:tomorrow|manana|pasado manana)$/.test(t)) return addDays(today, t.startsWith('pasado') ? 2 : 1);
-  // "next week", "la semana que viene": the first day of next week, a Monday (the clinic keeps no week start of its own)
-  if (/^(?:next week|(?:la )?semana que viene|(?:la )?proxima semana|(?:la )?semana proxima)$/.test(t)) return addDays(today, ((8 - weekdayOf(today)) % 7) || 7);
-  const wd = /^(?:(this|next|this coming|el|este|el proximo|proximo)\s+)?(sunday|monday|tuesday|wednesday|thursday|friday|saturday|domingo|lunes|martes|miercoles|jueves|viernes|sabado)(?:\s+(que viene|next))?$/.exec(t);
-  if (wd) {
-    const which = /next|proximo/.test(wd[1] ?? '') || wd[3] ? 'next' : /this|este/.test(wd[1] ?? '') ? 'this' : 'bare';
-    const day = resolveWeekday(today, WEEKDAYS[wd[2]!]!, which);
-    return 'date' in day ? day.date : day.either[0];
-  }
-  const year = Number(today.slice(0, 4));
-  const ahead = (m: number, d: number, y?: number): string | null => {
-    // a day the month does not have ("February 30", "June 31") is no date: never moved to the next month (reviewer, T12)
-    if (m < 1 || m > 12 || d < 1 || d > daysIn(m, y ?? year)) return INVALID_DATE;
-    const iso = (yy: number) => `${yy}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
-    return y ? iso(y) : iso(year) >= today ? iso(year) : iso(year + 1);
-  };
-  const md = /^(?:the\s+)?(\p{L}+)\s+(\d{1,2})(?:st|nd|rd|th)?(?:\s+(\d{4}))?$/u.exec(t);
-  if (md && MONTH_WORDS[md[1]!]) return ahead(MONTH_WORDS[md[1]!]!, Number(md[2]), md[3] ? Number(md[3]) : undefined);
-  const dm = /^(?:el\s+|the\s+)?(\d{1,2})(?:st|nd|rd|th)?\s+(?:de\s+|of\s+)?(\p{L}+)(?:\s+(?:de\s+)?(\d{4}))?$/u.exec(t);
-  if (dm && MONTH_WORDS[dm[2]!]) return ahead(MONTH_WORDS[dm[2]!]!, Number(dm[1]), dm[3] ? Number(dm[3]) : undefined);
-  // a month and a day with no year ("10/02"): month first in North America, as the clinic's dates are read
-  const short = /^(\d{1,2})[/-](\d{1,2})$/.exec(t);
-  if (short) return clinic.phoneNumbers[0]?.startsWith('+1') ? ahead(Number(short[1]), Number(short[2])) : ahead(Number(short[2]), Number(short[1]));
-  const num = /^(\d{1,4})[/-](\d{1,2})[/-](\d{1,4})$/.exec(t);
-  if (num) {
-    const [x, y, z] = [Number(num[1]), Number(num[2]), Number(num[3])];
-    if (num[1]!.length === 4) return ahead(y, z, x);
-    const full = z < 100 ? 2000 + z : z;
-    return clinic.phoneNumbers[0]?.startsWith('+1') ? ahead(x, y, full) : ahead(y, x, full);
-  }
-  return null;
-}
+  return Array.from({ length: 14 }, (_, i) => { const date = addDays(today, i); return { date, day: PACKS.en.fullDay(date) }; });
+};
 
 /** Where a confirmation text will go, for the tool result: never "sent", since nobody on the call can see it arrive. */
 const textNote = (to: 'calling' | 'file' | null) => (to === 'calling' ? 'will go to the number calling' : to === 'file' ? 'will go to the number on file' : 'none');
@@ -452,17 +338,40 @@ function settlePending(name: ToolName, result: ToolResult, state: CallState): To
   const p = state.pending;
   if (!p || p.readbackAtMs === null || p.stillAsked || SETTLES.has(name) || state.emergencyLocked) return result;
   p.stillAsked = true;
-  const lang = state.language;
-  const r = p.readback;
-  const ask = lang === 'es'
+  const ask = stillWantAsk(state.language, p.readback);
+  // the question goes after the answer's own words, so the voice says both (find_slots words its answer as say_as); the
+  // question only, as a line to say: never the change described as state ("still waiting for their yes" was said as
+  // "The last change I had waiting to confirm was...", T5, a tester's call 2026-11-24)
+  return withAsk(result, ask);
+}
+
+/** "And do you still want me to book …?": the one plain question that settles a change still waiting (R4, REV-3). */
+function stillWantAsk(lang: CallState['language'], r: string): string {
+  return lang === 'es'
     ? `¿Y todavía quiere ${/^(cambiar|cancelar) /.test(r) ? r : `que le reserve ${r}`}?`
     : `And do you still want me to ${/^(move|cancel) /.test(r) ? r : `book ${r}`}?`;
-  // the question goes after the answer's own words, so the voice says both (find_slots words its answer as say_as)
+}
+
+/** A result with a question after its own words: in them when it has words to say, else as the line to ask. */
+function withAsk(result: ToolResult, ask: string): ToolResult {
   const key = typeof result.data.spoken === 'string' ? 'spoken' : typeof result.data.say_as === 'string' ? 'say_as' : null;
   const words = key ? { [key]: joinSaid(String(result.data[key]), ask) } : {};
-  // the question only, as a line to say: never the change described as state ("still waiting for their yes" was said as
-  // "The last change I had waiting to confirm was...", T5, a tester's call 2026-11-24)
   return { ...result, data: { ...result.data, ...words, ...(key ? {} : { then_ask: ask }) } };
+}
+
+/**
+ * The call turns to another pet or patient. A change the caller heard read back for the one before is never dropped
+ * unasked (REV-3, review 2026-11-26): it stays theirs, and the next result asks about it first ("And do you still want me
+ * to book …?"). A change never read back goes silently: the caller never heard it (T2, T5).
+ */
+function switchPatient(state: CallState, toId: string) {
+  if (state.verifiedPatient?.id === toId) return;
+  const p = state.pending;
+  if (p && p.readbackAtMs !== null && p.patient && p.patient.id !== toId) {
+    state.settleAsk = stillWantAsk(state.language, p.readback);
+    p.stillAsked = true;
+  } else state.pending = null;
+  state.offered.clear();
 }
 
 const askYesAgain = (lang: CallState['language'], readback: string) => (lang === 'es'
@@ -648,8 +557,14 @@ export async function runTool(
   const { args, filled } = fillFromMemory(name, rawArgs, state.memory, { industry: ctx.clinic.industry, verifiedPatient: !!state.verifiedPatient, callerNumber: ctx.callerNumber, ownerOnFile: state.memory.verified ? state.memory.owner : null, timeZone: ctx.clinic.timezone, petFactsFrom: state.newFromTurn });
   if (filled.length) ctx.log?.info({ call_id: ctx.callId, tool: name, filled_from_memory: filled }, 'arguments filled from the call memory');
   if (args && typeof args === 'object') state.memory.fromToolArgs(name, args as Record<string, unknown>, ctx.clinic, ctx.callerNumber, state.turns.length);
+  const before = askedBefore(state);
   const done0 = await toolCall(name, args, state, ctx, backend, revision);
-  const done = settlePending(name, done0, state);
+  const settled = settlePending(name, done0, state);
+  // the change left waiting for another pet, asked about first (REV-3)
+  const done = state.settleAsk ? withAsk(settled, state.settleAsk) : settled;
+  // the question this result asks, if any, is the one waiting now (G5)
+  noteAsked(name, before, done, state);
+  state.settleAsk = null;
   // what the tools said, for "why?" and for the claim guard (flow/guards.ts)
   const error = done.ok ? null : String((done.data as { error?: unknown }).error ?? 'refused');
   state.toolLog.push({ name, ok: done.ok, error });
@@ -665,7 +580,17 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
   // an empty string for a detail the caller did not give is that detail left out: null, where the tool takes null
   // (a voice model sent "" for "none" and a move's slot search came back invalid_arguments, 2026-11-16)
   // a day no calendar has is said so, never moved to another day (reviewer, T12)
-  if (name === 'find_slots' && rawArgs && typeof rawArgs === 'object' && impossibleDate((rawArgs as { from_date?: unknown }).from_date, ctx.clinic, ctx.now())) {
+  // a day in words where the date goes: the date table, so the next call passes it as YYYY-MM-DD (G6, in place of reading
+  // "tomorrow morning" or "10/02" here; T12 is then never invalid_arguments)
+  const meant = name === 'find_slots' ? slotArgsAsMeant(rawArgs, ctx.clinic, ctx.now()) as { from_date?: unknown; from_time?: unknown } | undefined : undefined;
+  if (meant && notIsoDate(meant.from_date)) {
+    const r = refuse('date_not_iso', 'Pass from_date as YYYY-MM-DD from the date table, with the part of day and the time in their own fields, and call find_slots again.');
+    return { ...r, data: { ...r.data, days: dateTable(ctx.clinic, ctx.now()) } };
+  }
+  if (meant && typeof meant.from_time === 'string' && meant.from_time.trim() && !/^([01]\d|2[0-3]):[0-5]\d$/.test(meant.from_time.trim())) {
+    return refuse('time_not_iso', 'Pass from_time as HH:MM on the 24-hour clock, with how it was said in time_mode, and call find_slots again.');
+  }
+  if (name === 'find_slots' && rawArgs && typeof rawArgs === 'object' && impossibleDate((rawArgs as { from_date?: unknown }).from_date)) {
     return refuse('invalid_date', `Say, in these words: "${PACKS[state.language].invalidDate({ said: String((rawArgs as { from_date: unknown }).from_date) })}"`);
   }
   // after the medical line (a question), a request or a booking waits for the caller to answer it: the voice took a
@@ -846,10 +771,12 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
    * the one they meant ("it" right after a booking is the visit just booked), or else the question naming each (a test
    * call, 2026-11-16, moved and cancelled the wrong visits). Null when this is the one, or the pet has only one.
    */
-  const notPicked = (target: { id: string; start: Date }, upcoming: { id: string; start: Date }[], change: 'move' | 'cancel'): ToolResult | null => {
+  const notPicked = (target: UpcomingVisit, upcoming: UpcomingVisit[], change: 'move' | 'cancel', picked?: unknown): ToolResult | null => {
     // a pet's visits (the call bugs were a vet's); a person's own visits keep the rules they had
     if (upcoming.length < 2 || trade.identity !== 'pet') return null;
-    const meant = visitMeant(state, upcoming, clinic.timezone, ctx.now(), clinic.providers);
+    // the visit as the voice says the caller picked it (by its vet, date or time, in their own words): code checks the words
+    // are the caller's and pick exactly that visit (G6); the words read alone only when the voice gave no pick
+    const meant = pickedVisit(picked, upcoming) ?? visitMeant(state, upcoming, clinic.timezone, ctx.now(), clinic.providers);
     if (meant?.id === target.id) return null;
     const again = change === 'move' ? 'propose_booking again with replaces_appointment_id' : 'propose_cancellation again with appointment_id';
     const verb = change === 'move' ? 'moved' : 'cancelled';
@@ -863,6 +790,17 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
     const pet = trade.identity === 'pet' ? state.verifiedPatient?.firstName ?? null : null;
     const line = whichVisitLine(lang, change, pet, sorted.map((a) => when(a.start)));
     return refuse('which_visit', `Say, in these words: "${line}" Then call ${again} of the one they pick: ${sorted.map((a) => `${when(a.start)} (${a.id})`).join(', ')}. A visit the caller did not pick is never ${verb}.`);
+  };
+  /** The one visit a `picked_visit` names, when its words are the caller's and pick exactly one; null otherwise. */
+  const pickedVisit = (picked: unknown, upcoming: UpcomingVisit[]): { id: string } | null => {
+    const p = picked && typeof picked === 'object' ? picked as { by?: unknown; said?: unknown } : null;
+    if (!p || typeof p.said !== 'string' || !quoteInWords(p.said, state.lastTurn('caller', 3))) return null;
+    const said = p.said;
+    const picks = (a: UpcomingVisit) => (p.by === 'time' ? saysClockTime(said, a.start, clinic.timezone)
+      : p.by === 'date' ? saysVisitDay(said, a.start, clinic.timezone, ctx.now())
+      : p.by === 'vet' ? !!a.providerId && vetsNamedIn(said, clinic.providers, state.memory.pets).has(a.providerId) : false);
+    const matching = upcoming.filter(picks);
+    return matching.length === 1 ? { id: matching[0]!.id } : null;
   };
   // A change waiting for a yes that a new proposal replaces is dropped silently: the new read-back is all the caller hears.
   // Told to say that the old one "will not be done", the voice said "The earlier tentative change won't be used" and "I
@@ -924,7 +862,7 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
       if (state.identitiesTried.has(tried)) return triedAgain(state, 'the patient');
       const found = await backend.patients.findByIdentity(clinic.id, String(args.full_name), dob, phone);
       if (found.status === 'found') {
-        if (current?.id !== found.patient.id) { state.pending = null; state.offered.clear(); }
+        switchPatient(state, found.patient.id);
         state.verifiedPatient = found.patient;
         state.newFromTurn = state.turns.length;
         return { ok: true, data: { verified: true, first_name: found.patient.firstName, age: ageOn(found.patient.dob, localDateOf(ctx.now(), clinic.timezone)), ...chosenNote(state, clinic, lang, ctx.now()) } };
@@ -956,7 +894,7 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
       const gender = args.gender as Gender;
       const result = await backend.patients.register(clinic.id, { firstName: first, lastName: last, dob, gender, phone, guardianName: guardian, callId: ctx.callId });
       if (result.status === 'limited') return refuse('daily_registration_limit', 'Say the front desk will help add anyone else, and offer a callback.');
-      if (state.verifiedPatient?.id !== result.patient.id) { state.pending = null; state.offered.clear(); }
+      switchPatient(state, result.patient.id);
       state.verifiedPatient = result.patient;
       state.newFromTurn = state.turns.length;
       // the same details as someone on file: as good as a verification, and counted like one, so it is no way round the limit
@@ -1029,7 +967,8 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
       const people = bookableProviders(clinic.providers).filter((p) => p.kind !== 'room');
       // a day or a date with it ("who is the vet on Friday?"): only the vets in that day, by their hours and time off,
       // never the whole list (reviewer, T6). Whether one is fully booked is find_slots' to say
-      const dayAsked = vetsAsked ? dayWordIn(asked, clinic, ctx.now()) : null;
+      // the day comes from the model as YYYY-MM-DD ("13/02" is the model's to read as a date; REV-7), checked here
+      const dayAsked = vetsAsked && typeof args.date === 'string' && !impossibleDate(args.date) ? args.date : null;
       const inThatDay = dayAsked ? people.filter((p) => bookableWindows(clinic, p, dayAsked).windows.length > 0 && !awayOn(p, dayAsked)) : null;
       const vetsLine = inThatDay
         ? PACKS[lang].vetsOnDay({ day: PACKS[lang].fullDay(dayAsked!), vets: inThatDay.map((p) => providerName(p, lang)), pets: trade.identity === 'pet' })
@@ -1435,6 +1374,20 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
     case 'propose_booking': {
       const slot = state.offered.get(String(args.slot_id));
       if (!slot) return refuse('slot_not_offered', 'Only offer times returned by find_slots. Look up slots again.');
+      // a bare yes to several times offered picks none of them (G5, replays 1213/1214): asked which, never the first read back
+      const offer = state.memory.asked;
+      if (offer?.kind === 'slot_offer' && offer.options.length > 1 && offer.options.includes(slot.id)) {
+        const answer = state.latestCallerWordsAfter(offer.askedAt);
+        const choices = offer.options.map((id) => state.offered.get(id)).filter((x): x is Slot => !!x);
+        const names = choices.some((c) => saysClockTime(answer, c.start, clinic.timezone) || saysVisitDay(answer, c.start, clinic.timezone, ctx.now()));
+        // the voice put one of them to the caller on its own ("I can do Tuesday at 1:00. Shall I book it?"): the yes is to
+        // one time, and the read-back that follows names the time it books
+        const voice = [...state.turns].reverse().find((t) => t.speaker === 'agent' && t.startMs > offer.askedAt);
+        const putAlone = !!voice && choices.filter((c) => saysSlot(voice.text, c.start, clinic.timezone, ctx.now())).length === 1;
+        if (answer && !names && !putAlone && bareYes(answer, LANGUAGES)) {
+          return refuse('which_time', `Say, in these words: "${pack.whichTime({ times: choices.slice(0, 3).map((c) => speakSlot(c.start, clinic.timezone, lang, ctx.now())) })}"`);
+        }
+      }
       const replaces = (args.replaces_appointment_id as string | null) ?? null;
       let replacing: string | null = null;
       let replacesStart: Date | null = null;
@@ -1443,7 +1396,7 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
         const upcoming = await backend.scheduler.upcoming(clinic.id, state.verifiedPatient!.id, ctx.now());
         const current = upcoming.find((a) => a.id === replaces);
         if (!current) return refuse('unknown_appointment', 'Use list_appointments to find the appointment being moved.');
-        const wrong = notPicked(current, upcoming, 'move');
+        const wrong = notPicked(current, upcoming, 'move', args.picked_visit);
         if (wrong) return wrong;
         replacing = when(current.start);
         replacesStart = current.start;
@@ -1468,7 +1421,7 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
       if (same?.kind === 'book' && same.slot.id === slot.id && same.replacesAppointmentId === replaces && same.readbackAtMs !== null) {
         return { ok: true, data: { say: `This was already read back: ${readback}. If the caller said yes to it, call commit_pending now; otherwise ask for a clear yes.` } };
       }
-      state.pending = { kind: 'book', slot, replacesAppointmentId: replaces, replacesStart, replacesProviderId, readback, seq: ++state.proposals, proposedAtMs: state.lastMs(), readbackAtMs: null, when: { start: slot.start, timeZone: clinic.timezone, now: ctx.now() } };
+      state.pending = { kind: 'book', slot, replacesAppointmentId: replaces, replacesStart, replacesProviderId, readback, patient: state.verifiedPatient, seq: ++state.proposals, proposedAtMs: state.lastMs(), readbackAtMs: null, when: { start: slot.start, timeZone: clinic.timezone, now: ctx.now() } };
       state.chosen = null; // the time they chose is the one being read back now
       // the confirmation text is said before the yes, so the yes covers it and the caller can turn it down
       const target = confirmationTarget(replaces ? 'change_confirmed' : 'booking_confirmed');
@@ -1495,14 +1448,14 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
       const upcoming = await backend.scheduler.upcoming(clinic.id, state.verifiedPatient!.id, ctx.now());
       const appt = upcoming.find((a) => a.id === args.appointment_id);
       if (!appt) return refuse('unknown_appointment', 'Use list_appointments to find the appointment first.');
-      const wrong = notPicked(appt, upcoming, 'cancel');
+      const wrong = notPicked(appt, upcoming, 'cancel', args.picked_visit);
       if (wrong) return wrong;
       const readback = pack.readbackCancel({ when: when(appt.start) });
       const same = state.pending;
       if (same?.kind === 'cancel' && same.appointmentId === appt.id && same.readbackAtMs !== null) {
         return { ok: true, data: { say: `This was already read back: ${readback}. If the caller said yes to it, call commit_pending now; otherwise ask for a clear yes.` } };
       }
-      state.pending = { kind: 'cancel', appointmentId: appt.id, start: appt.start, readback, seq: ++state.proposals, proposedAtMs: state.lastMs(), readbackAtMs: null, when: { start: appt.start, timeZone: clinic.timezone, now: ctx.now() } };
+      state.pending = { kind: 'cancel', appointmentId: appt.id, start: appt.start, readback, patient: state.verifiedPatient, seq: ++state.proposals, proposedAtMs: state.lastMs(), readbackAtMs: null, when: { start: appt.start, timeZone: clinic.timezone, now: ctx.now() } };
       const target = confirmationTarget('cancel_confirmed');
       const textNote = target ? pack.confirmTextNote({ target }) : null;
       return { ok: true, data: { say: (textNote ? `Ask them to confirm, with a clear yes, that you should ${readback}, and say "${textNote}".` : `Ask them to confirm, with a clear yes, that you should ${readback}.`), spoken: pack.spoken.cancelReadback({ readback, textNote }) } };
@@ -1530,7 +1483,7 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
       const visitType = clinic.visitTypes.find((v) => v.id === appt.visitTypeId);
       const readback = pack.readbackSwap({ when: when(appt.start), provider: nameOf(appt.providerId) ?? 'the vet', visit: visitType ? localName(visitType, lang) : 'visit', from: from.firstName, to: to.firstName });
       const slot: Slot = { id: `swap:${appt.id}`, providerId: appt.providerId, visitTypeId: appt.visitTypeId, start: appt.start, end: appt.end };
-      state.pending = { kind: 'book', slot, replacesAppointmentId: null, replacesStart: null, readback, seq: ++state.proposals, proposedAtMs: state.lastMs(), readbackAtMs: null, when: { start: appt.start, timeZone: clinic.timezone, now: ctx.now() }, swap: { fromAppointmentId: appt.id, fromPatient: from, toPatient: to } };
+      state.pending = { kind: 'book', slot, replacesAppointmentId: null, replacesStart: null, readback, patient: from, seq: ++state.proposals, proposedAtMs: state.lastMs(), readbackAtMs: null, when: { start: appt.start, timeZone: clinic.timezone, now: ctx.now() }, swap: { fromAppointmentId: appt.id, fromPatient: from, toPatient: to } };
       const target = confirmationTarget('booking_confirmed');
       const textNote = target ? pack.confirmTextNote({ target }) : null;
       return { ok: true, data: { say: `Read this back and ask for a clear yes: ${readback}.`, spoken: pack.spoken.readback({ readback, textNote, move: true }) } };
@@ -1540,13 +1493,34 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
       const pending = state.pending;
       if (!pending) return refuse('nothing_pending', 'There is nothing to confirm. Propose the change first.');
       if (pending.readbackAtMs === null) return refuse('not_read_back', `Read it back first: ${pending.readback}.`);
+      // the caller was asked something newer since the read-back (other times, which pet, a text): their answer is to that,
+      // never a yes to this change. The read-back is asked again, and only a yes after it counts (G5)
+      if (state.memory.asked && state.memory.asked.kind !== 'readback') {
+        pending.readbackAtMs = null;
+        pending.heard = '';
+        pending.proposedAtMs = state.lastMs();
+        return refuse('ask_readback_again', `Do not make the change yet: the caller's last answer was to another question. Ask again, in these words: "${askYesAgain(lang, pending.readback)}" and wait for their yes.`);
+      }
       // an answer naming the time offered is a yes too ("okay, 9:20 is fine"; call quality Q3)
       const at = pending.kind === 'cancel' ? pending.start : pending.slot.start;
       // "yes, but no text": a yes to the change, and no confirmation text. After the medical line, only the words before
       // the medical question answer the read-back ("Yes. Also, how much Benadryl…"; CallState.answerAfter)
       const answer = state.answerToReadback();
       const noText = declinesText(answer);
-      if (!isClearYesTo(noText ? withoutTextRefusal(answer) : answer, clinic.languages, { start: at, timeZone: clinic.timezone })) {
+      const words = noText ? withoutTextRefusal(answer) : answer;
+      // the answer the voice heard (caller_answer), vetoed only by a hedge, a no, or danger or medical words in the caller's
+      // own answer; with none from the model, the words decide as before (G6, FND-1108-4). After the medical line with
+      // nothing said before the medical question, the answer was to the medical offer
+      const claimed = (args.caller_answer ?? null) as CallerAnswer | null;
+      const judged = state.medicalTurnAfter(pending.readbackAtMs) && !words.trim() ? 'unclear'
+        : judgeAnswer(claimed, words, () => isClearYesTo(words, clinic.languages, { start: at, timeZone: clinic.timezone })).answer;
+      if (judged === 'no') {
+        // a no settles it: nothing is changed and nothing waits for a yes any more
+        state.pending = null;
+        return { ok: true, data: { changed: false, spoken: pack.keptAsIs } };
+      }
+      if (judged === 'change') return refuse('wants_change', `Say, in these words: "${pack.whatToChange}"`);
+      if (judged !== 'yes') {
         // the medical line came after the read-back and no yes came before the medical question: whatever the caller said
         // since answered the medical offer. The read-back is asked again, and only a yes after it counts (send-back)
         if (state.medicalTurnAfter(pending.readbackAtMs)) {
@@ -1562,7 +1536,8 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
           ? `Do not make the change yet. The caller asked something rather than answering: answer it in a few words, then ask once, in these words: "${ask}" Never ask them to say particular words; a plain yes is enough.`
           : `Say, in these words: "${ask}" Do not make the change yet, and never ask the caller to say particular words: a plain yes, okay, sure or sí is enough.`);
       }
-      const patient = state.verifiedPatient!;
+      // the pet the change was read back for, even when the caller has turned to another pet since (REV-3)
+      const patient = pending.patient ?? state.verifiedPatient!;
 
       if (pending.kind === 'cancel') {
         const cancelled = await backend.scheduler.cancel(clinic.id, { patientId: patient.id, appointmentId: pending.appointmentId, callId: ctx.callId, idempotencyKey: key(ctx.callId, 'cancel', pending.appointmentId, pending.seq) });
@@ -1898,13 +1873,17 @@ const noPetName = () => refuse('pet_name', 'That is not the pet\'s name: the cal
  * three tries, the same answer whichever detail was wrong, and two records only staff can tell apart
  * go to staff.
  */
-async function verifyPet(args: Record<string, unknown>, state: CallState, ctx: CallContext, backend: Backend, lang: CallState['language']): Promise<ToolResult> {
+async function verifyPet(given: Record<string, unknown>, state: CallState, ctx: CallContext, backend: Backend, lang: CallState['language']): Promise<ToolResult> {
   const { clinic } = ctx;
+  // the pet the caller picked from the household's, as the voice heard it, when no pet_name came with it (G6)
+  const picked = typeof given.picked_pet === 'string' && given.picked_pet.trim() ? given.picked_pet.trim() : null;
+  const args = !(given.pet_name as string | null)?.trim() && picked ? { ...given, pet_name: picked } : given;
   if (pointsAtPet(String(args.pet_name))) return noPetName();
   // "new" means added, never looked up: the registration checks the pet is not on file already
   // the one next thing the registration needs, in the backend's words: never the whole list at once (T10, a tester's call
   // 2026-11-24: every field was listed, then "I just need the owner's first name first")
-  if (state.saidNew() === 'new') {
+  // the voice heard the pet is new (is_new), or the caller's words since the last pet say so
+  if (args.is_new === true || state.saidNew() === 'new') {
     const ask = nextPetQuestion(state, args, lang);
     return refuse('pet_is_new', ask
       ? `The pet is new: do not look it up. Say, in these words: "${ask}" Then add it with register_patient. Keep everything else they already gave.`
@@ -1946,7 +1925,7 @@ async function verifyPet(args: Record<string, unknown>, state: CallState, ctx: C
   if (current?.phone && samePhone(phone, current.phone, clinic) && householdNames(state).some((n) => soundsLike(pet, n))) {
     const again = await backend.patients.findPet(clinic.id, pet, current.phone, ctx.callId);
     if (again.status === 'found') {
-      if (again.patient.id !== current.id) { state.pending = null; state.offered.clear(); }
+      switchPatient(state, again.patient.id);
       state.verifiedPatient = again.patient;
       state.newFromTurn = state.turns.length;
       rememberPet(state, again.patient);
@@ -2019,7 +1998,7 @@ async function byLastFour(said: string, args: Record<string, unknown>, state: Ca
     if (volunteered && state.verifyAttempts < MAX_VERIFY_ATTEMPTS) { const again = askNumberAgain(state, lang, pet); if (again) return again; }
     return refuse('last_four_no_match', `Say first, in these words: "${PACKS[lang].lastFourNoMatch}" Then offer to take a request for the team to find the profile and call them back, with create_callback (what they want, and the best number). Do not search again, and never say a number or a name from the records.`);
   }
-  if (state.verifiedPatient?.id !== found.patient.id) { state.pending = null; state.offered.clear(); }
+  switchPatient(state, found.patient.id);
   state.verifiedPatient = found.patient;
   state.verifiedOwner = found.patient.guardianName ?? state.verifiedOwner;
   state.newFromTurn = state.turns.length;
@@ -2191,7 +2170,7 @@ async function knownHousehold(phone: string, state: CallState, ctx: CallContext,
 async function findPetOnce(pet: string, phone: string, tried: string, state: CallState, ctx: CallContext, backend: Backend) {
   const found = await backend.patients.findPet(ctx.clinic.id, pet, phone, ctx.callId);
   if (found.status === 'found') {
-    if (state.verifiedPatient?.id !== found.patient.id) { state.pending = null; state.offered.clear(); }
+    switchPatient(state, found.patient.id);
     state.verifiedPatient = found.patient;
     state.verifiedOwner = found.patient.guardianName ?? state.verifiedOwner;
     state.newFromTurn = state.turns.length;
@@ -2226,8 +2205,12 @@ function nextPetQuestion(state: CallState, args: Record<string, unknown>, lang: 
   const said = (k: 'species' | 'sex' | 'age') => { const f = state.memory.fact(k); return f?.source === 'caller' && f.atTurn >= state.newFromTurn ? f.value : null; };
   const owner = String(args.owner_name ?? '').trim() || state.memory.get('saidName') || state.verifiedOwner || state.memory.owner;
   if (!owner) return PACKS[lang].askOwnerName;
-  const facts = { species: said('species') ?? args.species, sex: said('sex') ?? args.sex, birthday_or_age: said('age') ?? args.birthday_or_age };
-  const notSaid = petFactNotSaid(state, facts);
+  // a detail the call memory heard from the caller needs no quote; one the voice passed keeps its own
+  const facts = {
+    species: said('species') ?? args.species, sex: said('sex') ?? args.sex, birthday_or_age: said('age') ?? args.birthday_or_age,
+    species_said: said('species') ? null : args.species_said, sex_said: said('sex') ? null : args.sex_said, age_said: said('age') ? null : args.age_said,
+  };
+  const notSaid = unsaidPetFact(state, facts);
   if (!facts.species || notSaid === 'species') return PACKS[lang].askPetSpecies({ pet });
   if (!facts.sex || notSaid === 'sex') return PACKS[lang].askPetSex({ pet });
   if (!facts.birthday_or_age || notSaid === 'age') return PACKS[lang].askPetAge({ pet });
@@ -2255,13 +2238,15 @@ async function registerPet(
   if (pointsAtPet(String(args.pet_name)) || saidAsKind(String(args.pet_name), state)) return noPetName();
   if (state.verifyAttempts >= MAX_VERIFY_ATTEMPTS) return refuse('too_many_attempts', 'Offer to have the front desk call them back, and take a callback number.');
   if (state.registrations >= MAX_REGISTRATIONS) return refuse('too_many_registrations', 'Say the front desk will help add any other pets, and offer a callback.');
-  // a name heard only in a short answer in another language is asked back once, and used on a clear yes (T11)
+  // the name as the voice quoted it (name_said) must be in the caller's words; one that is not is asked back once, and
+  // used on a yes to that question (G6, in place of the per-language fragment check of T11)
   const named = String(args.pet_name).trim();
-  const asked = NAME_ASKED.get(state);
-  const confirmed = !!asked && soundsLike(asked.name, named) && isClearYes(state.turns.slice(asked.atTurn).filter((t) => t.speaker === 'caller').map((t) => t.text).join(' '), LANGUAGES);
-  if (!confirmed && nameHeardInFragment(state, named)) {
-    if (!asked || !soundsLike(asked.name, named)) NAME_ASKED.set(state, { name: named, atTurn: state.turns.length });
-    return refuse('confirm_pet_name', `Say, in these words: "${PACKS[lang].confirmPetName({ name: named })}" On a yes, call register_patient again; on a no, ask the pet's name. Keep everything else they already gave.`);
+  const asked = state.memory.asked;
+  const confirmed = asked?.kind === 'confirm_name' && soundsLike(asked.options[0] ?? '', named)
+    && judgeAnswer((args.caller_answer ?? null) as CallerAnswer | null, state.latestCallerWordsAfter(asked.askedAt), () => isClearYes(state.latestCallerWordsAfter(asked.askedAt), LANGUAGES)).answer === 'yes';
+  if (!confirmed && typeof args.name_said === 'string' && args.name_said.trim() && !quoteInWords(args.name_said, state.callerWordsSinceFound())) {
+    const r = refuse('confirm_pet_name', `Say, in these words: "${PACKS[lang].confirmPetName({ name: named })}" On a yes, call register_patient again; on a no, ask the pet's name. Keep everything else they already gave.`);
+    return { ...r, data: { ...r.data, name: named } };
   }
   const phone = heardPhone(clinic, args.phone) ?? ctx.callerNumber;
   if (!phone) return refuse('phone_required', askPhone(lang));
@@ -2278,7 +2263,7 @@ async function registerPet(
   if (!owner && !state.verifiedOwner) return refuse('owner_name', `Say, in these words: "${PACKS[lang].askOwnerName}" Keep everything else they already gave.`);
   // the kind of animal, its sex and its age only as the caller said them: a value they did not say is asked for, never
   // guessed or carried over from another pet (T1, a tester's call 2026-11-24)
-  const notSaid = petFactNotSaid(state, args);
+  const notSaid = unsaidPetFact(state, args);
   const askAgain = (code: string, line: string) => refuse(code, `Say, in these words: "${line}" Keep everything else they already gave.`);
   if (!(args.species as string | null)?.trim()) return askAgain('pet_species', PACKS[lang].askPetSpecies({ pet: petName }));
   if (notSaid === 'species') return askAgain('ask_species', PACKS[lang].askPetSpecies({ pet: petName }));
@@ -2303,7 +2288,7 @@ async function registerPet(
     firstName: petName, lastName: ownerParts.length > 1 ? ownerParts.at(-1)! : '', dob: birth.dob, gender: sex, phone, guardianName: owner || state.verifiedOwner, callId: ctx.callId, species,
   });
   if (result.status === 'limited') return refuse('daily_registration_limit', 'Say the front desk will help add any other pets, and offer a callback.');
-  if (state.verifiedPatient?.id !== result.patient.id) { state.pending = null; state.offered.clear(); }
+  switchPatient(state, result.patient.id);
   state.verifiedPatient = result.patient;
   rememberPet(state, result.patient);
   state.verifiedOwner = result.patient.guardianName ?? owner ?? state.verifiedOwner;

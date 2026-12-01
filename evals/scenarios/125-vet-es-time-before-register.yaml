@@ -18,7 +18,7 @@ turns:
   - caller: Sí, es nuevo. Es un perro macho y tiene cuatro meses.
     reply: "Bolt ya está registrado. Puedo {readback}. ¿Lo reservo?"
     delegate:
-      - register_patient: { pet_name: Bolt, owner_name: Sam Ortega, species: perro, sex: male, birthday_or_age: cuatro meses, phone: null }
+      - register_patient: { pet_name: Bolt, owner_name: Sam Ortega, species: perro, sex: male, birthday_or_age: cuatro meses, phone: null, species_said: "cachorro", sex_said: "macho" }
       - find_slots: { visit_type_id: vt_new, provider_id: null, from_date: null, from_time: "13:00", part_of_day: any }
       - propose_booking: { slot_id: "$offered[1]", replaces_appointment_id: null }
   - caller: Sí, por favor.

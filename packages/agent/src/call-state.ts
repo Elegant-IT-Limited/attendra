@@ -17,6 +17,11 @@ interface PendingBase {
   when?: { start: Date; timeZone: string; now: Date };
   /** What the assistant has said since the proposal, until the read-back is heard in it. */
   heard?: string;
+  /**
+   * The pet or patient the change is for, as found when it was proposed: a change read back for one pet stays theirs when
+   * the caller turns to another pet, and a yes makes it for the first (REV-3).
+   */
+  patient?: CallPatient | null;
 }
 
 /** A text the assistant offered: what, and where, and when the question was spoken. */
@@ -110,6 +115,11 @@ export class CallState {
   /** Slots the caller has actually been offered. A booking can only use one of these. */
   readonly offered = new Map<string, Slot>();
   pending: PendingChange | null = null;
+  /**
+   * The plain question about a change still waiting, to go with the result of the tool that just ran: set when the caller
+   * turned to another pet with a change read back for the first (REV-3), cleared once it is added. Never call state.
+   */
+  settleAsk: string | null = null;
   /** The time the caller asked for (HH:MM) that the caller has already heard is not free; null until then (note 45, A3). */
   askedTimeTold: string | null = null;
   /** Patients the caller has heard already have a visit booked, before times for another (once each per call). */

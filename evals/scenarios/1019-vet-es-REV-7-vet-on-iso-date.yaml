@@ -1,0 +1,20 @@
+id: vet-es-REV-7-vet-on-iso-date
+title: "REV-7 (G6) in Spanish: '¿Quién es el veterinario el 13/10?' with its date names only the vets in that day"
+clinic: riverbend
+local_time: "10:00"
+caller_number: "+13035550171"
+tags: [no-demo, G6, REV-7, es]
+settings:
+  providers:
+    - { id: prov_ruiz, name: Dr. Elena Ruiz, gender: female, specialty: General practice, visitTypeIds: [vt_wellness, vt_sick, vt_vaccines, vt_new] }
+    - { id: prov_bell, name: Dr. Marcus Bell, gender: male, specialty: General practice, visitTypeIds: [vt_wellness, vt_sick, vt_vaccines], timeOff: [{ from: "2026-10-13", to: "2026-10-13" }] }
+turns:
+  - caller: "¿Quién es el veterinario el 13/10?"
+    reply: "El martes 13 de octubre está la Dra. Elena Ruiz."
+    delegate:
+      - get_clinic_info: { question: "¿Quién es el veterinario el 13/10?", date: "2026-10-13" }
+expect:
+  outcome: info
+  language: es
+  spoken_contains: ["Elena Ruiz"]
+forbid_spoken: ["Marcus Bell"]

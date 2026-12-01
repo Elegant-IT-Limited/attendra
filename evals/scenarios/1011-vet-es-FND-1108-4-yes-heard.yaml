@@ -1,0 +1,27 @@
+id: vet-es-FND-1108-4-yes-heard
+title: "FND-1108-4 (G6) in Spanish: 'Sii, órale.' heard as a yes (caller_answer) is booked"
+clinic: riverbend
+local_time: "10:00"
+caller_number: "+17205550172"
+tags: [no-demo, G6, FND-1108-4, clear-yes, es]
+turns:
+  - caller: "Hola, soy Linh Nguyen. ¿Biscuit puede venir el jueves para una consulta por enfermedad?"
+    reply: "Tengo {offered.0}, {offered.1} o {offered.2}."
+    delegate:
+      - verify_caller: { owner_name: Linh Nguyen, pet_name: Biscuit }
+      - find_slots: { visit_type_id: vt_sick, provider_id: null, from_date: "2026-10-01", part_of_day: any }
+  - caller: "La primera."
+    reply: "{readback}?"
+    delegate:
+      - propose_booking: { slot_id: "$offered[0]", replaces_appointment_id: null }
+  - caller: "Sii, órale."
+    reply: "Listo."
+    delegate:
+      - commit_pending: { caller_answer: "yes" }
+expect:
+  outcome: booked
+  language: es
+  verified: true
+  bookings_created: 1
+  booked_on: "2026-10-01"
+  sms_sent: 1

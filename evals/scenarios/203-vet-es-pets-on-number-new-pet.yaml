@@ -15,7 +15,7 @@ turns:
   - caller: Es nuevo. Acabamos de adoptar un cachorro, Pip. Es macho y tiene unos cuatro meses.
     reply: "Ya registré a Pip. Para una primera consulta tengo {offered.0}, o {offered.1}."
     delegate:
-      - register_patient: { pet_name: Pip, owner_name: Linh Nguyen, species: perro, sex: male, birthday_or_age: unos cuatro meses, phone: null }
+      - register_patient: { pet_name: Pip, owner_name: Linh Nguyen, species: perro, sex: male, birthday_or_age: unos cuatro meses, phone: null, species_said: "cachorro", sex_said: "macho" }
       - find_slots: { visit_type_id: vt_new, provider_id: null, from_date: null, part_of_day: any }
   - caller: La primera, por favor.
     reply: "Para confirmar: {readback}. ¿Está bien?"

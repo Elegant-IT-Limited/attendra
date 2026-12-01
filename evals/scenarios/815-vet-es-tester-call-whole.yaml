@@ -8,7 +8,7 @@ turns:
   - caller: Hola, soy Corin Vale. Quiero registrar a mi gata nueva, Tango. Tiene dos años.
     reply: "Tango quedó registrada."
     delegate:
-      - register_patient: { pet_name: Tango, owner_name: Corin Vale, species: gato, sex: female, birthday_or_age: dos años, phone: null }
+      - register_patient: { pet_name: Tango, owner_name: Corin Vale, species: gato, sex: female, birthday_or_age: dos años, phone: null, species_said: "gata", sex_said: "gata" }
   - caller: Necesita una consulta por enfermedad. ¿Puede ver a la doctora Ruiz mañana?
     reply: "{offered.0}, o {offered.1}."
     delegate:
@@ -46,11 +46,11 @@ turns:
   - caller: Quiero registrar dos mascotas más. Pico es un perro, macho, de un año.
     reply: "Pico quedó registrado. ¿Y la otra?"
     delegate:
-      - register_patient: { pet_name: Pico, owner_name: null, species: perro, sex: male, birthday_or_age: un año, phone: null }
+      - register_patient: { pet_name: Pico, owner_name: null, species: perro, sex: male, birthday_or_age: un año, phone: null, species_said: "perro", sex_said: "macho" }
   - caller: Juno, una coneja. Tiene seis meses.
     reply: "Juno quedó registrada."
     delegate:
-      - register_patient: { pet_name: Juno, owner_name: null, species: conejo, sex: female, birthday_or_age: seis meses, phone: null }
+      - register_patient: { pet_name: Juno, owner_name: null, species: conejo, sex: female, birthday_or_age: seis meses, phone: null, species_said: "coneja", sex_said: "una coneja" }
   - caller: ¿Y puede pasarle la cita de vacunas de Tango a Pico?
     reply: "Entonces, quiere {readback}. ¿Hago el cambio?"
     delegate:

@@ -126,7 +126,13 @@ export interface LanguagePack {
    * Asked once caller ID matched and the owner said who they are: which of their pets the call is for, by
    * first name (at most three; `more` when they have others), or a new one.
    */
+  /** A no to a read-back: nothing changed (G6). */
+  keptAsIs: string;
+  /** The caller wants the change read back changed: what (G6). */
+  whatToChange: string;
   whichPet: (v: { names: string[]; more: boolean }) => string;
+  /** Several times were offered and the caller's answer picked none of them (a bare yes): which one (G5). */
+  whichTime: (v: { times: string[] }) => string;
   /**
    * A pet's last visit, said as the last one Attendra can see: it knows only the visits booked or recorded in
    * it, so it never says "the last visit" as if it were the whole history. `when` is speakWhen's.

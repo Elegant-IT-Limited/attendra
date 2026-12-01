@@ -27,6 +27,19 @@ export function isClearYes(callerTextSinceReadback: string, languages: readonly 
 }
 
 /**
+ * A yes and nothing else ("Yes.", "Sí, claro.", "Okay, book it."): no time, no day, no name, nothing that picks one of
+ * several things offered. A bare yes to "9:00, 9:30 or 10:00?" picks none of them (G5, replays 1213/1214).
+ */
+export function bareYes(callerText: string, languages: readonly Language[]): boolean {
+  if (!isClearYes(callerText, languages)) return false;
+  // the yes taken out, at most one word may be left ("please"): "Sí, el primero" picks the first, "Yes, book it" picks none
+  let rest = normalise(callerText).replace(/[.,!¡?¿]+/g, ' ').replace(/\s+/g, ' ').trim();
+  if (/\d/.test(rest)) return false;
+  for (const l of LANGUAGES) for (const re of [PACKS[l].yes, PACKS[l].yesAlone]) rest = rest.replace(new RegExp(re.source, `${re.flags.replace('g', '')}g`), ' ').replace(/\s+/g, ' ').trim();
+  return rest.split(' ').filter(Boolean).length <= 1;
+}
+
+/**
  * A caller checking that the change is done, not answering it: "is it booked now?", "are we all set?", "did it go
  * through?", "¿ya está?", "¿ya quedó?". With its own question mark. Never a doubt, never a yes. "He's" and "she's" are
  * there for "it's" as a transcriber may write it.

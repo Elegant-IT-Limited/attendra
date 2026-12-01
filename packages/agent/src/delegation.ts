@@ -1022,7 +1022,9 @@ export class CallAgent {
       text_arrived: false,
       // a change read back and ready for the caller's yes is never one to send them elsewhere for
       // and nor are times on offer to someone the call has found: they can be booked here (adversarial live run)
-      sent_elsewhere: !s.pending && !(s.offered.size > 0 && !!s.verifiedPatient),
+      // a visit only the team books, just refused as such, is one to send them to the team for, whatever else is on offer:
+      // the correction knows the clinic's team-booked visits (REV-11)
+      sent_elsewhere: (!s.pending && !(s.offered.size > 0 && !!s.verifiedPatient)) || s.toolLog.at(-1)?.error === 'staff_books',
     };
     const out: Outbound[] = [];
     // internal state said out loud ("the tentative change won't be used"): corrected once a call (master prompt, step 4)

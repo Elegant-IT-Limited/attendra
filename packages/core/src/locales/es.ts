@@ -3,6 +3,7 @@ import { spokenPhone } from '../phones';
 import { clock12, dateParts, wallClock } from './dates';
 import { type Clock, type LanguagePack, type OfferDay, words } from './types';
 
+
 const DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
 const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 /** "miércoles 4 de noviembre", without the article: "el" goes before it, or "del" and "al". */
@@ -176,6 +177,9 @@ export const es: LanguagePack = {
     am: /manana|a\.?m/,
   },
   // "o" becomes "u" before a name that starts with an o sound: "Max u Oreo"
+  whichTime: ({ times }) => `¿Qué hora le viene mejor: ${times.length > 1 ? `${times.slice(0, -1).join(', ')} o ${times.at(-1)}` : times[0]}?`,
+  keptAsIs: 'De acuerdo, lo dejo como está.',
+  whatToChange: 'Claro, ¿qué le gustaría cambiar?',
   whichPet: ({ names, more }) => {
     const or = (next: string) => (/^h?o/i.test(next) ? 'u' : 'o');
     const list = names.length > 1 ? `${names.slice(0, -1).join(', ')} ${or(names.at(-1)!)} ${names.at(-1)}` : names[0]!;

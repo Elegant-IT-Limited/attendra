@@ -13,7 +13,7 @@ turns:
   - caller: Tiene un año.
     reply: "Gracias. Pixel ya está registrada. Para una primera consulta tengo {offered.0}, o {offered.1}."
     delegate:
-      - register_patient: { pet_name: Pixel, owner_name: Nora Quinn, species: perro, sex: female, birthday_or_age: un año, phone: null }
+      - register_patient: { pet_name: Pixel, owner_name: Nora Quinn, species: perro, species_said: perrita, sex: female, sex_said: perrita, birthday_or_age: un año, age_said: un año, phone: null }
       - find_slots: { visit_type_id: vt_new, provider_id: null, from_date: null, part_of_day: any }
   - caller: La primera.
     reply: "Para confirmar: {readback}. ¿Es correcto?"

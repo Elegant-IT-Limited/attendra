@@ -9,7 +9,7 @@ turns:
   - caller: Hi, it's Lynn. I have a new puppy, Pip, a male, about four months old. Could he come in for his first visit?
     reply: "Thanks, Lynn. Pip is added. For a first visit I can offer {offered.0}, or {offered.1}."
     delegate:
-      - register_patient: { pet_name: Pip, owner_name: Lynn, species: dog, sex: male, birthday_or_age: about four months old, phone: null }
+      - register_patient: { pet_name: Pip, owner_name: Lynn, species: dog, sex: male, birthday_or_age: about four months old, phone: null, species_said: "puppy", sex_said: "male" }
       - find_slots: { visit_type_id: vt_new, provider_id: null, from_date: null, part_of_day: any }
   - caller: The first one.
     reply: "I have {readback}. Shall I book it?"

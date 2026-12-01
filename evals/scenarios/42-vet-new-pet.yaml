@@ -12,7 +12,7 @@ turns:
   - caller: Yes he's new. He's a male dog, about eight months old.
     reply: "Welcome, Ziggy. For a new patient exam I can offer {offered.0}, or {offered.1}."
     delegate:
-      - register_patient: { pet_name: Ziggy, owner_name: Ava Patel, species: dog, sex: male, birthday_or_age: about eight months old }
+      - register_patient: { pet_name: Ziggy, owner_name: Ava Patel, species: dog, sex: male, birthday_or_age: about eight months old, species_said: "puppy", sex_said: "his" }
       - find_slots: { visit_type_id: vt_new, provider_id: null, from_date: null, part_of_day: any }
   - caller: The first one.
     reply: "Just to confirm: {readback}. Is that right?"

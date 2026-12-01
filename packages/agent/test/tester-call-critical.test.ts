@@ -26,7 +26,7 @@ describe('T1: a pet\'s details only as the caller said them', () => {
     c.caller('Hola, quiero registrar a mi perra nueva, se llama Pippa. Soy Corin Vale.');
     c.assistant('¿Cuántos años tiene Pippa?');
     c.caller('Sí, eso.');
-    const out = await c.delegate([{ tool: 'register_patient', args: { pet_name: 'Pippa', owner_name: 'Corin Vale', species: 'perro', sex: 'female', birthday_or_age: 'dos años', phone: null } }]);
+    const out = await c.delegate([{ tool: 'register_patient', args: { pet_name: 'Pippa', owner_name: 'Corin Vale', species: 'perro', species_said: 'perra', sex: 'female', sex_said: 'perra', birthday_or_age: 'dos años', phone: null } }]);
     expect(out.errors).toEqual(['ask_age']);
     expect(String(out.results[0]!.data.say)).toContain('¿Cuántos años tiene Pippa');
     expect(c.state.verifiedPatient).toBeNull();
@@ -47,16 +47,23 @@ describe('T1: a pet\'s details only as the caller said them', () => {
     expect(c.state.verifiedPatient?.firstName).toBe('Tango');
   });
 
-  it('T1: what the caller did say is taken, in their words or as a yes to the question that named it', async () => {
+  // G6 (2026-11-29): the caller's own words, quoted; a yes to the assistant's own question ("Is Bolt about four months
+  // old?" "Yes.") is the assistant's sentence, never the caller's words, so the age is asked (phase C's registration
+  // read-back, one line from a tool, is how several details get one yes)
+  it('T1: what the caller did say is taken in their words, quoted; a yes to the assistant\'s own question is not their words', async () => {
     const c = await w.call('+13035550164', { clinic });
     c.caller('Hi, I am Corin Vale, I have a new puppy called Bolt.');
     c.assistant('Is Bolt a boy or a girl?');
-    c.caller("He's a boy.");
-    c.assistant('Is Bolt about four months old?');
-    c.caller('Yes.');
-    const out = await c.delegate([{ tool: 'register_patient', args: { pet_name: 'Bolt', owner_name: 'Corin Vale', species: 'dog', sex: 'male', birthday_or_age: 'about four months', phone: null } }]);
+    c.caller("He's a boy, about four months old.");
+    const out = await c.delegate([{ tool: 'register_patient', args: { pet_name: 'Bolt', owner_name: 'Corin Vale', species: 'dog', species_said: 'puppy', sex: 'male', sex_said: 'a boy', birthday_or_age: 'about four months', age_said: 'about four months', phone: null } }]);
     expect(out.errors).toEqual([null]);
     expect(out.results[0]!.data.registered).toBe(true);
+    const d = await w.call('+13035550165', { clinic });
+    d.caller('Hi, I am Corin Vale, I have a new puppy called Rolo. He is a boy.');
+    d.assistant('Is Rolo about four months old?');
+    d.caller('Yes.');
+    const asked = await d.delegate([{ tool: 'register_patient', args: { pet_name: 'Rolo', owner_name: 'Corin Vale', species: 'dog', species_said: 'puppy', sex: 'male', sex_said: 'a boy', birthday_or_age: 'about four months', phone: null } }]);
+    expect(asked.errors).toEqual(['ask_age']);
   });
 });
 
