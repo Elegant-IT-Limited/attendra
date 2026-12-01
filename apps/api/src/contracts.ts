@@ -313,6 +313,8 @@ export const QaCall = z.object({
   events: z.object({
     count: z.number().int(), callerTurns: z.number().int(), stalls: z.number().int(), replyMs: z.array(z.number().int()),
     gate: z.record(z.string(), z.number().int()), errors: z.record(z.string(), z.number().int()),
+    /** Each provider error, tool refusal, cut item and gate or runner decision: ms from the call's start, the caller turns ended by then, its type and code. */
+    timeline: z.array(z.object({ offsetMs: z.number().int(), turn: z.number().int(), type: z.string(), code: z.string().nullable() })),
   }).nullable(),
   /** The words as said, with every run of 4+ digits, written date, date of birth and email masked; null when the call has none (nobody spoke, or the clinic's retention cleared it). */
   transcript: z.array(z.object({ speaker: z.enum(['caller', 'assistant']), startMs: z.number().int(), endMs: z.number().int(), text: z.string() })).nullable(),

@@ -22,3 +22,16 @@ describe('the assistant\'s words for Vapi\'s voice', () => {
     expect(a.model.messages[0]!.content).not.toMatch(/\bDra?\. \p{Lu}/u);
   });
 });
+
+// H4: Vapi's recordings are not used, and turning them off is free: the assistant never records at Vapi
+describe('H4: the assistant sync never records at Vapi', () => {
+  it('H4: artifactPlan.recordingEnabled is false even when the clinic records its own calls', async () => {
+    const { ClinicConfig, DEMO_CLINIC } = await import('@attendra/core');
+    const { vapiAssistant } = await import('../src/vapi');
+    for (const enabled of [true, false]) {
+      const clinic = ClinicConfig.parse({ ...DEMO_CLINIC, recording: enabled ? { enabled, notice: 'This call is recorded for quality.' } : { enabled } });
+      const a = vapiAssistant(clinic, { serverUrl: 'https://app.example.com/webhooks/vapi/v1/events?clinic=x', secret: 'x'.repeat(40) });
+      expect(a.artifactPlan).toEqual({ recordingEnabled: false, pcapEnabled: false });
+    }
+  });
+});

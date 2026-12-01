@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { callPath, dailyNumbers, maskQaTranscript, type PathNumbers, turnTimings } from '@attendra/core';
+import { callPath, dailyNumbers, eventTimeline, maskQaTranscript, type PathNumbers, type TimelineEntry, turnTimings } from '@attendra/core';
 import { and, asc, eq, inArray, or, sql } from 'drizzle-orm';
 import { type Database, withClinic } from '../client';
 import { type PhiCipher } from '../crypto';
@@ -26,6 +26,8 @@ export interface QaCall {
     count: number; callerTurns: number; stalls: number; replyMs: number[];
     /** The turn gate's decisions and the provider's errors, by type or code: how often each happened. */
     gate: Record<string, number>; errors: Record<string, number>;
+    /** G2: each provider error, tool refusal, cut item and gate or runner decision, with its offset (ms) and turn. */
+    timeline: TimelineEntry[];
   } | null;
   transcript: { speaker: 'caller' | 'assistant'; startMs: number; endMs: number; text: string }[] | null;
 }
@@ -41,6 +43,7 @@ function eventSummary(c: DayCall): QaCall['events'] {
     count: c.events.reduce((n, e) => n + e.n, 0), callerTurns: t.turns, stalls: t.stalls, replyMs: t.replyMs,
     gate: count(c.events.filter((e) => e.type.startsWith('gate.') || e.type.startsWith('runner.')).map((e) => e.type)),
     errors: count(c.events.filter((e) => e.type === 'error').map((e) => `${e.errorType ?? 'unknown'}/${e.errorCode ?? 'unknown'}`)),
+    timeline: eventTimeline(c.events),
   };
 }
 

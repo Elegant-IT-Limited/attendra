@@ -148,8 +148,12 @@ const testCallTexts = (messenger: Backend['messenger']): Backend['messenger'] =>
 
 const digest = (s: string) => createHash('sha256').update(s).digest();
 
-/** How a clinic's calls are answered: its operator's choice, else the planner (batch 1a switches clinics one at a time). */
-const flowOf = (clinic: ClinicConfig): VoiceFlow => clinic.voiceFlow ?? 'planner';
+/**
+ * How a clinic's calls are answered: path A, the tools path, unless its operator set it to the planner (H5, foundation
+ * 2026-11-29: the planner was still the default for a clinic with no setting; new clinics have opened on tools since
+ * batch 1a). The planner path is kept only where a clinic is explicitly set to it, and goes in a later batch.
+ */
+export const flowOf = (clinic: Pick<ClinicConfig, 'voiceFlow'>): VoiceFlow => clinic.voiceFlow ?? 'tools';
 /** The engine's name as the call row keeps it; none for an engine the row does not know (the simulator). */
 const engineName = (engine: VoiceEngine | null | undefined): VoiceEngineName | undefined =>
   engine && (VOICE_ENGINES as readonly string[]).includes(engine.name) ? engine.name as VoiceEngineName : undefined;
