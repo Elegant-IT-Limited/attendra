@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+import { callPath, type CallEvent } from './call-events';
+import { STALL_MS } from './call-markers';
+import { dailyNumbers, type DayMetric, type NumbersCall, type ReplyTimes } from './call-numbers';
 
 /**
  * How a call sounded to the caller, as numbers the voice service measures and the call
@@ -60,7 +63,20 @@ export interface DigestCall {
   stalls: number | null;
   answerTimeouts: number | null;
   ended: boolean;
+  /** engine/flow (core callPath): gpt-realtime/tools, vapi/tools... Absent on an older reader: `unknown/planner`. */
+  path?: string;
+  /** The call's event log (call_events), in order; empty when it has none (older, past 7 days, or the log failed). */
+  events?: DigestEvent[];
+  /** The tool refusals on the call (call_actions with an error code), in order; absent when they were not read. */
+  refusals?: { tool: string; code: string }[];
+  /** The assistant's lines, read in memory only; null when the transcript is gone (retention). */
+  agentLines?: string[] | null;
+  /** The longest wait after the caller spoke, counting a turn held open past its words (calls.max_gap_ms); null when not recorded. */
+  maxGapMs?: number | null;
 }
+
+/** One event of a call's log as the digest reads it: its type, when, how many were folded into it, and an error's code. */
+export type DigestEvent = Pick<CallEvent, 'type' | 'atMs'> & Partial<Pick<CallEvent, 'n' | 'errorCode' | 'errorType'>>;
 
 /** A call that dropped instead of ending: the same test as the voice service's call_dropped alert (and the load test's). */
 export const isDropped = (r: string | null) => !!r && (r === 'connection_lost' || r === 'error' || r.startsWith('socket closed'));
@@ -107,5 +123,58 @@ export function dailyDigest(calls: DigestCall[], hours = 24, names: ReadonlyMap<
   ];
   for (const [text, list] of trouble) lines.push(list.length ? `${text} (${where(list)}).` : `${text}.`);
   if (!noAudio.length && !stalled.length && !timedOut.length && !dropped.length) lines.push('No empty lines, stalls, timeouts or drops.');
+  lines.push(...eventLines(ended));
   return lines.join('\n');
+}
+
+const NOT_MEASURED = 'not measured';
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+const callsN = (n: number) => plural(n, 'call');
+// a measured nothing says "none" with what it was read from, so a 0 is never mistaken for a number nobody read
+const metric = (m: DayMetric, unit: (n: number) => string = String) => (m.status === 'measured' ? `${m.value ? unit(m.value) : 'none'} (${callsN(m.callsMeasured)})` : NOT_MEASURED);
+const reply = (r: ReplyTimes) => (r.status === 'measured' ? `p50 ${secs(r.p50)}, p90 ${secs(r.p90)} (${plural(r.n, 'turn')} in ${callsN(r.callsMeasured)})` : NOT_MEASURED);
+const eventCount = (events: readonly DigestEvent[], type: string) => events.reduce((n, e) => n + (e.type === type ? (e.n ?? 1) : 0), 0);
+
+/**
+ * G3 (batch G): the digest's per-path numbers from the event log (call_events), the call rows and the refusals, by the
+ * same rules as the QA export's daily numbers (core dailyNumbers). A number with nothing to read it from says "not
+ * measured", never 0: no event log on the path, no transcript left, no wait recorded, no turn gate on the path (Vapi),
+ * and item_too_large until the first one is logged (the event is new in batch G, so its absence proves nothing yet).
+ * Counts, codes and times only: no caller, no words.
+ */
+function eventLines(ended: readonly DigestCall[]): string[] {
+  if (!ended.length) return [];
+  const pathOf = (c: DigestCall) => c.path ?? callPath(null, null);
+  const asNumbers = (c: DigestCall, i: number): NumbersCall => ({
+    id: String(i), path: pathOf(c), testCall: c.channel === 'web', runnerStalls: c.stalls, events: c.events ?? [], refusals: c.refusals ?? [], agentLines: c.agentLines ?? null,
+  });
+  const numbers = dailyNumbers(ended.map(asNumbers));
+  const out = ['Per call path, from the event log:'];
+  for (const p of numbers) {
+    const list = ended.filter((c) => pathOf(c) === p.path);
+    const logged = list.filter((c) => c.events?.length);
+    const events = logged.flatMap((c) => c.events!);
+    const withLog = `(${callsN(logged.length)} with a log)`;
+    const waits = list.filter((c) => c.maxGapMs !== null && c.maxGapMs !== undefined);
+    const long = waits.filter((c) => c.maxGapMs! > STALL_MS);
+    const errors = new Map<string, number>();
+    for (const e of events) if (e.type === 'error') errors.set(e.errorCode ?? e.errorType ?? 'no code', (errors.get(e.errorCode ?? e.errorType ?? 'no code') ?? 0) + (e.n ?? 1));
+    const errorTotal = [...errors.values()].reduce((a, b) => a + b, 0);
+    const gated = events.some((e) => e.type.startsWith('gate.'));
+    const held = eventCount(events, 'gate.held_caller_talking');
+    const tooLarge = eventCount(events, 'item_too_large');
+    const loops = p.refusalLoops;
+    out.push(
+      `- ${p.path}: ${callsN(p.calls)}, ${p.callsWithEventLog} with an event log.`,
+      `  Reply: ${reply(p.replyMs)}.`,
+      `  Stalls (no reply within ${STALL_MS / 1000} s): ${metric(p.stalls)}.`,
+      `  Waits over ${STALL_MS / 1000} s, counting turns held open past the words: ${waits.length ? (long.length ? `${callsN(long.length)}, longest ${secs(Math.max(...long.map((c) => c.maxGapMs!)))}` : `none (${callsN(waits.length)})`) : NOT_MEASURED}.`,
+      `  Refusal loops (one tool refusing 3 times or more): ${list.some((c) => c.refusals) && loops.status === 'measured' ? `${loops.value ? callsN(loops.value) : `none (${callsN(loops.callsMeasured)})`}${loops.loops?.length ? ` (${loops.loops.map((l) => `${l.tool}/${l.code} in ${l.calls}`).join(', ')})` : ''}` : NOT_MEASURED}.`,
+      `  Internal talk: ${metric(p.internalTalk, (n) => plural(n, 'line'))}.`,
+      `  Provider errors: ${logged.length ? (errorTotal ? `${errorTotal} (${[...errors].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([code, n]) => `${code}: ${n}`).join(', ')})` : `none ${withLog}`) : NOT_MEASURED}.`,
+      `  Replies held while the caller talked (held_caller_talking): ${gated ? (held ? String(held) : `none ${withLog}`) : NOT_MEASURED}.`,
+      `  Answers too large for the model (item_too_large): ${tooLarge ? String(tooLarge) : NOT_MEASURED}.`,
+    );
+  }
+  return out;
 }
