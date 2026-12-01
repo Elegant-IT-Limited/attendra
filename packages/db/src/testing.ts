@@ -82,11 +82,23 @@ async function openServerTestDatabase(url: string, service: boolean): Promise<Te
 /** The lock the test databases on one server take in turn while they change the shared roles. */
 const ROLE_SETUP_LOCK = 51_051;
 
+/**
+ * The 'error' listener on every pool and listening connection of a server test database. An EventEmitter with no
+ * listener for 'error' ends the run (FLK-17): close() drops the database WITH (FORCE) once pool.end() resolves, and
+ * pg-pool resolves that before its idle connections have closed, so the server can still end one of them with 57P01
+ * ("terminating connection due to administrator command"). That code, which only the drop or a test's own
+ * pg_terminate_backend sends here, is expected; any other connection error is thrown as before.
+ */
+const endedByServer = (err: Error & { code?: string }) => {
+  if (err.code !== '57P01') throw err;
+};
+
 async function openMigrated(url: string, name: string, service: boolean): Promise<TestDatabase> {
   const at = new URL(url);
   at.pathname = `/${name}`;
   const ownerUrl = at.toString();
   const pool = new Pool({ connectionString: ownerUrl, max: 5 });
+  pool.on('error', endedByServer);
   // what the tests, the migrator and pg-boss call on `client`, as PGlite answers them: `exec` one result
   // per statement, `listen` on a connection of its own (the change notices)
   const listeners: Client[] = [];
@@ -95,6 +107,7 @@ async function openMigrated(url: string, name: string, service: boolean): Promis
     query: async (text: string, params?: unknown[]) => pool.query(text, params as unknown[]),
     listen: async (channel: string, callback: (payload: string) => void) => {
       const listener = new Client({ connectionString: ownerUrl });
+      listener.on('error', endedByServer);
       await listener.connect();
       listener.on('notification', (n) => { if (n.channel === channel) callback(n.payload ?? ''); });
       await listener.query(`listen "${channel.replace(/"/g, '""')}"`);
@@ -110,6 +123,7 @@ async function openMigrated(url: string, name: string, service: boolean): Promis
     at.username = 'attendra_service';
     at.password = SERVICE_TEST_PASSWORD;
     served = new Pool({ connectionString: at.toString(), max: 5 });
+    served.on('error', endedByServer);
   }
   return {
     db: drizzlePg(timePool(served), { schema }) as unknown as Database,
