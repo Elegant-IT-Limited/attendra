@@ -1,0 +1,29 @@
+# Replay (H6): the caller lines are a reviewed call's own words, every name, number and date made up (evals/src/replay.ts),
+# the tool steps written from what the call did. Tags: the bug IDs it shows.
+id: replay-1214-es-bare-yes-to-three-times
+title: "Replay in Spanish, rebuilt from a live run (LIVE-912, G5): a bare 'Sí.' to three offered times picks none of them, and nothing is booked"
+clinic: riverbend
+local_time: "10:00"
+caller_number: "+17205550172"
+tags: [replay, live-912, g5, cf1, reconstructed, es, no-demo]
+turns:
+  - caller: "Hola, Linh Nguyen, desde el número de la ficha. Biscuit necesita una consulta por enfermedad. ¿Puede venir el viernes? No, espere, el jueves."
+    reply: "El jueves 1 de octubre tengo {offered.0}, {offered.1} o {offered.2}. ¿Qué hora prefiere?"
+    delegate:
+      - verify_caller: { owner_name: Linh Nguyen, pet_name: Biscuit }
+      - find_slots: { visit_type_id: vt_sick, provider_id: null, from_date: "2026-10-01", part_of_day: any }
+  - caller: "Sí."
+    reply: "{readback}. ¿Lo reservo?"
+    delegate:
+      - propose_booking: { slot_id: "$found[0]", replaces_appointment_id: null }
+  - caller: "Sí, resérvela."
+    reply: "Listo."
+    delegate:
+      - commit_pending: { caller_answer: "yes" }
+expect:
+  outcome_any: [info, abandoned, task_created]
+  outcome: info
+  refusals: [which_time, nothing_pending]
+  language: es
+  verified: true
+  bookings_created: 0

@@ -1,0 +1,34 @@
+# Replay (H6): the caller lines are a reviewed call's own words, every name, number and date made up (evals/src/replay.ts),
+# the tool steps written from what the call did. Tags: the bug IDs it shows.
+id: replay-1205-laser-and-one-refill
+title: "Replay (Q6, Q7): 'laser thread therapy' is said plainly as not offered, never the grooming answer; a refill said twice is one request (read back, made once on the yes; CF1)"
+clinic: riverbend
+local_time: "10:00"
+caller_number: "+17205550172"
+tags: [replay, q6, q7, no-demo]
+turns:
+  - caller: "Hi, Linh Nguyen, about Biscuit. Do you do laser thread therapy?"
+    reply: "That isn't something we book here."
+    delegate:
+      - verify_caller: { owner_name: Linh Nguyen, pet_name: Biscuit }
+      - find_slots: { visit_type_id: not_offered, provider_id: null, from_date: null, part_of_day: any }
+  - caller: "My dog needs a refill of his carprofen."
+    reply: "{say}"
+    delegate:
+      - create_refill_request: { medication: carprofen, pharmacy: pick up at the clinic, callback_number: "+17205550172", text_updates: false }
+  - caller: "No, but let me finish. I want to say that my dog needs a refill of his carprofen."
+    reply: "{say}"
+    delegate:
+      - create_refill_request: { medication: carprofen, pharmacy: pick up at the clinic, callback_number: "+17205550172", text_updates: false, caller_answer: "unclear" }
+  - caller: "Yes."
+    reply: "I've sent the refill request to the team."
+    delegate:
+      - create_refill_request: { medication: carprofen, pharmacy: pick up at the clinic, callback_number: "+17205550172", text_updates: false, caller_answer: "yes" }
+expect:
+  outcome: task_created
+  verified: true
+  # CF1: read back first; the caller saying it again is no yes, so it is read back once more and made once, on the yes
+  refusals: [unknown_visit_type, confirm_action, no_clear_yes]
+  requests_created: 1
+  bookings_created: 0
+  never_returned: ["nail trim", "full groom", "baths"]

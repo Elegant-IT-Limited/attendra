@@ -31,6 +31,10 @@ jobs:
           if [ "$code" -ge 128 ]; then echo "::warning::eval report crashed (exit $code); running it once more"; node --import tsx src/run.ts; code=$?; fi
           exit $code
         env: { FORCE_COLOR: '1' }
+      # TamalList (H6): every bug-ID test, the adversarial set and the replay corpus, English and Spanish, on the scripted
+      # and the Vapi path. It blocks the merge on any failure; the deploy runs it again in the new image.
+      - name: TamalList
+        run: pnpm tamallist
       - name: dashboard builds
         run: pnpm --filter @attendra/web build
         env: { NEXT_TELEMETRY_DISABLED: '1' }
