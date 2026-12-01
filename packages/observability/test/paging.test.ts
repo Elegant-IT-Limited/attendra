@@ -100,4 +100,12 @@ describe('paging the P0 alert kinds', () => {
     expect(runbookLink(RUNBOOKS, 'call_rejected')).toBeUndefined();
     expect(runbookLink(RUNBOOKS, 'constructor')).toBeUndefined();
   });
+
+  it('H3: a call the provider ended pages at once, linked to the runbook page\'s provider-ended-call section', () => {
+    expect(P0_KINDS.provider_ended_call).toMatchObject({ after: 1 });
+    // ATTENDRA_RUNBOOK_URL may be the one runbook page (docs/runbook.md): its sections are anchors
+    const page = 'https://github.com/example-org/attendra/blob/main/docs/runbook.md';
+    expect(runbookLink(page, 'provider_ended_call')).toBe(`${page}#provider-ended-call`);
+    expect(runbookLink(`${RUNBOOKS}/`, 'provider_ended_call')).toBe(`${RUNBOOKS}/provider-ended-call.md`);
+  });
 });

@@ -3,7 +3,7 @@ import { DEMO_CLINIC, RIVERBEND_CLINIC, zonedInstant } from '@attendra/core';
 import { createLogger } from '@attendra/observability';
 import { Writable } from 'node:stream';
 import { describe, expect, it, vi } from 'vitest';
-import { CallRunner, HOLD_LINE, NOT_UNDERSTOOD, RealtimeEngine, type RealtimeSocket, type Sideband, type SidebandEvent, type VoiceEngine } from '../src';
+import { CALLER_TALKING_MAX_MS, CallRunner, HOLD_LINE, NOT_UNDERSTOOD, RealtimeEngine, type RealtimeSocket, type Sideband, type SidebandEvent, type VoiceEngine } from '../src';
 
 // A tester's 14-minute call on the demo clinic (2026-11-24): silences of 13, 17 and 20 s that the call page showed as
 // "Longest wait 2.6 s", an opening reply that started "Sorry for the wait. One If ..." and said a sentence twice, and
@@ -92,7 +92,8 @@ describe('T4: what can hold a reply, each with a cap', () => {
     vi.useRealTimers();
   });
 
-  it('T4: a start of speech with no end holds a reply (and a nudge) until the lost-stop cap (15 s), then it goes', async () => {
+  // the lost-stop cap is the reply-trigger table's (15 s): a start of speech with no stop ever holds a reply that long at most
+  it('T4: a start of speech with no end holds a reply (and a nudge) until the lost-stop cap, then it goes', async () => {
     vi.useFakeTimers();
     const { s, sideband } = await engineFor('rtc_t4b');
     turn(s, 'i1', 'Is Tuesday free?');
@@ -101,7 +102,7 @@ describe('T4: what can hold a reply, each with a cap', () => {
     s.play({ type: 'input_audio_buffer.speech_started', event_id: 'n1', item_id: 'i2' }); // a TV, and no stop ever comes
     sideband.send({ type: 'tool.result', event_id: 't1', call_id: 'call_1', output: JSON.stringify({ ok: true, outcome: 'ok', spoken: 'Tuesday at 9 is free.' }) });
     sideband.send({ type: 'session.commentary.append', event_id: 'nudge', delegation_id: null, content: 'The caller is waiting. Answer them now.' } as never);
-    vi.advanceTimersByTime(14_000);
+    vi.advanceTimersByTime(CALLER_TALKING_MAX_MS - 1000);
     expect(creates(s, start)).toHaveLength(0);
     vi.advanceTimersByTime(1100);
     expect(creates(s, start)).toHaveLength(1);
@@ -189,7 +190,7 @@ describe('T4 review: a held reply never starts over a caller still talking; the 
     vi.useRealTimers();
   });
 
-  it('T4-review2: a lost stop event (15 s, no stop, no new start): the stale line is dropped and the caller\'s latest words are answered', async () => {
+  it('T4-review2: a lost stop event (the cap, no stop, no new start): the stale line is dropped and the caller\'s latest words are answered', async () => {
     vi.useFakeTimers();
     const { s, sideband } = await engineFor('rtc_t4r2');
     turn(s, 'i1', 'Is Tuesday free?');
@@ -197,7 +198,7 @@ describe('T4 review: a held reply never starts over a caller still talking; the 
     const start = s.sent.length;
     s.play({ type: 'input_audio_buffer.speech_started', event_id: 'n1', item_id: 'i2' });
     sideband.send({ type: 'tool.result', event_id: 't1', call_id: 'call_1', output: JSON.stringify({ ok: false, outcome: 'refused', say: 'Say, in these words: "Tuesday is fully booked."' }) });
-    vi.advanceTimersByTime(14_500);
+    vi.advanceTimersByTime(CALLER_TALKING_MAX_MS - 500);
     expect(creates(s, start)).toHaveLength(0);
     vi.advanceTimersByTime(1000);
     const sent = creates(s, start);

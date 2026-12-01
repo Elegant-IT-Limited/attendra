@@ -1043,3 +1043,15 @@ describe('the clinic\'s own kinds of request', () => {
     create.mockRestore();
   });
 });
+
+describe('G1: document answers are few', () => {
+  it('G1: get_clinic_info and search_knowledge return at most 3 document passages', async () => {
+    const c = await w.call();
+    c.caller('What are the rules for the Zorbex loyalty card?');
+    const passages = Array.from({ length: 4 }, (_, i) => ({ documentId: `doc_${i}`, title: `Handbook ${i}`, text: `Insurance part ${i}.` }));
+    Object.assign(w.backend, { knowledge: { search: vi.fn(async () => passages) } });
+    const out = await c.delegate([{ tool: 'search_knowledge', args: { question: 'Zorbex loyalty card rules' } }, { tool: 'get_clinic_info', args: { question: 'Zorbex loyalty card rules' } }]);
+    Object.assign(w.backend, { knowledge: undefined });
+    for (const r of out.results) expect((r.data.passages as unknown[]).length).toBe(3);
+  });
+});

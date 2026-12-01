@@ -29,7 +29,11 @@ export const CALL_EVENT_ID = /^[A-Za-z0-9_.:-]{1,80}$/;
 export const callPath = (engine: string | null | undefined, flow: string | null | undefined) =>
   `${engine && /^[a-z0-9_.-]{1,40}$/.test(engine) ? engine : 'unknown'}/${flow && /^[a-z0-9_.-]{1,40}$/.test(flow) ? flow : 'planner'}`;
 
-/** One event as the voice service hands it to the log. `atMs`: when it happened, if not now (Vapi's own times). */
+/**
+ * One event as the voice service hands it to the log. `atMs`: when it happened, if not now (Vapi's own times). `data`:
+ * an `item_too_large` event's tool, size and budget (G1), stored in the id columns (cleanEvent; read back with
+ * itemTooLargeOf), since the table has no free-form column.
+ */
 export interface CallEventInput {
   type: string;
   atMs?: number;
@@ -37,6 +41,25 @@ export interface CallEventInput {
   itemId?: string | null;
   errorCode?: string | null;
   errorType?: string | null;
+  data?: ItemTooLarge;
+}
+
+/** The event for an item cut to the budget before it went to the voice model (G1, core capItem). */
+export const ITEM_TOO_LARGE = 'item_too_large';
+/** What an `item_too_large` event says: which tool (or `context.note`, `instructions`...), its size in bytes, and the budget. */
+export interface ItemTooLarge { tool: string; bytes: number; budget: number }
+
+/** The `item_too_large` event for one cut item: the tool's name, its size and the budget. */
+export const itemTooLarge = (tool: string, bytes: number, budget: number): CallEventInput => ({ type: ITEM_TOO_LARGE, data: { tool, bytes, budget } });
+
+/**
+ * An `item_too_large` row's data, back from where cleanEvent stored it: the tool in item_id, `bytes.<n>:budget.<n>` in
+ * response_id. Null for any other row.
+ */
+export function itemTooLargeOf(e: Pick<CallEvent, 'type' | 'itemId' | 'responseId'>): ItemTooLarge | null {
+  if (e.type !== ITEM_TOO_LARGE) return null;
+  const m = /^bytes\.(\d+):budget\.(\d+)$/.exec(e.responseId ?? '');
+  return { tool: e.itemId ?? 'unknown', bytes: m ? Number(m[1]) : 0, budget: m ? Number(m[2]) : 0 };
 }
 
 /** Where a call's events go while it runs (packages/db CallEventLog). Never throws: a log that fails never fails the call. */
@@ -88,8 +111,12 @@ export function providerEvent(e: Record<string, unknown>): CallEventInput {
 }
 
 /** The fields of an input the log may keep, checked: an id that is not id-shaped is dropped, a type that is not becomes `unknown`. */
-export function cleanEvent(e: CallEventInput): Omit<CallEventInput, 'atMs'> {
+export function cleanEvent(e: CallEventInput): Omit<CallEventInput, 'atMs' | 'data'> {
   const error = e.type === 'error';
+  if (e.type === ITEM_TOO_LARGE && e.data) {
+    const n = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.round(v) : 0);
+    return { type: ITEM_TOO_LARGE, responseId: `bytes.${n(e.data.bytes)}:budget.${n(e.data.budget)}`, itemId: idOf(e.data.tool), errorCode: null, errorType: null };
+  }
   return {
     type: typeOf(e.type),
     responseId: idOf(e.responseId),
@@ -128,6 +155,48 @@ export function turnTimings(events: readonly Pick<CallEvent, 'type' | 'atMs'>[])
     const waited = (next?.atMs ?? end) - at;
     if (next && REPLY_STARTED.has(next.type)) out.replyMs.push(waited);
     if (waited > STALL_MS) { out.stalls++; out.stallAtMs.push(at); }
+  }
+  return out;
+}
+
+/**
+ * G2: where in the call something went wrong. A row's `at_ms` is already its offset from the call's start; its turn is
+ * how many caller turns had ended by then (0: before the caller's first turn ended, the greeting), read from the same
+ * log, on every path (gpt-realtime's speech_stopped, Vapi's caller.stopped). Derived when read, so no column is needed.
+ */
+export function turnAt(events: readonly Pick<CallEvent, 'type' | 'atMs'>[], atMs: number): number {
+  return events.reduce((n, e) => n + (CALLER_STOPPED.has(e.type) && e.atMs <= atMs ? 1 : 0), 0);
+}
+
+/** A tool refused what the model asked (the outcome code is the reason): `item_id` is `<tool>:<outcome>` (G2). */
+export const TOOL_REFUSED = 'tool.refused';
+/** The `tool.refused` event for one refusal: the tool's name and its outcome code, both id-shaped. */
+export const toolRefused = (tool: string, outcome: string): CallEventInput => ({ type: TOOL_REFUSED, itemId: `${tool}:${outcome}`.slice(0, 80) });
+
+/** One thing to look at on a call: when (ms from the start), in which turn, what, and its code. */
+export interface TimelineEntry { offsetMs: number; turn: number; type: string; code: string | null }
+/** The gate's routine steps (a reply sent, queued or merged): every turn has them, so they are not in the timeline. */
+const ROUTINE_GATE = /^gate\.(?:sent|queued|merged)\./;
+
+/**
+ * The provider errors, tool refusals, cut items and the gate's and runner's decisions of one call, each with its offset
+ * and turn (G2; the QA export's `events.timeline`). At most `max` entries, the first ones.
+ */
+export function eventTimeline(events: readonly CallEvent[], max = 300): TimelineEntry[] {
+  const sorted = [...events].sort((a, b) => a.atMs - b.atMs || a.seq - b.seq);
+  const out: TimelineEntry[] = [];
+  let turn = 0;
+  for (const e of sorted) {
+    if (CALLER_STOPPED.has(e.type)) { turn++; continue; }
+    const tooLarge = itemTooLargeOf(e);
+    const code = e.type === 'error' ? `${e.errorType ?? 'unknown'}/${e.errorCode ?? 'unknown'}`
+      : e.type === TOOL_REFUSED ? e.itemId
+      : tooLarge ? `${tooLarge.tool}:${tooLarge.bytes}/${tooLarge.budget}`
+      : null;
+    const decision = (e.type.startsWith('gate.') && !ROUTINE_GATE.test(e.type)) || e.type.startsWith('runner.');
+    if (code === null && !decision) continue;
+    out.push({ offsetMs: e.atMs, turn, type: e.type, code });
+    if (out.length >= max) break;
   }
   return out;
 }

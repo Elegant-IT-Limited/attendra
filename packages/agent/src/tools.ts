@@ -18,7 +18,7 @@ import type { CallState } from './call-state';
 import { answerForAsked, answersFromFaqs, asksIfOffered } from './knowledge';
 import { askedVisitWords, asksWhatVisits, bookableVisits, closestVisits, visitChoicesIn, visitSharesTopic } from './visit-offer';
 import { asksAboutTraining, asksAboutVets, asksEmergencyHandling, asksWhichVet, requestHeldForPrivacy, saysTextsNotArriving, textsNotArrivingNote, withoutMeaningAsk } from './flow/guards';
-import { visitMeant, whichVisitLine } from './flow/visit-pick';
+import { visitChangedLine, visitMeant, whichVisitLine } from './flow/visit-pick';
 import { outOfScopeLine } from '@attendra/knowledge/scope';
 
 export interface Backend {
@@ -638,6 +638,9 @@ export function specialtyIsTheVisit(specialty: string, clinic: Pick<ClinicConfig
   }));
 }
 
+/** The most document passages a tool result carries (G1); the clinic's own answers are at most 3 too (answersFromFaqs). */
+export const MAX_PASSAGES = 3;
+
 export async function runTool(
   name: ToolName, rawArgs: unknown, state: CallState, ctx: CallContext, backend: Backend, revision = state.revision,
 ): Promise<ToolResult> {
@@ -866,13 +869,24 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
   // can't finalize the booking from here. Please contact the clinic directly" for a time it could book (T2, T5, a
   // tester's call 2026-11-24).
 
+  /**
+   * G8 (REV-4): the visit a move or a swap was read back for is no longer as it was (the team moved or cancelled it):
+   * nothing changed, the call forgets that visit (a fresh look finds where it is now), and the caller hears one short line.
+   */
+  const visitChanged = (appointmentId: string, pet: string | null): ToolResult => {
+    if (state.memory.visit?.appointmentId === appointmentId) { state.memory.visit = null; state.memory.visitAtTurn = null; }
+    return refuse('visit_changed', `Say, in these words: "${visitChangedLine(lang, trade.identity === 'pet' ? pet : null)}"`);
+  };
+
   /** A visit given to another pet: cancelled for the first, booked for the other at the same time, one text (T8). */
   const commitSwap = async (pending: Extract<NonNullable<CallState['pending']>, { kind: 'book' }> & { swap: NonNullable<Extract<NonNullable<CallState['pending']>, { kind: 'book' }>['swap']> }, noText: boolean): Promise<ToolResult> => {
     const { swap, slot } = pending;
     state.pending = null;
     // one step, in one transaction: the other pet's visit is booked and this one cancelled together, or nothing changes
     // (reviewer, T8: a cancel, then a booking, then an unchecked re-booking if it failed)
-    const booked = await backend.scheduler.book(clinic.id, { patientId: swap.toPatient.id, slot, callId: ctx.callId, idempotencyKey: key(ctx.callId, 'swap', swap.fromAppointmentId, pending.seq), replacesAppointmentId: swap.fromAppointmentId, replacesPatientId: swap.fromPatient.id });
+    // only the visit as it was read back (G8): moved or cancelled by the team since, nothing changes
+    const booked = await backend.scheduler.book(clinic.id, { patientId: swap.toPatient.id, slot, callId: ctx.callId, idempotencyKey: key(ctx.callId, 'swap', swap.fromAppointmentId, pending.seq), replacesAppointmentId: swap.fromAppointmentId, replacesPatientId: swap.fromPatient.id, expectedStartsAt: slot.start, expectedProviderId: slot.providerId });
+    if (booked.status === 'visit_changed') return visitChanged(swap.fromAppointmentId, swap.fromPatient.firstName);
     if (booked.status === 'patient_busy') return refuse('patient_busy', `Say, in a few words, that ${swap.toPatient.firstName} already has a visit at that time, so nothing was changed and ${swap.fromPatient.firstName} keeps it. Offer another time for ${swap.toPatient.firstName}.`);
     if (booked.status !== 'booked' && booked.status !== 'already_done') return refuse('swap_failed', `Say, in a few words, that it could not be moved and nothing was changed: ${swap.fromPatient.firstName} keeps the visit. Offer another time for ${swap.toPatient.firstName}.`);
     // the first pet's visit was no longer there to give: the other pet has the time, and the caller is told so
@@ -993,7 +1007,8 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
       // the clinic's own answers, the specific before the broad, one for each thing asked (note 52 B1)
       const found = answersFromFaqs(clinic.faqs, topic);
       const answer = found[0] ?? null;
-      const passages = !answer && backend.knowledge ? await backend.knowledge.search(clinic.id, topic) : [];
+      // at most 3 document passages: more never fit in a sentence or two, and made results too long to send (G1)
+      const passages = !answer && backend.knowledge ? (await backend.knowledge.search(clinic.id, topic)).slice(0, MAX_PASSAGES) : [];
       // a question about the clinic (its hours, doctors, visits, or its own answers) is a call the assistant handled
       if (state.outcome === 'abandoned') state.outcome = 'info';
       // an answer from the clinic's own list may be texted afterwards, by its id
@@ -1090,7 +1105,7 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
       const outOfScope = outOfScopeLine(question);
       if (outOfScope) return { ok: true, data: { passages: [], say: `Say exactly: "${outOfScope}"` } };
       const topic = topicOf(question, clinic.name);
-      const passages = backend.knowledge ? await backend.knowledge.search(clinic.id, topic) : [];
+      const passages = backend.knowledge ? (await backend.knowledge.search(clinic.id, topic)).slice(0, MAX_PASSAGES) : [];
       if (!passages.length) {
         // the clinic's own common questions (the address, parking) answer it as well as a document would
         const found = answersFromFaqs(clinic.faqs, topic);
@@ -1423,6 +1438,7 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
       const replaces = (args.replaces_appointment_id as string | null) ?? null;
       let replacing: string | null = null;
       let replacesStart: Date | null = null;
+      let replacesProviderId: string | null = null;
       if (replaces) {
         const upcoming = await backend.scheduler.upcoming(clinic.id, state.verifiedPatient!.id, ctx.now());
         const current = upcoming.find((a) => a.id === replaces);
@@ -1431,6 +1447,7 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
         if (wrong) return wrong;
         replacing = when(current.start);
         replacesStart = current.start;
+        replacesProviderId = current.providerId;
       }
       const provider = nameOf(slot.providerId) ?? 'the provider';
       const providerKind = clinic.providers.find((x) => x.id === slot.providerId)?.kind ?? 'person';
@@ -1451,7 +1468,7 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
       if (same?.kind === 'book' && same.slot.id === slot.id && same.replacesAppointmentId === replaces && same.readbackAtMs !== null) {
         return { ok: true, data: { say: `This was already read back: ${readback}. If the caller said yes to it, call commit_pending now; otherwise ask for a clear yes.` } };
       }
-      state.pending = { kind: 'book', slot, replacesAppointmentId: replaces, replacesStart, readback, seq: ++state.proposals, proposedAtMs: state.lastMs(), readbackAtMs: null, when: { start: slot.start, timeZone: clinic.timezone, now: ctx.now() } };
+      state.pending = { kind: 'book', slot, replacesAppointmentId: replaces, replacesStart, replacesProviderId, readback, seq: ++state.proposals, proposedAtMs: state.lastMs(), readbackAtMs: null, when: { start: slot.start, timeZone: clinic.timezone, now: ctx.now() } };
       state.chosen = null; // the time they chose is the one being read back now
       // the confirmation text is said before the yes, so the yes covers it and the caller can turn it down
       const target = confirmationTarget(replaces ? 'change_confirmed' : 'booking_confirmed');
@@ -1566,9 +1583,13 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
       const result = await backend.scheduler.book(clinic.id, {
         patientId: patient.id, slot: pending.slot, callId: ctx.callId, idempotencyKey: key(ctx.callId, 'book', pending.slot.id, pending.seq),
         replacesAppointmentId: pending.replacesAppointmentId,
+        // a move goes only if the visit is still where the caller heard it read back (G8)
+        expectedStartsAt: pending.replacesAppointmentId ? pending.replacesStart ?? null : null,
+        expectedProviderId: pending.replacesAppointmentId ? pending.replacesProviderId ?? null : null,
         ...bookingNote(state, byCaller, clinic),
       });
       state.pending = null;
+      if (result.status === 'visit_changed') return visitChanged(pending.replacesAppointmentId!, patient.firstName);
       if (result.status === 'slot_taken') {
         state.offered.delete(pending.slot.id);
         return refuse('slot_taken', 'That time was just taken. Apologise and look up slots again.');

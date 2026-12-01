@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { detectLanguage, LANGUAGES, PACKS } from '@attendra/core';
+import { detectLanguage, isDropped, LANGUAGES, PACKS } from '@attendra/core';
 import { type CallForSummary, type CallSummary, INTENTS, SENTIMENTS } from '@attendra/db';
 import { isOpenAiQuotaError } from '@attendra/observability';
 import type OpenAI from 'openai';
@@ -79,7 +79,7 @@ const said = (call: CallForSummary, code: string) => call.actions.some((a) => a.
 const ran = (call: CallForSummary, tool: string) => call.actions.some((a) => a.tool === tool);
 /** A new patient or pet added on the call: who they are is then known, and the team checks them. */
 const registered = (call: CallForSummary) => call.actions.some((a) => a.tool === 'register_patient' && !a.result.error);
-const endedOnError = (call: CallForSummary) => call.closeReason === 'error' || call.closeReason === 'connection_lost' || !!call.closeReason?.startsWith('socket closed');
+const endedOnError = (call: CallForSummary) => isDropped(call.closeReason);
 
 /**
  * The calls staff must look at, decided from the call's facts and never by the

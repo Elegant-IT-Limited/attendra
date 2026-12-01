@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { addDays, bookableProviders, ownLineOf, ClinicConfig, countryCopy, DEFAULT_VOICE, INDUSTRIES, localDateOf, openMinutes, REALTIME_VOICES, sharedProviderPhones, starterClinic, textingOf, vapiAlertAt, VapiVoiceChoice, VOICE_ENGINES, type VoiceEngineName, zonedInstant } from '@attendra/core';
+import { addDays, bookableProviders, ownLineOf, ClinicConfig, countryCopy, DEFAULT_VOICE, INDUSTRIES, localDateOf, openMinutes, REALTIME_VOICES, sharedProviderPhones, starterClinic, textingOf, vapiAlertAt, VAPI_INTERNAL_ONLY, vapiAllowed, VapiVoiceChoice, VOICE_ENGINES, type VoiceEngineName, zonedInstant } from '@attendra/core';
 import {
   addClinicToOrganization, addMembership, assignNumber, clinicCosts, clinicOwners, confirmEmail, createOrganizationWithClinic, type Database, type FrontDeskRepository,
   openOrganizationForOwner, type PhiCipher, phoneCallsSince, phoneUsage, purgeClinic, qualityRows, releaseNumber, removeUnconfirmedAccount, resetTwoFactor, schema, setClinicClosed, setHostingPlan, setTestCallLimit, testCallStarts, topUpTestCalls, vapiConcurrency,
@@ -29,7 +29,8 @@ const UNCONFIRMED_KEPT_MS = 48 * 3_600_000;
  * How a clinic opened by the hosting layer answers from its first call (2026-11-08): path A, gpt-realtime calling
  * the tools API itself, at the deployment's realtime model. The planner path stays as the one-step fallback per clinic
  * (`PUT clinics/:id/voice-flow {flow: 'planner'}` with `voice-engine {engine: 'gpt-live'}`). A self-hosted install
- * opens its clinics without this, so it keeps the planner unless its operator switches.
+ * opens its clinics without this: since H5 (2026-11-29) a clinic with no flow set is on the tools path too, on the
+ * deployment's default engine; the planner only where its operator sets it.
  */
 export const NEW_CLINIC_VOICE = { voiceFlow: 'tools', voiceEngine: 'gpt-realtime' } as const satisfies Pick<ClinicConfig, 'voiceFlow' | 'voiceEngine'>;
 
@@ -367,12 +368,14 @@ export class ProvisioningController {
   @Put('clinics/:clinicId/voice-engine')
   @HttpCode(200)
   async voiceEngine(@Param('clinicId') clinicId: string, @Body(new ZodPipe(EngineChoice)) body: z.infer<typeof EngineChoice>): Promise<{ previous: VoiceEngineName | null }> {
-    type Done = { previous: VoiceEngineName | null } | 'not_provisioned';
+    type Done = { previous: VoiceEngineName | null } | 'not_provisioned' | 'internal_only';
     const done = await this.desk.updateSettings<Done>(clinicId, 'provisioning', `clinic.voice_engine.${body.engine ?? 'default'}`, clinicId, (current) => {
       const c = ClinicConfig.parse(current);
       const previous = c.voiceEngine ?? null;
       if (previous === body.engine) return { result: { previous } };
       if (body.engine === 'vapi') {
+        // only internal clinics use Vapi (H4): another stays on the engine it has
+        if (!vapiAllowed(c)) return { result: 'internal_only' };
         if (!c.vapi?.assistantId || !c.vapi.phoneNumberId) return { result: 'not_provisioned' };
         return { save: { ...c, voiceEngine: 'vapi', vapi: { ...c.vapi, overflowEngine: VapiLocations.overflowOf(c.voiceEngine, c.vapi.overflowEngine) } }, result: { previous } };
       }
@@ -380,6 +383,10 @@ export class ProvisioningController {
     });
     if (!done) throw new NotFoundException({ error: 'not_found' });
     if (done === 'not_provisioned') throw new HttpException({ error: 'vapi_not_provisioned' }, 409);
+    if (done === 'internal_only') {
+      this.log.warn({ clinic_id: clinicId, reason: 'not_internal' }, 'provisioning: a clinic not marked internal was kept off Vapi');
+      throw new HttpException({ error: 'vapi_internal_only', message: VAPI_INTERNAL_ONLY }, 409);
+    }
     // the engine it replaced (null: the deployment's default), so switching back restores exactly what the clinic had
     return done;
   }

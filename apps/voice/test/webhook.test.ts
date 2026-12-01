@@ -18,8 +18,9 @@ function deps(over: Partial<VoiceDeps> = {}) {
   const d: VoiceDeps = {
     verifyWebhook: async (raw) => { const e = JSON.parse(raw) as IncomingCall & { sig?: string }; if (e.sig !== 'ok') throw new Error('bad'); return e; },
     claimDelivery: async (id) => (seen.has(id) ? false : (seen.add(id), true)),
-    clinicForNumber: async (n) => (n === '+13035550100' ? DEMO_CLINIC : null),
-    clinicById: async (id) => (id === DEMO_CLINIC.id ? DEMO_CLINIC : null),
+    // these fakes have no scheduler or directory: the planner path, set explicitly since a clinic with no flow is on tools (H5)
+    clinicForNumber: async (n) => (n === '+13035550100' ? { ...DEMO_CLINIC, voiceFlow: 'planner' as const } : null),
+    clinicById: async (id) => (id === DEMO_CLINIC.id ? { ...DEMO_CLINIC, voiceFlow: 'planner' as const } : null),
     openCall: vi.fn(async () => 'call_1'),
     recorderFor: () => ({ appendSegment: async () => {}, close: async () => {} }),
     actionsFor: () => ({ record: async () => {} }),
@@ -464,7 +465,8 @@ describe('browser test calls', () => {
 describe('"Call as": a browser test call with a caller ID, never a phone call', () => {
   const CALL_AS = '+17205550142';
   // a front desk line at every hour, so a transfer would go through on a phone call
-  const CLINIC = { ...RIVERBEND_CLINIC, routing: [{ target: 'front_desk' as const, uri: 'tel:+17205550151', when: 'always' as const }] };
+  // on the planner path, as these fakes are (a clinic with no flow is on tools since H5)
+  const CLINIC = { ...RIVERBEND_CLINIC, voiceFlow: 'planner' as const, routing: [{ target: 'front_desk' as const, uri: 'tel:+17205550151', when: 'always' as const }] };
   /** A planner that notes the number the agent was given, then tries a transfer and a text, as a real call could. */
   function probe() {
     const seen: { callerNumber?: string | null; transfer?: unknown; text?: unknown } = {};
@@ -623,10 +625,21 @@ describe('two engines: GPT-Live and the Realtime API', () => {
     expect(live.accept).toHaveBeenCalledWith('live_abc', expect.anything(), expect.any(Date), undefined, { callerNumber: expect.toBeOneOf([null, expect.any(String)]), flow: 'planner' });
   });
 
+  it('H5: a clinic with no flow set is answered on the tools path; the planner only when the clinic is set to it', async () => {
+    for (const [clinic, flow] of [[DEMO_CLINIC, 'tools'], [{ ...DEMO_CLINIC, voiceFlow: 'planner' as const }, 'planner'], [{ ...DEMO_CLINIC, voiceFlow: 'tools' as const }, 'tools']] as const) {
+      const { d, engine } = deps({ internalToken: TOKEN, clinicById: async (id) => (id === DEMO_CLINIC.id ? clinic : null) });
+      const app = buildServer(d);
+      expect((await webCall(app, OFFER)).statusCode).toBe(201);
+      await app.close();
+      expect(engine.startBrowserCall).toHaveBeenCalledWith(expect.objectContaining({ id: DEMO_CLINIC.id }), 'v=0 offer', expect.any(Date), { callerNumber: null, flow });
+      expect(d.openCall).toHaveBeenCalledWith(DEMO_CLINIC.id, 'live_web', null, 'web', 'user_ana', undefined, expect.objectContaining({ voiceFlow: flow }));
+    }
+  });
+
   it('answers a call for a location on Vapi that reaches our own SIP path (overflow) with the engine it had before', async () => {
     const live = fake('gpt-live');
     const realtime = fake('gpt-realtime');
-    const onVapi = { ...DEMO_CLINIC, voiceEngine: 'vapi' as const, vapi: { assistantId: 'asst_1', phoneNumberId: 'pn_1', overflowEngine: 'gpt-realtime' as const } };
+    const onVapi = { ...DEMO_CLINIC, voiceFlow: 'planner' as const, voiceEngine: 'vapi' as const, vapi: { assistantId: 'asst_1', phoneNumberId: 'pn_1', overflowEngine: 'gpt-realtime' as const } };
     const openCall = vi.fn(async () => 'call_overflow');
     // OpenAI sends the call to both engines: the Realtime twin answers at once, the GPT-Live one waits and finds it taken
     const { d } = deps({ engine: new EngineRouter({ 'gpt-live': live, 'gpt-realtime': realtime }, 'gpt-live'), pairWaitMs: 1000, clinicForNumber: async (n) => (n === '+13035550100' ? onVapi : null), openCall });
