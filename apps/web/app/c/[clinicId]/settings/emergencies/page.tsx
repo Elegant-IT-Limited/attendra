@@ -71,7 +71,7 @@ export default function EmergencySettingsPage() {
         <Field label={W.fields.name.label} htmlFor={`${id}-name`}><Input id={`${id}-name`} maxLength={EMERGENCY_LIMITS.name.max} value={h.name} placeholder={W.fields.name.placeholder} onChange={(e) => onChange({ ...h, name: e.target.value })} /></Field>
         <Field label={W.fields.phone.label} hint={W.fields.phone.hint} htmlFor={`${id}-phone`}><PhoneInput id={`${id}-phone`} value={h.phone} autoComplete="off" placeholder={phonePlaceholder} onValue={(phone) => onChange({ ...h, phone })} onBlur={(e) => onChange({ ...h, phone: asE164(c, e.target.value) })} /></Field>
       </div>
-      <Field label={W.fields.address.label} hint={W.fields.address.hint} htmlFor={`${id}-address`}><Input id={`${id}-address`} maxLength={EMERGENCY_LIMITS.address.max} value={h.address} placeholder={W.fields.address.placeholder} onChange={(e) => onChange({ ...h, address: e.target.value })} /></Field>
+      <Field label={W.fields.address.label} hint={W.fields.address.hint} htmlFor={`${id}-address`}><Input id={`${id}-address`} minLength={EMERGENCY_LIMITS.address.min} maxLength={EMERGENCY_LIMITS.address.max} autoComplete="off" value={h.address} placeholder={W.fields.address.placeholder} onChange={(e) => onChange({ ...h, address: e.target.value })} /></Field>
       <Switch id={`${id}-24h`} label={W.fields.allDay.label} hint={W.fields.allDay.hint} checked={!h.hours} onCheckedChange={(on) => onChange({ ...h, hours: on ? null : { open: '18:00', close: '08:00' } })} />
       {h.hours && (
         <div className="flex flex-wrap items-center gap-2 text-sm">
@@ -97,7 +97,7 @@ export default function EmergencySettingsPage() {
       <SettingsHeader clinicId={clinicId} />
       {!writable && <Alert className="mb-6">You can read these settings. A practice manager or owner can change them.</Alert>}
       <Alert className="mb-6" title={W.rightNow}>{view.callLine}</Alert>
-      <fieldset disabled={!writable || save.isPending} className="min-w-0 space-y-6 pb-24">
+      <fieldset disabled={!writable || save.isPending} className="min-w-0 space-y-6 pb-24 max-md:pb-44">
         <Section id="mode" title={W.modeTitle} description={emergencyIntro(emergencyNumberFor(c, 'en'))}>
           <RadioGroup label={W.modeTitle} value={chosen ? draft.mode : ''} onValueChange={(mode) => { setPicked(true); set({ mode }); }} options={EMERGENCY_CHOICES.map((x) => ({ ...x }))} />
         </Section>
@@ -167,7 +167,7 @@ export default function EmergencySettingsPage() {
       </fieldset>
 
       {writable && dirty && (
-        <div className="fixed inset-x-0 bottom-0 z-10 border-t border-border bg-surface/95 backdrop-blur md:left-16 xl:left-60">
+        <div className="fixed inset-x-0 bottom-0 z-10 border-t border-border bg-surface/95 backdrop-blur max-md:bottom-[calc(3.5rem+1px+env(safe-area-inset-bottom))] md:left-16 xl:left-60">
           <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3 md:px-8">
             <p className="text-sm text-text-muted">{view.issues.length ? `${W.stillNeeded} ${view.issues.join(', ')}.` : 'You have unsaved changes.'}</p>
             <div className="flex gap-2">

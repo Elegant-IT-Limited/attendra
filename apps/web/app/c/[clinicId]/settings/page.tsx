@@ -5,7 +5,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus, Trash2, X } from 'lucide-react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { SHOW_MENU_LINKS } from '@/lib/flags';
 import { PhoneInput } from '@/components/ui/phone-input';
 import { VisitMoreOptions } from '@/components/settings/visit-options';
@@ -24,8 +24,8 @@ import { Switch } from '@/components/ui/controls';
 import { Button } from '@/components/ui/button';
 import { type Conflict, SettingsConflict } from '@/components/settings/settings-conflict';
 import { Alert, Skeleton } from '@/components/ui/feedback';
-import { Input, Select, Textarea } from '@/components/ui/input';
-import { useProblem, useToast } from '@/components/ui/toast';
+import { FormIssues, Input, Select, Textarea } from '@/components/ui/input';
+import { useToast } from '@/components/ui/toast';
 import { api, ApiFailure, apiTagged, useClinic } from '@/lib/api';
 import { clinicTime, DAYS, dayTitle, phone, visitTypeName } from '@/lib/format';
 import { useActiveSection } from '@/lib/scroll-spy';
@@ -89,22 +89,53 @@ const BLANK = {
   },
 };
 
+/** Which rows of each list Save keeps: the rows nobody has typed in are left out. */
+const KEPT = (c: ClinicConfig) => ({
+  visitTypes: (v: ClinicConfig['visitTypes'][number]) => !BLANK.named(v),
+  routing: (r: ClinicConfig['routing'][number]) => !BLANK.number(r.uri, c),
+  vipCallers: (v: NonNullable<ClinicConfig['vipCallers']>[number]) => !!v.name.trim() || !BLANK.number(v.phone, c),
+  faqs: (f: ClinicConfig['faqs'][number]) => !!(f.question.trim() || f.answer.trim()),
+  offers: (o: NonNullable<ClinicConfig['offers']>[number]) => !!(o.title.trim() || o.details.trim()),
+  requestTopics: (t: NonNullable<ClinicConfig['requestTopics']>[number]) => !BLANK.named(t),
+  customFields: (f: NonNullable<ClinicConfig['customFields']>[number]) => !!f.label.trim(),
+  menuLinks: (l: NonNullable<ClinicConfig['menuLinks']>[number]) => !!l.label.trim() || !/^(https?:\/\/)?$/.test(l.url.trim()),
+  phoneNumbers: (n: string) => !!n.trim(),
+});
+
 /** The settings without rows left empty, so a forgotten new row never blocks a save. */
 function withoutBlankRows(c: ClinicConfig): ClinicConfig {
+  const k = KEPT(c);
   return {
     ...c,
-    visitTypes: c.visitTypes.filter((v) => !BLANK.named(v)),
-    routing: c.routing.filter((r) => !BLANK.number(r.uri, c)),
-    vipCallers: c.vipCallers?.filter((v) => v.name.trim() || !BLANK.number(v.phone, c)),
-    faqs: c.faqs.filter((f) => f.question.trim() || f.answer.trim()),
-    offers: c.offers?.filter((o) => o.title.trim() || o.details.trim()),
-    requestTopics: c.requestTopics?.filter((t) => !BLANK.named(t)),
-    customFields: c.customFields?.filter((f) => f.label.trim()),
-    menuLinks: c.menuLinks?.filter((l) => l.label.trim() || !/^(https?:\/\/)?$/.test(l.url.trim())),
-    phoneNumbers: c.phoneNumbers.filter((n) => n.trim()),
+    visitTypes: c.visitTypes.filter(k.visitTypes),
+    routing: c.routing.filter(k.routing),
+    vipCallers: c.vipCallers?.filter(k.vipCallers),
+    faqs: c.faqs.filter(k.faqs),
+    offers: c.offers?.filter(k.offers),
+    requestTopics: c.requestTopics?.filter(k.requestTopics),
+    customFields: c.customFields?.filter(k.customFields),
+    menuLinks: c.menuLinks?.filter(k.menuLinks),
+    phoneNumbers: c.phoneNumbers.filter(k.phoneNumbers),
     website: c.website === undefined ? undefined : websiteWithScheme(c.website),
   };
 }
+
+/**
+ * A refused setting's path as the form has it (D2): the server counts the rows Save sent, the form counts every row,
+ * blank ones too, so `faqs.1.question` is the second row typed in, wherever it is in the list.
+ */
+function draftPath(path: string, c: ClinicConfig): string {
+  const [top = '', index, ...rest] = path.split('.');
+  const keep = (KEPT(c) as Record<string, (x: never) => boolean>)[top];
+  const list = (c as unknown as Record<string, unknown[] | undefined>)[top];
+  if (!keep || !list || index === undefined || !/^\d+$/.test(index)) return path;
+  const kept = list.map((x, i) => [x, i] as const).filter(([x]) => keep(x as never)).map(([, i]) => i);
+  return [top, String(kept[Number(index)] ?? index), ...rest].join('.');
+}
+
+/** The server's words as a sentence under a field. */
+const sentence = (m: string) => `${m.charAt(0).toUpperCase()}${m.slice(1)}${/[.!?]$/.test(m) ? '' : '.'}`;
+const under = (issue: string, path: string) => issue === path || issue.startsWith(`${path}.`);
 
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 24) || 'new';
 const newId = (prefix: string, name: string) => `${prefix}_${slug(name)}_${Math.random().toString(36).slice(2, 6)}`;
@@ -118,10 +149,27 @@ export default function Settings() {
   const assistantNumbers = new Set(meta.data?.assistantNumbers ?? []);
   const queries = useQueryClient();
   const toast = useToast();
-  const problem = useProblem();
   // what the last save refused, shown in its own card too; cleared by the next save
   const [issues, setIssues] = useState<{ path: string; message: string }[]>([]);
-  const issuesFor = (sectionId: string) => issues.filter((i) => SECTION_OF[i.path.split('.')[0] ?? ''] === sectionId).map((i) => i.message);
+  // the paths a field on the page shows (D2): those problems are said under the field, the rest in their card, once
+  const claimed = useRef(new Map<string, number>());
+  const claim = useCallback((path: string) => {
+    claimed.current.set(path, (claimed.current.get(path) ?? 0) + 1);
+    return () => { const n = (claimed.current.get(path) ?? 1) - 1; if (n > 0) claimed.current.set(path, n); else claimed.current.delete(path); };
+  }, []);
+  const formIssues = useMemo(() => ({ at: (path: string) => { const i = issues.find((x) => under(x.path, path)); return i && sentence(i.message); }, claim }), [issues, claim]);
+  const onAField = (path: string) => [...claimed.current.keys()].some((k) => under(path, k));
+  const unplaced = issues.filter((i) => !SECTION_OF[i.path.split('.')[0] ?? ''] && !onAField(i.path));
+  const issuesFor = (sectionId: string) => issues.filter((i) => SECTION_OF[i.path.split('.')[0] ?? ''] === sectionId && !onAField(i.path)).map((i) => i.message);
+  // after a refused save the cursor goes to the first field marked, opening "More options" if it is inside one
+  useEffect(() => {
+    if (!issues.length) return;
+    const first = document.querySelector<HTMLElement>('[data-settings-form] [aria-invalid="true"], [data-testid="section-issues"]');
+    const details = first?.closest('details');
+    if (details && !details.open) details.open = true;
+    first?.scrollIntoView({ block: 'center' });
+    first?.focus({ preventScroll: true });
+  }, [issues]);
   // its own copy with the version it was read at, read fresh each time the page opens and
   // never swapped under a draft: a save is refused if someone else saved since
   const loaded = useQuery({ queryKey: ['settings-versioned', clinicId], queryFn: () => apiTagged<ClinicConfig>(`/clinics/${clinicId}/settings`), gcTime: 0, refetchOnWindowFocus: false, refetchOnReconnect: false });
@@ -180,15 +228,15 @@ export default function Settings() {
       const visits = strandedOf(e);
       if (visits) { setStranded({ visits, config }); return; }
       setStranded(null);
-      if (!(e instanceof ApiFailure)) { problem({ title: 'Not saved', message: 'The settings did not reach the server. Check your connection and press Save changes again.' }); return; }
+      if (!(e instanceof ApiFailure)) { setIssues([{ path: '', message: 'The settings did not reach the server. Check your connection and press Save changes again.' }]); return; }
       if (e.status === 409 && e.body.error === 'settings_changed') {
         const b = e.body as unknown as { current: ClinicConfig; version: number; updatedAt: string | null; updatedBy: { name: string } | null };
         setConflict({ theirs: b.current, version: b.version, updatedAt: b.updatedAt, updatedBy: b.updatedBy });
         return;
       }
-      const issues = e.body.issues ?? [{ path: '', message: e.message }];
-      setIssues(issues);
-      problem({ title: 'Not saved. Fix these first', items: issues.map((i) => (i.path ? `${issueLabel(i.path)}: ${i.message}` : i.message)) });
+      // each problem under its field, or in its card (D2): never a dialog to find and close
+      const sent = e.body.issues ?? [{ path: '', message: e.message }];
+      setIssues(sent.map((i) => ({ path: draftPath(i.path, config), message: i.message })));
     },
   });
 
@@ -234,6 +282,7 @@ export default function Settings() {
   const storedUri = (v: string, done = false) => (/^sips?:/i.test(v.trim()) || (!done && !!v.trim() && 'sips:'.startsWith(v.trim().toLowerCase())) ? v.trim() : `tel:${done ? asE164(c, v) : v.replace(/[^\d+()\s.-]/g, '')}`);
 
   return (
+    <FormIssues.Provider value={formIssues}>
     <SaveIssues.Provider value={issuesFor}>
       <SettingsHeader clinicId={clinicId} />
       {!writable && <Alert className="mb-6">You can read these settings. A practice manager or owner can change them.</Alert>}
@@ -257,15 +306,15 @@ export default function Settings() {
             ))}
           </ul>
         </nav>
-      <fieldset disabled={!writable || save.isPending} className="min-w-0 space-y-6 pb-24">
+      <fieldset disabled={!writable || save.isPending} className="min-w-0 space-y-6 pb-24 max-md:pb-44" data-settings-form>
         <Section id="greeting-voice" title="Greeting and voice" description="Callers must hear that they are talking to an AI assistant. The greeting cannot be saved without it.">
-          <Field label="Clinic name" htmlFor="name"><Input id="name" required maxLength={100} autoComplete="off" value={c.name} onChange={(e) => rename({ name: e.target.value })} /></Field>
+          <Field label="Clinic name" htmlFor="name" path="name"><Input id="name" required maxLength={100} autoComplete="off" value={c.name} onChange={(e) => rename({ name: e.target.value })} /></Field>
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Address" htmlFor="address" hint="Given to callers who ask where you are."><Input id="address" maxLength={200} autoComplete="off" value={c.address ?? ''} placeholder="e.g. 400 Main Street, Denver" onChange={(e) => set({ address: e.target.value || undefined })} /></Field>
+            <Field label="Address" htmlFor="address" path="address" hint="Given to callers who ask where you are."><Input id="address" maxLength={200} autoComplete="off" value={c.address ?? ''} placeholder="e.g. 400 Main Street, Denver" onChange={(e) => set({ address: e.target.value || undefined })} /></Field>
             {/* kept as typed, with or without https:// (it was taken off while typing, then demanded: 2026-11-16); the scheme is added when the field is left and on save */}
-            <Field label="Website" htmlFor="website" hint="Optional. With or without https://."><Input id="website" type="url" inputMode="url" maxLength={200} autoComplete="off" value={c.website ?? ''} placeholder="https://" onChange={(e) => set({ website: e.target.value || undefined })} onBlur={(e) => { const kept = websiteWithScheme(e.target.value); if (kept !== c.website) set({ website: kept }); }} /></Field>
+            <Field label="Website" htmlFor="website" path="website" hint="Optional. With or without https://."><Input id="website" type="url" inputMode="url" maxLength={200} autoComplete="off" value={c.website ?? ''} placeholder="https://" onChange={(e) => set({ website: e.target.value || undefined })} onBlur={(e) => { const kept = websiteWithScheme(e.target.value); if (kept !== c.website) set({ website: kept }); }} /></Field>
           </div>
-          <Field label="Greeting" htmlFor="greeting" hint={`${c.greeting.length}/400. Mention "AI assistant", "virtual receptionist" or similar.`}>
+          <Field label="Greeting" htmlFor="greeting" path="greeting" hint={`${c.greeting.length}/400. Mention "AI assistant", "virtual receptionist" or similar.`}>
             <Textarea id="greeting" value={c.greeting} maxLength={SETTINGS_LIMITS.greeting} onChange={(e) => set({ greeting: e.target.value })} />
           </Field>
           {followedRename && <p className="text-sm text-text-muted" data-testid="greeting-followed" role="status">The greeting now says the new name. Read it, then save.</p>}
@@ -305,7 +354,7 @@ export default function Settings() {
               <p id="voice-hint" className="text-xs text-text-muted">How the assistant sounds on the phone. Listen plays your saved greeting in the voice chosen here: save a changed greeting first to hear it.</p>
             </div>
             )}
-            <Field label="Time zone" htmlFor="tz" hint="Times on every page, the opening hours and read-backs use it.">
+            <Field label="Time zone" htmlFor="tz" path="timezone" hint="Times on every page, the opening hours and read-backs use it.">
               <TimeZonePicker id="tz" value={c.timezone} onChange={(timezone) => set({ timezone })} disabled={!writable || save.isPending} />
             </Field>
           </div>
@@ -400,7 +449,7 @@ export default function Settings() {
             <Button type="button" variant="outline" disabled={!newHoliday || newHoliday < todayHere || c.holidays.includes(newHoliday) || !!c.specialDays?.some((d) => d.date === newHoliday)} onClick={() => { set({ holidays: [...c.holidays, newHoliday].sort() }); setNewHoliday(''); }}><Plus /> Add holiday</Button>
           </div>
           {!!newHoliday && newHoliday < todayHere && <p id="holiday-past" className="text-xs font-medium text-danger">Pick today or a day to come.</p>}
-          {c.holidays.length === 0 ? <EmptyNote>No holidays set.</EmptyNote> : (
+          {c.holidays.length === 0 ? <EmptyNote>No holidays set. Pick a date above and press Add holiday: the assistant then books nothing that day and tells callers you are closed.</EmptyNote> : (
             <div className="flex flex-wrap gap-2">
               {c.holidays.map((h) => (
                 <span key={h} className="inline-flex items-center gap-1.5 rounded-full border border-border bg-surface-sunken/60 py-1 pl-3 pr-1.5 text-sm">
@@ -429,15 +478,17 @@ export default function Settings() {
             })}>
               <div className="space-y-4">
                 <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_7rem]">
-                  <Field label="Name" hint={v.name && visitTypeName(v.name) !== v.name ? `Your team sees "${visitTypeName(v.name)}" on the schedule; the assistant says it as typed.` : undefined}><Input value={v.name} maxLength={60} placeholder="e.g. Dental cleaning" onChange={(e) => visit(i, { name: e.target.value })} /></Field>
-                  <Field label="Minutes"><Input type="number" inputMode="numeric" min={5} max={240} step={5} value={v.minutes} onChange={(e) => visit(i, { minutes: Number(e.target.value) })} /></Field>
+                  <Field label="Name" path={`visitTypes.${i}.name`} hint={v.name && visitTypeName(v.name) !== v.name ? `Your team sees "${visitTypeName(v.name)}" on the schedule; the assistant says it as typed.` : undefined}><Input value={v.name} maxLength={60} placeholder="e.g. Dental cleaning" onChange={(e) => visit(i, { name: e.target.value })} /></Field>
+                  <Field label="Minutes" path={`visitTypes.${i}.minutes`} error={Number.isInteger(v.minutes) && v.minutes >= 5 && v.minutes <= 240 ? undefined : 'Type the minutes, 5 to 240.'}>
+                    <Input type="number" inputMode="numeric" min={5} max={240} step={5} value={Number.isNaN(v.minutes) ? '' : v.minutes} onChange={(e) => visit(i, { minutes: e.target.value === '' ? Number.NaN : Number(e.target.value) })} />
+                  </Field>
                 </div>
                 {c.languages.some((l) => l !== 'en') && <div className="grid gap-4 sm:grid-cols-2"><LocalNames thing={v} languages={c.languages} what="Visit type" onChange={(names) => visit(i, { names })} /></div>}
-                <Field label="What it includes" hint="Optional. Said when a caller asks what it includes.">
+                <Field label="What it includes" path={`visitTypes.${i}.description`} hint="Optional. Said when a caller asks what it includes.">
                   <Input maxLength={300} value={v.description ?? ''} placeholder={pet ? 'e.g. Core vaccines and a full check-up' : 'e.g. A full check-up and any tests due'}
                     onChange={(e) => visit(i, { description: e.target.value || undefined })} />
                 </Field>
-                <VisitMoreOptions v={v} pet={pet} onChange={(patch) => visit(i, patch)} disabled={!writable || save.isPending} />
+                <VisitMoreOptions v={v} path={`visitTypes.${i}`} pet={pet} onChange={(patch) => visit(i, patch)} disabled={!writable || save.isPending} />
                 {nobody && <Alert tone="warn">{nobody.message}. Choose who does it on the {terms.title('providers')} page.</Alert>}
               </div>
             </Item>
@@ -460,15 +511,15 @@ export default function Settings() {
           {(r, i, handle) => (
             <Item handle={handle} id={`item-routing-${i}`} removeLabel="Remove this transfer number" onRemove={() => remove('routing', i)}>
               <div className="grid gap-4 sm:grid-cols-[minmax(0,12rem)_minmax(0,1fr)_minmax(0,11rem)]">
-                <Field label="Who it reaches">
+                <Field label="Who it reaches" path={`routing.${i}.target`}>
                   <Select value={r.target} onChange={(e) => upd('routing', i, { target: e.target.value as typeof r.target })}>
                     <option value="front_desk">Front desk</option><option value="billing">Billing</option><option value="on_call">On-call {terms.provider}</option>
                   </Select>
                 </Field>
-                <Field label="Phone number" hint="With the country code.">
+                <Field label="Phone number" path={`routing.${i}.uri`} hint="With the country code.">
                   <PhoneInput mode="transfer" autoComplete="off" maxLength={200} value={shownUri(r.uri)} placeholder={countryCopy(c).phone.e164} onValue={(v) => upd('routing', i, { uri: storedUri(v) })} onBlur={(e) => upd('routing', i, { uri: storedUri(e.target.value, true) })} />
                 </Field>
-                <Field label="When">
+                <Field label="When" path={`routing.${i}.when`}>
                   <Select value={r.when} onChange={(e) => upd('routing', i, { when: e.target.value as typeof r.when })}>
                     <option value="open">While open</option><option value="closed">While closed</option><option value="always">Always</option>
                   </Select>
@@ -482,13 +533,13 @@ export default function Settings() {
         <Section id="vip" title="VIP callers" description="Callers who should always reach a person. While your front desk number (under Transfers) takes calls, the assistant greets them, says it is connecting them, and passes the call to that number. If the transfer does not go through, the assistant stays on and offers a callback; if it rings and nobody answers, your own phone system takes it from there. Outside front desk hours the assistant answers them as usual."
           action={<Button type="button" size="sm" variant="outline" disabled={(c.vipCallers?.length ?? 0) >= 50} onClick={() => addOrFocus(c.vipCallers ?? [], (v) => !v.name.trim() && BLANK.number(v.phone, c), (_v, i) => `item-vip-${i}`, () => { set({ vipCallers: [{ name: '', phone: '' }, ...(c.vipCallers ?? [])] }); setAdded('item-vip-0'); })}><Plus /> VIP caller</Button>}>
           {!c.routing.some((r) => r.target === 'front_desk') && !!c.vipCallers?.length && <Alert tone="warn">Add a front desk number under Transfers, or VIP callers reach the assistant like anyone else.</Alert>}
-          {!c.vipCallers?.length && <EmptyNote>No VIP callers yet.</EmptyNote>}
+          {!c.vipCallers?.length && <EmptyNote>No VIP callers yet. Add a partner clinic or anyone who should always reach a person, with VIP caller above.</EmptyNote>}
           <Sortable items={(c.vipCallers ?? [])} keyOf={(_v, i) => String(i)} label={(v) => v.name} disabled={!writable || save.isPending} onMove={(f, t) => set({ vipCallers: moved(c.vipCallers ?? [], f, t) })} className="space-y-5">
           {(v, i, handle) => (
             <Item handle={handle} id={`item-vip-${i}`} removeLabel="Remove VIP caller" onRemove={() => remove('vipCallers', i)}>
               <div className="grid gap-4 sm:grid-cols-2">
-                <Field label="Who"><Input maxLength={60} autoComplete="off" value={v.name} placeholder="e.g. Partner clinic" onChange={(e) => upd('vipCallers', i, { name: e.target.value })} /></Field>
-                <Field label="Phone number" hint="As you would dial it."><PhoneInput value={v.phone} autoComplete="off" placeholder={countryCopy(c).phone.local || countryCopy(c).phone.e164} onValue={(phone) => upd('vipCallers', i, { phone })} onBlur={(e) => upd('vipCallers', i, { phone: asE164(c, e.target.value) })} /></Field>
+                <Field label="Who" path={`vipCallers.${i}.name`}><Input maxLength={60} autoComplete="off" value={v.name} placeholder="e.g. Partner clinic" onChange={(e) => upd('vipCallers', i, { name: e.target.value })} /></Field>
+                <Field label="Phone number" path={`vipCallers.${i}.phone`} hint="As you would dial it."><PhoneInput value={v.phone} autoComplete="off" placeholder={countryCopy(c).phone.local || countryCopy(c).phone.e164} onValue={(phone) => upd('vipCallers', i, { phone })} onBlur={(e) => upd('vipCallers', i, { phone: asE164(c, e.target.value) })} /></Field>
               </div>
             </Item>
           )}
@@ -502,8 +553,8 @@ export default function Settings() {
           {(f, i, handle) => (
             <Item handle={handle} id={`item-${f.id}`} removeLabel="Remove question" onRemove={() => remove('faqs', i)}>
               <div className="space-y-4">
-                <Field label="Question"><Input maxLength={SETTINGS_LIMITS.faqQuestion} value={f.question} placeholder="e.g. Where do I park?" onChange={(e) => upd('faqs', i, { question: e.target.value })} /></Field>
-                <Field label="Answer" hint={`${f.answer.length}/${SETTINGS_LIMITS.faqAnswer}`}><Textarea maxLength={SETTINGS_LIMITS.faqAnswer} value={f.answer} placeholder="e.g. Free parking behind the building, entrance on 5th Street." onChange={(e) => upd('faqs', i, { answer: e.target.value })} /></Field>
+                <Field label="Question" path={`faqs.${i}.question`}><Input maxLength={SETTINGS_LIMITS.faqQuestion} value={f.question} placeholder="e.g. Where do I park?" onChange={(e) => upd('faqs', i, { question: e.target.value })} /></Field>
+                <Field label="Answer" path={`faqs.${i}.answer`} hint={`${f.answer.length}/${SETTINGS_LIMITS.faqAnswer}`}><Textarea maxLength={SETTINGS_LIMITS.faqAnswer} value={f.answer} placeholder="e.g. Free parking behind the building, entrance on 5th Street." onChange={(e) => upd('faqs', i, { answer: e.target.value })} /></Field>
               </div>
             </Item>
           )}
@@ -512,17 +563,17 @@ export default function Settings() {
 
         <Section id="offers" title="Offers and announcements" description="What you are running now, like a vaccine clinic or a dental month. The assistant tells callers who ask, only between the dates you set."
           action={<Button type="button" size="sm" variant="outline" onClick={() => addOrFocus(c.offers ?? [], (o) => !o.title.trim() && !o.details.trim(), (o) => `item-${o.id}`, () => { const id = newId('offer', 'offer'); set({ offers: [{ id, title: '', details: '' }, ...(c.offers ?? [])] }); setAdded(`item-${id}`); })}><Plus /> Offer</Button>}>
-          {!c.offers?.length && <EmptyNote>No offers running.</EmptyNote>}
+          {!c.offers?.length && <EmptyNote>No offers running. Add one with Offer above, with its dates: the assistant mentions it only between them.</EmptyNote>}
           <Sortable items={(c.offers ?? [])} keyOf={(o) => o.id} label={(o) => o.title} disabled={!writable || save.isPending} onMove={(f, t) => set({ offers: moved(c.offers ?? [], f, t) })} className="space-y-5">
           {(o, i, handle) => (
             <Item handle={handle} id={`item-${o.id}`} removeLabel="Remove offer" onRemove={() => remove('offers', i)}>
               <div className="space-y-4">
                 <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_10rem_10rem]">
-                  <Field label="Title"><Input maxLength={80} autoComplete="off" value={o.title} placeholder="e.g. Saturday vaccine clinic" onChange={(e) => upd('offers', i, { title: e.target.value })} /></Field>
-                  <Field label="From" hint="Optional."><Input type="date" value={o.from ?? ''} onChange={(e) => upd('offers', i, { from: e.target.value || undefined })} /></Field>
-                  <Field label="To" hint="Optional."><Input type="date" value={o.to ?? ''} min={o.from && o.from > todayHere ? o.from : todayHere} onChange={(e) => upd('offers', i, { to: e.target.value || undefined })} /></Field>
+                  <Field label="Title" path={`offers.${i}.title`}><Input maxLength={80} autoComplete="off" value={o.title} placeholder="e.g. Saturday vaccine clinic" onChange={(e) => upd('offers', i, { title: e.target.value })} /></Field>
+                  <Field label="From" path={`offers.${i}.from`} hint="Optional."><Input type="date" value={o.from ?? ''} onChange={(e) => upd('offers', i, { from: e.target.value || undefined })} /></Field>
+                  <Field label="To" path={`offers.${i}.to`} hint="Optional."><Input type="date" value={o.to ?? ''} min={o.from && o.from > todayHere ? o.from : todayHere} onChange={(e) => upd('offers', i, { to: e.target.value || undefined })} /></Field>
                 </div>
-                <Field label="Details" hint={`${o.details.length}/400`}><Textarea maxLength={400} value={o.details} placeholder="e.g. Core vaccines for dogs and cats, 9 to 1, no appointment needed." onChange={(e) => upd('offers', i, { details: e.target.value })} /></Field>
+                <Field label="Details" path={`offers.${i}.details`} hint={`${o.details.length}/400`}><Textarea maxLength={400} value={o.details} placeholder="e.g. Core vaccines for dogs and cats, 9 to 1, no appointment needed." onChange={(e) => upd('offers', i, { details: e.target.value })} /></Field>
               </div>
             </Item>
           )}
@@ -535,13 +586,13 @@ export default function Settings() {
         <Section id="links" title="Links in your menu" description="Shortcuts for your team, not for callers: your practice software, a lab portal, a form. Each shows in this dashboard's menu on the left, for everyone at the clinic, and opens in a new tab. The assistant does not use them; links it may text a caller are under Texting."
           action={<Button type="button" size="sm" variant="outline" disabled={(c.menuLinks?.length ?? 0) >= 8} onClick={() => addOrFocus(c.menuLinks ?? [], (l) => !l.label.trim() && /^(https?:\/\/)?$/.test(l.url.trim()), (_l, i) => `item-link-${i}`, () => { set({ menuLinks: [{ label: '', url: 'https://' }, ...(c.menuLinks ?? [])] }); setAdded('item-link-0'); })}><Plus /> Link</Button>}>
           <TeamOnly />
-          {!c.menuLinks?.length && <EmptyNote>No links yet.</EmptyNote>}
+          {!c.menuLinks?.length && <EmptyNote>No links yet. Add your practice software or a lab portal with Link above: it shows in everyone&apos;s menu.</EmptyNote>}
           <Sortable items={(c.menuLinks ?? [])} keyOf={(_l, i) => String(i)} label={(l) => l.label} disabled={!writable || save.isPending} onMove={(f, t) => set({ menuLinks: moved(c.menuLinks ?? [], f, t) })} className="space-y-5">
           {(l, i, handle) => (
             <Item handle={handle} id={`item-link-${i}`} removeLabel="Remove link" onRemove={() => remove('menuLinks', i)}>
               <div className="grid gap-4 sm:grid-cols-[minmax(0,12rem)_minmax(0,1fr)]">
-                <Field label="Label"><Input maxLength={30} autoComplete="off" value={l.label} placeholder="e.g. Practice software" onChange={(e) => upd('menuLinks', i, { label: e.target.value })} /></Field>
-                <Field label="Web address" hint="Starts with https://"><Input type="url" maxLength={500} autoComplete="off" value={l.url} placeholder="https://" onChange={(e) => upd('menuLinks', i, { url: e.target.value })} /></Field>
+                <Field label="Label" path={`menuLinks.${i}.label`}><Input maxLength={30} autoComplete="off" value={l.label} placeholder="e.g. Practice software" onChange={(e) => upd('menuLinks', i, { label: e.target.value })} /></Field>
+                <Field label="Web address" path={`menuLinks.${i}.url`} hint="Starts with https://"><Input type="url" maxLength={500} autoComplete="off" value={l.url} placeholder="https://" onChange={(e) => upd('menuLinks', i, { url: e.target.value })} /></Field>
               </div>
             </Item>
           )}
@@ -550,7 +601,7 @@ export default function Settings() {
         )}
 
         <Section id="records" title="Call records" description="Transcripts and call summaries are deleted once they are older than this. The call itself stays in the list, with its outcome, and the audit log keeps how many were deleted.">
-          <Field label="Keep transcripts and summaries for" htmlFor="retention" hint="One year unless you choose otherwise; three years at most. Your own records system keeps the medical record.">
+          <Field label="Keep transcripts and summaries for" htmlFor="retention" path="retentionDays" hint="One year unless you choose otherwise; three years at most. Your own records system keeps the medical record.">
             <Select id="retention" className="w-48" value={String(c.retentionDays)} onChange={(e) => set({ retentionDays: Number(e.target.value) })}>
               {[...new Set([...RETENTION_CHOICES, c.retentionDays])].sort((a, b) => a - b).map((d) => <option key={d} value={d}>{d % 365 === 0 ? `${d / 365} year${d === 365 ? '' : 's'}` : d === 180 ? '6 months' : `${d} days`}</option>)}
             </Select>
@@ -594,9 +645,18 @@ export default function Settings() {
       </div>
 
       {writable && dirty && (
-        <div className="fixed inset-x-0 bottom-0 z-10 border-t border-border bg-surface/95 backdrop-blur md:left-16 xl:left-60">
+        <div className="fixed inset-x-0 bottom-0 z-10 border-t border-border bg-surface/95 backdrop-blur max-md:bottom-[calc(3.5rem+1px+env(safe-area-inset-bottom))] md:left-16 xl:left-60">
           <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3 md:px-8">
-            <p className="text-sm text-text-muted">You have unsaved changes.</p>
+            {issues.length
+              ? (
+                <div className="min-w-0 text-sm font-medium text-danger" role="status" data-testid="settings-not-saved">
+                  {/* a problem with no field or card on this page (another settings page's list, the connection) is said here, by name */}
+                  {unplaced.length
+                    ? unplaced.map((i) => <p key={`${i.path}:${i.message}`}>Not saved: {i.path ? `${issueLabel(i.path)}: ` : ''}{sentence(i.message)}</p>)
+                    : <p>Not saved: {issues.length === 1 ? 'one setting needs' : `${issues.length} settings need`} a change, marked in red above.</p>}
+                </div>
+              )
+              : <p className="text-sm text-text-muted">You have unsaved changes.</p>}
             <div className="flex gap-2">
               <Button variant="outline" onClick={() => setDraft(saved.data ?? null)}>Discard</Button>
               <Button onClick={() => save.mutate({ config: withoutBlankRows(c) })} disabled={save.isPending}>{save.isPending ? 'Saving…' : 'Save changes'}</Button>
@@ -605,6 +665,7 @@ export default function Settings() {
         </div>
       )}
     </SaveIssues.Provider>
+    </FormIssues.Provider>
   );
 }
 

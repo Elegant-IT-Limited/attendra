@@ -32,6 +32,9 @@ function download(name: string, text: string) {
  * shown, with nothing changed; then the manager imports the rows that passed. The
  * template and its guide are one click away, so the file matches what the import reads.
  */
+/** The most an import file may hold, in characters: the server's own limit (ImportInput csv max). */
+const IMPORT_MAX_CHARS = 2_000_000;
+
 export function ImportPanel({ open, onOpenChange, title, what, endpoint, template, guide, onImported }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -44,6 +47,8 @@ export function ImportPanel({ open, onOpenChange, title, what, endpoint, templat
   onImported?: (r: ImportResult) => void;
 }) {
   const [file, setFile] = useState<{ name: string; csv: string } | null>(null);
+  // a file that cannot be sent, said under the file box (D1)
+  const [fileProblem, setFileProblem] = useState<string | null>(null);
   const [checked, setChecked] = useState<ImportResult | null>(null);
   const [done, setDone] = useState<ImportResult | null>(null);
   // what did not work opens in a dialog, wherever the page is scrolled
@@ -54,7 +59,7 @@ export function ImportPanel({ open, onOpenChange, title, what, endpoint, templat
     onSuccess: (r) => { if (r.dryRun) setChecked(r); else { setDone(r); onImported?.(r); } },
     onError: (e) => setProblem(e instanceof ApiFailure ? (e.body.issues?.map((i) => i.message).join('. ') || e.body.message || 'The import did not work.') : 'The import did not work. Check your connection and try again.'),
   });
-  const reset = () => { setFile(null); setChecked(null); setDone(null); setProblem(null); };
+  const reset = () => { setFile(null); setFileProblem(null); setChecked(null); setDone(null); setProblem(null); };
   const result = done ?? checked;
   const ready = checked ? checked.counts.add + checked.counts.update : 0;
 
@@ -82,13 +87,17 @@ export function ImportPanel({ open, onOpenChange, title, what, endpoint, templat
             <label className="flex cursor-pointer flex-col items-center gap-2 rounded-md border border-dashed border-border-strong p-6 text-sm hover:bg-surface-sunken">
               <FileUp className="size-5 text-text-muted" aria-hidden />
               <span>{file ? file.name : 'Choose a CSV file'}</span>
-              <input type="file" accept=".csv,text/csv" className="sr-only" onChange={async (e) => {
+              <input type="file" accept=".csv,text/csv" className="sr-only" aria-invalid={fileProblem ? true : undefined} aria-describedby={fileProblem ? 'import-file-problem' : undefined} onChange={async (e) => {
                 const f = e.target.files?.[0];
                 if (!f) return;
-                if (f.size > 2_000_000) { setProblem('That file is larger than 2 MB. Split it into smaller files.'); return; }
-                setFile({ name: f.name, csv: await f.text() });
+                // counted in characters, as the server counts it (ImportInput): accented letters take two bytes, never two characters
+                const csv = await f.text();
+                if (csv.length > IMPORT_MAX_CHARS) { setFile(null); setFileProblem(`That file is longer than ${IMPORT_MAX_CHARS.toLocaleString('en-US')} characters. Split it into smaller files.`); return; }
+                setFileProblem(null);
+                setFile({ name: f.name, csv });
               }} />
             </label>
+            {fileProblem && <p id="import-file-problem" className="text-xs font-medium text-danger">{fileProblem}</p>}
           </>
         )}
         {result && (

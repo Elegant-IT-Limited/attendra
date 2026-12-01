@@ -67,6 +67,15 @@ export const Me = z.object({
     accountLinks: z.array(z.object({ label: z.string(), href: z.string() })) })),
 });
 
+/** An opaque cursor for request pages (REV-2): the last row's place in the list's order. */
+const TaskCursorShape = z.object({ status: z.enum(['open', 'done']), urgent: z.boolean(), createdAt: z.iso.datetime(), doneAt: z.iso.datetime().nullable(), id: z.uuid() });
+export const taskCursor = {
+  encode: (c: z.infer<typeof TaskCursorShape>) => Buffer.from(JSON.stringify(c)).toString('base64url'),
+  decode: (s: string) => {
+    try { const r = TaskCursorShape.safeParse(JSON.parse(Buffer.from(s, 'base64url').toString())); return r.success ? r.data : null; } catch { return null; }
+  },
+};
+
 /** An opaque cursor: the last call's exact start time and id, so equal timestamps page correctly. */
 export const callCursor = {
   encode: (c: { cursor: string; id: string }) => Buffer.from(`${c.cursor}|${c.id}`).toString('base64url'),
@@ -113,6 +122,8 @@ export const CallSummary = z.object({
   sentiment: z.enum(['calm', 'frustrated', 'distressed']).nullable(),
   /** Flagged for review and nobody has reviewed it yet. */
   needsReview: z.boolean(),
+  /** Its number in the clinic, shown as C-12 (batch G, D3); null for a call from before numbers. */
+  number: z.number().int().nullable().optional(),
 });
 export const CallList = z.object({
   calls: z.array(CallSummary), next: z.string().nullable(),
@@ -403,6 +414,13 @@ export const TaskSearch = TaskQuery.extend({
   status: z.enum(['open', 'done', 'all']).default('open'),
   /** Words or digits to find: the request's number (R-1042 or 1042), the pet's or owner's name, a phone number, its details, its notes or its type. Matched as typed, from the first character. */
   q: z.string().trim().max(SEARCH_MAX).default(''),
+  /** The next page (REV-2): the `next` of the page before, as it came. */
+  after: z.string().max(400).optional().transform((v, ctx) => {
+    if (v === undefined) return undefined;
+    const c = taskCursor.decode(v);
+    if (!c) { ctx.addIssue({ code: 'custom', message: 'not a cursor from this API' }); return z.NEVER; }
+    return c;
+  }),
 });
 /** Texts about one thing: exactly one of a call, a request, a pet or patient, or a visit. */
 /**
@@ -549,7 +567,11 @@ export const Task = z.object({
   /** One of the clinic's own kinds of request, by name, when the request is one; null for a built-in kind. Sent where the details are not (a viewer); with the details it is their `topic`. */
   kind: z.string().nullable().optional(),
 });
-export const TaskList = z.object({ tasks: z.array(Task) });
+export const TaskList = z.object({
+  tasks: z.array(Task),
+  /** More match than this page holds: send it back as `after` for the next page (REV-2). */
+  next: z.string().nullable().optional(),
+});
 /**
  * What was done to one request, oldest first (REQ-3): created, claimed, handed over, urgency or due day changed, a note
  * added, closed, reopened. `by` is who did it: the assistant, a teammate by name and role (null name for someone no
@@ -628,12 +650,23 @@ export const Appointment = z.object({
   confirmedAt: z.iso.datetime().nullable(),
   confirmedVia: z.enum(['text', 'staff']).nullable(),
   reminderSentAt: z.iso.datetime().nullable(),
+  /** Its number in the clinic, shown as V-56 (batch G, D3); null for a visit booked before numbers. */
+  number: z.number().int().nullable().optional(),
 });
 export const Schedule = z.object({ from: isoDate, days: z.number(), appointments: z.array(Appointment) });
 export const CancelledList = z.object({
   appointments: z.array(Appointment.extend({ cancelledAt: z.iso.datetime() })),
   /** More matched than the 200 shown. */
   truncated: z.boolean(),
+});
+/** The Schedule's search box (batch G, D4): a patient's or pet's name, or a visit's number (V-56). A POST body, never a URL. */
+export const ScheduleSearch = z.object({ q: z.string().trim().min(1, 'type a name or a visit number').max(SEARCH_MAX) });
+export const ScheduleSearchResult = z.object({
+  appointments: z.array(Appointment),
+  /** More matched than the 20 shown, or the search stopped at the visits it reads. */
+  truncated: z.boolean(),
+  /** The days it looked through, the clinic's dates. */
+  from: z.string(), to: z.string(),
 });
 /**
  * Where the visit's reminder text is (core reminderState): going out (when), held or not sent and why, reminders off,
@@ -761,6 +794,8 @@ export const PatientCard = z.object({
   textsOkSource: z.enum(['call', 'staff', 'import']).nullable(),
   /** From a search only: what the record matched on, so the screen can group it (an owner's pets) and highlight it. */
   matchedOn: z.enum(['request', 'name', 'owner', 'phone', 'dob']).optional(),
+  /** Its number in the clinic, shown as P-34 (batch G, D3); null for a record from before numbers. */
+  number: z.number().int().nullable().optional(),
 });
 export const PatientList = z.object({
   patients: z.array(PatientCard),
@@ -1085,6 +1120,17 @@ export const AuditPage = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(50),
 });
 export const AuditList = z.object({ entries: z.array(AuditEntry), next: z.number().nullable() });
+/**
+ * The Audit log's search (batch G, D4), a POST body: what was typed, and what it means in the log's own codes, which the
+ * page works out from its words (the actions whose label says it, the people whose name it is, the kinds of record).
+ * A row matches any of them, or has the typed text in its action, kind of record or request number.
+ */
+export const AuditSearch = AuditPage.extend({
+  q: z.string().trim().min(1, 'type something to search for').max(SEARCH_MAX),
+  actions: z.array(z.string().max(80)).max(500).default([]),
+  actors: z.array(z.string().max(120)).max(200).default([]),
+  entities: z.array(z.string().max(40)).max(40).default([]),
+});
 
 export const ApiError = z.object({ error: z.string(), message: z.string().optional(), issues: z.array(z.object({ path: z.string(), message: z.string() })).optional() });
 
@@ -1140,6 +1186,7 @@ export type CancelReason = z.infer<typeof CancelReason>;
 export type BookedBy = z.infer<typeof BookedBy>;
 export type PatientCard = z.infer<typeof PatientCard>;
 export type CancelledList = z.infer<typeof CancelledList>;
+export type ScheduleSearchResult = z.infer<typeof ScheduleSearchResult>;
 export type PatientList = z.infer<typeof PatientList>;
 export type PatientInput = z.infer<typeof PatientInput>;
 export type PatientSaved = z.infer<typeof PatientSaved>;

@@ -7,9 +7,12 @@ import { renderSVG } from 'uqr';
 import { AuthCard } from '@/components/auth/auth-card';
 import { Button } from '@/components/ui/button';
 import { Alert } from '@/components/ui/feedback';
-import { Input, Label, PasswordInput } from '@/components/ui/input';
+import { Field, Input, Label, PasswordInput } from '@/components/ui/input';
 import { useMe } from '@/lib/api';
 import { authClient } from '@/lib/auth-client';
+
+/** A wrong password: said under the password field (D1), every other problem under the form. */
+const WRONG_PASSWORD = 'That password is not right.';
 import { signOutAndLeave } from '@/lib/next';
 
 /**
@@ -50,7 +53,7 @@ export default function SetupTwoFactor() {
     const res = await authClient.twoFactor.enable({ password }).catch(() => null);
     if (!res) return setError('Attendra could not be reached. Check your connection and try again.');
     if (res.error && /already enabled/i.test(res.error.message ?? '')) return window.location.assign('/');
-    if (res.error || !res.data) return setError(res.error?.status === 400 || res.error?.status === 401 ? 'That password is not right.' : 'Two-step sign-in could not be set up just now. Try again in a moment.');
+    if (res.error || !res.data) return setError(res.error?.status === 400 || res.error?.status === 401 ? WRONG_PASSWORD : 'Two-step sign-in could not be set up just now. Try again in a moment.');
     if (!('totpURI' in res.data)) return setError('This server is not set up for authenticator apps.');
     setSetup({ totpURI: res.data.totpURI, backupCodes: res.data.backupCodes });
   }
@@ -71,11 +74,10 @@ export default function SetupTwoFactor() {
       <AuthCard title="Turn on two-step sign-in" subtitle={optional ? 'A code from an authenticator app keeps your account safe even if someone learns your password.' : byRole ? 'Owners and practice managers sign in with a password and a code from an authenticator app.' : 'Everyone who can see patient calls signs in with a password and a code from an authenticator app.'}
         footer={footer}>
         <form onSubmit={start} className="space-y-4">
-          <div className="space-y-1.5">
-            <Label htmlFor="password">Confirm your password</Label>
-            <PasswordInput id="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
-          </div>
-          {error && <Alert tone="danger">{error}</Alert>}
+          <Field label="Confirm your password" id="password" error={error === WRONG_PASSWORD ? error : undefined}>
+            {(f) => <PasswordInput {...f} autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />}
+          </Field>
+          {error && error !== WRONG_PASSWORD && <Alert tone="danger">{error}</Alert>}
           <Button type="submit" className="w-full">Continue</Button>
         </form>
       </AuthCard>

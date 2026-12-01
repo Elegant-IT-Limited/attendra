@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 'use client';
 import { Trash2 } from 'lucide-react';
-import { Children, cloneElement, createContext, isValidElement, type ReactElement, type ReactNode, useContext, useEffect, useId } from 'react';
+import { createContext, type ReactNode, useContext, useEffect } from 'react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { cn } from '@/lib/utils';
@@ -40,28 +40,8 @@ export function TeamOnly() {
   return <p className="text-sm text-text-muted" data-testid="team-only">For your team only. The assistant does not read this to callers.</p>;
 }
 
-/**
- * A setting's label, its control and a hint, stacked. The control gets an id and is
- * tied to the label and the hint, so every field in a list of rows (visit types,
- * routing, offers) has a name a screen reader can say.
- */
-export function Field({ label, hint, htmlFor, children, className }: { label: string; hint?: string; htmlFor?: string; children: ReactNode; className?: string }) {
-  const auto = useId();
-  const only = Children.count(children) === 1 && isValidElement(children) ? (children as ReactElement<{ id?: string; 'aria-describedby'?: string }>) : null;
-  const id = htmlFor ?? only?.props.id ?? auto;
-  const hintId = hint ? `${id}-hint` : undefined;
-  // a wrapper around the control (a field and a button, two times) is left as it is: the input inside has the id the
-  // label names (htmlFor) and ties the hint itself, so no id is on the page twice and the label reaches the input
-  const wraps = !!only && htmlFor !== undefined && only.props.id !== htmlFor;
-  const control = only && !wraps ? cloneElement(only, { id, 'aria-describedby': hintId }) : children;
-  return (
-    <div className={cn('min-w-0 space-y-1.5', className)}>
-      <label htmlFor={id} className="block text-sm font-medium">{label}</label>
-      {control}
-      {hint && <p id={hintId} className="text-xs text-text-muted">{hint}</p>}
-    </div>
-  );
-}
+/** The dashboard's one field (components/ui/input.tsx): Settings uses it as every other form does. */
+export { Field } from '@/components/ui/input';
 
 /**
  * One item in a list a clinic builds (a visit type, a rule, an offer): its fields, a

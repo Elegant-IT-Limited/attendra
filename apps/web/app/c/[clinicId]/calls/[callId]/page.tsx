@@ -15,7 +15,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Alert, Empty, Skeleton } from '@/components/ui/feedback';
 import { api, ApiFailure, useClinic, useClinicConfig } from '@/lib/api';
 import { testCallBadge } from '@/lib/call-as';
-import { requestKind, requestNumber, clinicTime, clock, closeReasonLabel, duration, EMERGENCY_RESULTS, phone, REFUSALS, shortWhen, telHref, TOOLS, waitWords } from '@/lib/format';
+import { requestKind, requestNumber, clinicTime, clock, closeReasonLabel, duration, EMERGENCY_RESULTS, phone, REFUSALS, shortNumber, shortWhen, telHref, TOOLS, waitWords } from '@/lib/format';
 import { useTerms } from '@/lib/terms';
 import { cn } from '@/lib/utils';
 import { SAFETY_POLL_MS } from '@/lib/changes';
@@ -82,6 +82,7 @@ export default function CallPage() {
       <div className="mb-6 space-y-2">
         <h1 className="text-xl font-semibold tracking-tight">{clinicTime(c.startedAt, tz, 'long')}</h1>
         <div className="flex flex-wrap items-center gap-2 text-sm text-text-muted">
+          {shortNumber('C', c.number) && <span className="font-medium tabular-nums text-text" data-testid="call-number">Call {shortNumber('C', c.number)}</span>}
           <Outcome outcome={c.outcome} emergency={c.emergency} emergencyResult={c.emergencyResult} />
           {allCancelled && <Badge tone="warn">Booking since cancelled</Badge>}
           {c.channel === 'web' && <Badge tone="accent">{testCallBadge(c.calledAsLast4)}</Badge>}

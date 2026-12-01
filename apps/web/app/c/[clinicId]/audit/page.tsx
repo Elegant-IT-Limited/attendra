@@ -1,7 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 'use client';
 import type { AuditList } from '@attendra/api/contracts';
-import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import { Search } from 'lucide-react';
+import { useState } from 'react';
+import { SEARCH_MAX } from '@attendra/core';
+import { useSettled } from '@/components/patients/patient-search';
+import { Input, Label } from '@/components/ui/input';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { PageHeader } from '@/components/shell';
@@ -28,6 +33,7 @@ const ACTIONS: Record<string, string> = {
   'appointment.booked': 'Booked an appointment',
   'appointment.cancelled': 'Cancelled an appointment',
   'schedule.viewed': 'Looked at the schedule',
+  'schedule.searched': 'Searched the schedule for a visit',
   'appointment.viewed': 'Opened an appointment',
   'appointment.booked.staff': 'Booked an appointment at the desk',
   'appointment.booked.staff.override': 'Booked an appointment outside the hours, with a reason',
@@ -179,7 +185,7 @@ const ENTITIES: Record<string, string> = {
   call: 'Call', patient: 'Patient', task: 'Request', appointment: 'Appointment', clinic: 'Clinic', member: 'Team member',
   api_key: 'API key', webhook_endpoint: 'Webhook endpoint', schedule: 'Schedule', knowledge_document: 'Document', sms: 'Text',
 };
-const LISTS: Record<string, string> = { 'calls.listed': 'Call list', 'calls.live.listed': 'Live calls', 'patient.recent.viewed': 'Recent patients', 'calls.searched': 'Call search', 'patient.searched': 'Patient search', 'tasks.searched': 'Request search' };
+const LISTS: Record<string, string> = { 'calls.listed': 'Call list', 'calls.live.listed': 'Live calls', 'patient.recent.viewed': 'Recent patients', 'calls.searched': 'Call search', 'patient.searched': 'Patient search', 'tasks.searched': 'Request search', 'schedule.searched': 'Schedule search' };
 // "29 Sep", the dashboard's own day-first format, whatever the browser's locale
 const day = (iso: string) => (/^\d{4}-\d{2}-\d{2}$/.test(iso) ? dayTitle(iso, 'short').replace(/^\w+ /, '') : iso);
 
@@ -191,7 +197,7 @@ const day = (iso: string) => (/^\d{4}-\d{2}-\d{2}$/.test(iso) ? dayTitle(iso, 's
 function record(e: { action: string; entity: string; entityId: string | null; counts?: Record<string, number> | null }, providers: Map<string, string>): string {
   const what = LISTS[e.action] ?? ENTITIES[e.entity] ?? e.entity;
   const id = e.entityId ?? '';
-  if (id.startsWith('matches:')) return `${what}, ${id.slice(8)} found`;
+  if (id.startsWith('matches:')) return `${what}, ${id.slice(8).split(';')[0]} found`;
   // a request is known by its number, the one the team uses
   if (e.entity === 'task' && e.counts?.number !== undefined) return `${what} R-${e.counts.number}`;
   if (e.entity === 'schedule') {
@@ -207,6 +213,25 @@ function record(e: { action: string; entity: string; entityId: string | null; co
   return what;
 }
 
+/**
+ * What the words typed in the search stand for in the log's own codes (D4): the actions whose label says them, the
+ * people whose name it is ("You" is the person signed in; "Assistant" and "Attendra" are the services), and the kinds
+ * of record. The server matches any of them, or the words in the codes themselves.
+ */
+function searchCodes(q: string, ctx: { say: (t: string) => string; meId?: string; names: Map<string, string> }) {
+  const t = q.toLowerCase();
+  const has = (label: string) => label.toLowerCase().includes(t);
+  const actions = [...Object.entries(ACTIONS).filter(([, label]) => has(ctx.say(label))).map(([code]) => code), ...Object.entries(LISTS).filter(([, label]) => has(ctx.say(label))).map(([code]) => code)];
+  const actors = [
+    ...[...ctx.names].filter(([, name]) => has(name)).map(([id]) => `user:${id}`),
+    ...(ctx.meId && 'you'.includes(t) && t.length >= 2 ? [`user:${ctx.meId}`] : []),
+    ...(has('Assistant') ? ['voice-agent', 'assistant'] : []),
+    ...(has('Attendra, in the background') ? ['worker', 'system', 'hosting'] : []),
+  ];
+  const entities = Object.entries(ENTITIES).filter(([, label]) => has(ctx.say(label))).map(([code]) => code);
+  return { q, actions: [...new Set(actions)].slice(0, 500), actors: [...new Set(actors)].slice(0, 200), entities };
+}
+
 export default function Audit() {
   const { clinicId } = useParams<{ clinicId: string }>();
   const { clinic, data: me, can, isPending: meLoading } = useClinic(clinicId);
@@ -215,9 +240,16 @@ export default function Audit() {
   const names = new Map((team.data?.members ?? []).map((m) => [m.userId, personName(m.name)]));
   const config = useClinicConfig(clinicId);
   const providers = new Map((config.data?.providers ?? []).map((p) => [p.id, p.name]));
+  // the search (D4): what was typed goes in a POST body, with the log's own codes its words stand for
+  const [text, setText] = useState('');
+  const q = useSettled(text.trim());
+  const search = q ? searchCodes(q, { say: (t) => (config.data?.industry === 'vet' ? forPets(t) : t), meId: me?.user.id, names }) : null;
   const entries = useInfiniteQuery({
-    queryKey: ['audit', clinicId],
-    queryFn: ({ pageParam }) => api<AuditList>(`/clinics/${clinicId}/audit?limit=100${pageParam ? `&before=${pageParam}` : ''}`),
+    queryKey: ['audit', clinicId, search],
+    queryFn: ({ pageParam }) => (search
+      ? api<AuditList>(`/clinics/${clinicId}/audit/search`, { method: 'POST', body: JSON.stringify({ ...search, limit: 100, ...(pageParam ? { before: pageParam } : {}) }) })
+      : api<AuditList>(`/clinics/${clinicId}/audit?limit=100${pageParam ? `&before=${pageParam}` : ''}`)),
+    placeholderData: keepPreviousData,
     initialPageParam: null as number | null,
     getNextPageParam: (last) => last.next,
     enabled: allowed,
@@ -233,9 +265,22 @@ export default function Audit() {
   return (
     <>
       <PageHeader title="Audit log" description={<>Every time someone, or the assistant, looked at {config.data?.industry === 'vet' ? 'client and pet' : 'patient'} data or changed something. Rows can be added, never edited or removed. Times are {zoneLabel(tz)}.</>} />
+      <div className="relative mb-4 max-w-md">
+        <Label htmlFor="audit-search" className="sr-only">Search the audit log</Label>
+        <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-text-muted" aria-hidden />
+        <Input id="audit-search" type="search" className="pl-8" maxLength={SEARCH_MAX} value={text} onChange={(e) => setText(e.target.value)}
+          placeholder="Search: what happened, who, or a request like R-12" aria-describedby="audit-search-hint" />
+        <p id="audit-search-hint" className="mt-1 text-xs text-text-muted">For example &ldquo;Booked&rdquo;, &ldquo;You&rdquo;, a team member&apos;s name, &ldquo;Assistant&rdquo; or &ldquo;R-12&rdquo;.</p>
+      </div>
       <Card>
         {entries.isPending ? <div className="space-y-3 p-5">{[0, 1, 2].map((i) => <Skeleton key={i} className="h-8" />)}</div>
           : entries.isError ? <Alert tone="danger" className="m-4">The audit log did not load. Refresh the page to try again.</Alert>
+          : rows.length === 0 && q ? (
+            <Empty title={`Nothing in the audit log matches “${q}”.`}>
+              Try fewer words, a team member&apos;s name, or a request number like R-12.
+              <div className="mt-3"><Button variant="outline" size="sm" onClick={() => setText('')}>Clear the search</Button></div>
+            </Empty>
+          )
           : rows.length === 0 ? <Empty title="Nothing recorded yet">Views of patient data and every change appear here as they happen.</Empty>
             : (
               <Table label="Audit log">

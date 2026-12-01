@@ -137,9 +137,9 @@ test('a doctor\'s visit types: ticked one by one or all in one click, and a warn
   await panel.getByRole('checkbox', { name: 'All visit types' }).uncheck();
   await expect(panel.getByRole('checkbox', { name: 'Sick visit', exact: true })).not.toBeChecked();
   await panel.getByRole('button', { name: 'Save' }).click();
-  const problem = manager.getByRole('dialog', { name: 'Not saved' });
-  await expect(problem).toContainText('Choose at least one visit type they do.');
-  await problem.getByRole('button', { name: 'OK' }).click();
+  // under the visit types, never a dialog over the panel (batch G, D1)
+  await expect(panel.getByRole('group', { name: 'Visit types they do' })).toContainText('Choose at least one visit type they do.');
+  await expect(manager.getByRole('dialog', { name: 'Not saved' })).toHaveCount(0);
   await panel.getByRole('checkbox', { name: 'Sick visit', exact: true }).check();
   await panel.getByRole('checkbox', { name: 'Annual physical', exact: true }).check();
   await expect(panel.getByRole('checkbox', { name: 'All visit types' })).not.toBeChecked();

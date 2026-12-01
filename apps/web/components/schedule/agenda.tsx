@@ -98,7 +98,7 @@ export function Agenda({ clinic, dates, appointments, onOpen, word }: {
         <p className="text-xs text-text-muted tabular-nums" aria-live="polite">{visits} {visits === 1 ? 'visit' : 'visits'}{narrowed ? ' match' : ''}</p>
       </div>
       {!rows.length ? (
-        narrowed ? <Empty title="Nothing matches">No visit fits these filters. Clear one to see more.</Empty> : <Empty title="Nothing booked here">No visits on {dates.length === 1 ? 'this day' : 'these days'}.</Empty>
+        narrowed ? <Empty title="Nothing matches">No visit fits these filters. Clear one to see more.</Empty> : <Empty title="Nothing booked here yet">Visits the assistant books on calls, and the ones you add with New booking, show here. Press Today to go back to this week.</Empty>
       ) : (
         <div ref={scroller} className="overflow-y-auto" style={{ maxHeight: HEIGHT }} onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}>
           {/* a list as tall as every row, with only the rows in view inside it */}

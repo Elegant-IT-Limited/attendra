@@ -171,7 +171,7 @@ export type PurgeOutcome =
  * before any of them.
  */
 const CLINIC_TABLES = [
-  'webhook_attempts', 'webhook_events', 'webhook_endpoints', 'task_notes', 'tasks', 'clinic_counters', 'appointments',
+  'webhook_attempts', 'webhook_events', 'webhook_endpoints', 'task_notes', 'tasks', 'clinic_counters', 'clinic_number_counters', 'appointments',
   'handoffs', 'call_summaries', 'call_costs', 'call_actions', 'call_segments', 'call_search_keys', 'patient_search_keys', 'calls', 'patients',
   'knowledge_chunks', 'knowledge_documents', 'invitations', 'sms_messages', 'sms_opt_outs', 'api_keys', 'vapi_secrets', 'demo_baselines', 'audit_logs', 'phone_numbers',
 ] as const;
