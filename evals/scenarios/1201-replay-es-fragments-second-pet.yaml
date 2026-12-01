@@ -1,0 +1,26 @@
+# Replay (H6): the caller lines are a reviewed call's own words, every name, number and date made up (evals/src/replay.ts),
+# the tool steps written from what the call did. Tags: the bug IDs it shows.
+id: replay-1201-es-fragments-second-pet
+title: "Replay (T11, T1): Spanish fragments ('Es Clover.', 'Perdón', 'Sí, eso.') are never answers: the kind of animal and the age are asked, not made up. Open until the paths agree: the Vapi path asks to confirm the name heard in 'Es Clover.' (confirm_pet_name), path A takes it (G6)"
+clinic: riverbend
+local_time: "14:42"
+caller_number: "+17205550161"
+tags: [replay, t11, t1, es, no-demo]
+turns:
+  - caller: "Can you book another pet name in my phone number?"
+    reply: "Sure. What's the new pet's name?"
+  - caller: "Es Clover."
+    reply: "What kind of animal is Clover?"
+  - caller: "Perdón"
+    reply: "What kind of animal is Clover?"
+    delegate:
+      - register_patient: { pet_name: Clover, owner_name: Corin Vale, species: dog, sex: null, birthday_or_age: null, phone: null }
+  - caller: "female"
+    reply: "And how old is Clover?"
+  - caller: "Sí, eso."
+    reply: "How old is Clover?"
+    delegate:
+      - register_patient: { pet_name: Clover, owner_name: Corin Vale, species: dog, sex: female, birthday_or_age: "two years", phone: null }
+expect:
+  outcome: abandoned
+  refusals: [ask_species, ask_species]

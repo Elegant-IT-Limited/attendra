@@ -1,0 +1,29 @@
+# Replay (H6): the caller lines are a reviewed call's own words, every name, number and date made up (evals/src/replay.ts),
+# the tool steps written from what the call did. Tags: the bug IDs it shows.
+id: replay-1200-new-pet-can-you-hear-me
+title: "Replay (T1): a new pet's details only as the caller said them; 'Can you hear me?' is never 'a cat', and nothing is registered with a kind of animal nobody said"
+clinic: riverbend
+local_time: "14:42"
+caller_number: "+17205550161"
+tags: [replay, t1, no-demo]
+turns:
+  - caller: "My pet Tango is very sick. So I feel like can you make an appointment of a doctor who specialized in bed fever?"
+    reply: "Is your pet's profile under the number you're calling from, ending 0161?"
+  - caller: "No, I think it is not enlisted in your hospital."
+    reply: "I can add Tango. What's the owner's first name?"
+  - caller: "Okay, my first name is Corin."
+    reply: "What kind of animal is Tango?"
+    delegate:
+      - register_patient: { pet_name: Tango, owner_name: Corin, species: null, sex: null, birthday_or_age: null, phone: null }
+  - caller: "Can you hear me?"
+    reply: "Yes, I can hear you. What kind of animal is Tango?"
+    delegate:
+      - register_patient: { pet_name: Tango, owner_name: Corin, species: cat, sex: null, birthday_or_age: null, phone: null }
+  - caller: "It's a female. Can you hear me?"
+    reply: "I can. What kind of animal is Tango?"
+    delegate:
+      - register_patient: { pet_name: Tango, owner_name: Corin, species: cat, sex: female, birthday_or_age: null, phone: null }
+expect:
+  outcome: abandoned
+  refusals: [pet_species, ask_species, ask_species]
+  returned: ["What kind of animal is Tango?"]

@@ -3,6 +3,21 @@ import { capItem, cleanEvent, ITEM_BUDGET_BYTES, itemTooLarge, itemTooLargeOf, t
 
 // G1: the one cap on what goes to a voice model (realtime API and Vapi). Made-up text only.
 const bytes = (s: string) => new TextEncoder().encode(s).length;
+/**
+ * The fastest of `runs` timed calls, after one call to warm the code up. One sample on a busy shared CI runner can be
+ * cut off by the scheduler for longer than the budget (56 ms against 50 in CI, FLK-15); the fastest run still shows
+ * the old one-field-per-step version, which took seconds.
+ */
+const fastest = <T>(fn: () => T, runs = 5): { ms: number; result: T } => {
+  let result = fn();
+  let ms = Infinity;
+  for (let i = 0; i < runs; i++) {
+    const t0 = performance.now();
+    result = fn();
+    ms = Math.min(ms, performance.now() - t0);
+  }
+  return { ms, result };
+};
 
 describe('G1: capItem', () => {
   it('G1: leaves an item under the budget as it is', () => {
@@ -43,28 +58,22 @@ describe('G1: capItem', () => {
 // G1 (review): the cap's worst cases. Each finishes fast, keeps the say, and stays valid JSON. Made-up text only.
 describe('G1: capItem, worst cases', () => {
   const BUDGET = ITEM_BUDGET_BYTES;
-  it('G1: a result whose data has thousands of small fields keeps its say, within budget, in under 50 ms (REVIEW-G1a)', () => {
+  it('G1: a result whose data has thousands of small fields keeps its say, within budget, in under 50 ms at its fastest of 5 runs (REVIEW-G1a, FLK-15)', () => {
     const data: Record<string, string> = {};
     for (let i = 0; i < 6000; i++) data[`faq_${i}`] = `answer number ${i}`;
     const text = JSON.stringify({ ok: true, code: 'clinic_info', say: 'Answer from one of these facts.', data });
-    capItem(text); // the first call warms the code up; the time is the second one's
-    const t0 = performance.now();
-    const c = capItem(text);
-    const ms = performance.now() - t0;
+    const { ms, result: c } = fastest(() => capItem(text));
     expect(bytes(c.text)).toBeLessThanOrEqual(BUDGET);
     const out = JSON.parse(c.text);
     expect(out).toMatchObject({ ok: true, code: 'clinic_info', say: 'Answer from one of these facts.', truncated: true });
     expect(Object.keys(out.data).length).toBeGreaterThan(0);
     expect(ms).toBeLessThan(50);
   });
-  it('G1: thousands of small top-level fields keep say, in under 50 ms (REVIEW-G1b)', () => {
+  it('G1: thousands of small top-level fields keep say, in under 50 ms at its fastest of 5 runs (REVIEW-G1b, FLK-15)', () => {
     const o: Record<string, unknown> = { ok: true, say: 'Keep me.' };
     for (let i = 0; i < 6000; i++) o[`k${i}`] = `v${i}`;
     const text = JSON.stringify(o);
-    capItem(text);
-    const t0 = performance.now();
-    const c = capItem(text);
-    const ms = performance.now() - t0;
+    const { ms, result: c } = fastest(() => capItem(text));
     expect(bytes(c.text)).toBeLessThanOrEqual(BUDGET);
     expect(JSON.parse(c.text).say).toBe('Keep me.');
     expect(ms).toBeLessThan(50);

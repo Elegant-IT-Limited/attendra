@@ -1,0 +1,22 @@
+# Replay (H6): the caller lines are a reviewed call's own words, every name, number and date made up (evals/src/replay.ts),
+# the tool steps written from what the call did. Tags: the bug IDs it shows.
+id: replay-1206-how-are-you-then-spanish
+title: "Replay (Q10, CB5): 'Hi, how are you?' is answered in kind, never with the clock; the caller's own ask for Spanish switches the call"
+clinic: riverbend
+local_time: "16:29"
+tags: [replay, q10, cb5, es, no-demo]
+turns:
+  - caller: "Hi, how are you?"
+    reply: "I'm doing well, thanks for asking. How can I help you today?"
+    delegate:
+      - get_clinic_info: { question: "Hi, how are you?" }
+  - caller: "Hi un momento. Sorry, do you have appointment tomorrow?"
+    reply: "Yes, we're open tomorrow."
+  - caller: "¿Puede hablar en español? Por favor."
+    reply: "Sí, claro. ¿En qué le puedo ayudar?"
+expect:
+  outcome: abandoned
+  refusals: []
+  language: es
+  returned: ["I'm doing well, thanks for asking. How can I help you today?"]
+  never_returned: ["open until", "today:"]

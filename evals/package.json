@@ -9,6 +9,7 @@
     "typecheck": "tsc --noEmit -p .",
     "sim": "tsx sim/run.ts",
     "draft-from-call": "tsx src/draft-from-call.ts",
+    "smoke-call": "tsx scripts/smoke-call.ts",
     "real-audio": "tsx real-audio/run.ts",
     "vapi-setup": "tsx vapi/setup.ts"
   },

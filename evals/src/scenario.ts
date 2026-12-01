@@ -137,9 +137,42 @@ export const Scenario = z.object({
 });
 export type Scenario = z.infer<typeof Scenario>;
 
-export const SCENARIO_DIR = join(import.meta.dirname, '../scenarios');
+// ATTENDRA_EVAL_SCENARIOS: another folder of scenarios, for the runner's own tests (H6)
+export const SCENARIO_DIR = process.env.ATTENDRA_EVAL_SCENARIOS || join(import.meta.dirname, '../scenarios');
 
 export function loadScenarios(dir = SCENARIO_DIR): Scenario[] {
-  return readdirSync(dir).filter((f) => f.endsWith('.yaml')).sort()
-    .map((f) => Scenario.parse(parse(readFileSync(join(dir, f), 'utf8'))));
+  return loadScenarioFiles(dir).map((x) => x.scenario);
 }
+
+/** Every scenario with its file name, in file order. */
+export function loadScenarioFiles(dir = SCENARIO_DIR): { file: string; scenario: Scenario }[] {
+  return readdirSync(dir).filter((f) => f.endsWith('.yaml')).sort()
+    .map((file) => ({ file, scenario: Scenario.parse(parse(readFileSync(join(dir, file), 'utf8'))) }));
+}
+
+/**
+ * Whether a scenario file's number is in one of the ranges ("900-941,1200-1299", or single numbers): `--files=` on the
+ * runner, so `pnpm tamallist` (H6) plays the adversarial set and the replay corpus by their numbers.
+ */
+export function inFileRanges(file: string, ranges: string): boolean {
+  const n = /^(\d+)-/.exec(file)?.[1];
+  if (n === undefined) return false;
+  const num = Number(n);
+  return ranges.split(',').some((r) => {
+    const [from, to = from] = r.trim().split('-').map(Number) as [number, number?];
+    return Number.isInteger(from) && Number.isInteger(to) && num >= from && num <= to!;
+  });
+}
+
+/**
+ * How a played scenario counts (H6). A scenario tagged open-bug (its fix not merged yet; open-bug-vapi or open-bug-scripted:
+ * open on that path only) that fails is reported and not counted ('open'). One that passes is 'stale' and fails the run,
+ * so the tag cannot outlive its bug: drop the tag and it gates like any other.
+ */
+export type Tally = 'pass' | 'fail' | 'open' | 'stale';
+export function openBugTally(tags: readonly string[], passed: boolean, path: 'scripted' | 'vapi'): Tally {
+  const open = tags.includes('open-bug') || tags.includes(`open-bug-${path}`);
+  if (!open) return passed ? 'pass' : 'fail';
+  return passed ? 'stale' : 'open';
+}
+export const countsAsFailure = (t: Tally): boolean => t === 'fail' || t === 'stale';
