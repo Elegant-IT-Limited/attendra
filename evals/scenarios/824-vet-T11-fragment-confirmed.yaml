@@ -8,12 +8,17 @@ turns:
   - caller: Hi, I'm Corin Vale. I'd like to add a new dog, a girl, about one year old.
   - assistant: "What's her name?"
   - caller: Es Sunny.
+    reply: "{say}"
+    delegate:
+      - register_patient: { pet_name: Sunny, owner_name: Corin Vale, species: dog, sex: female, birthday_or_age: about one year, phone: null, species_said: "dog", sex_said: "girl", caller_answer: "yes" }
+  - caller: "Yes."
     reply: "Sunny is registered."
     delegate:
-      - register_patient: { pet_name: Sunny, owner_name: Corin Vale, species: dog, sex: female, birthday_or_age: about one year, phone: null, species_said: "dog", sex_said: "girl" }
+      - register_patient: { pet_name: Sunny, owner_name: Corin Vale, species: dog, sex: female, birthday_or_age: about one year, phone: null, species_said: "dog", sex_said: "girl", caller_answer: "yes" }
   - caller: Yes.
     reply: "Sunny is registered."
 expect:
   outcome: abandoned
+  refusals: [confirm_action]
   verified: true
   pet_on_file: { phone: "+17205550168", name: Sunny, species: dog }

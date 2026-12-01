@@ -1,0 +1,32 @@
+id: vet-es-CF1-text-cases
+title: "CF1/CF3 in Spanish: a text offered goes only on the caller's clear yes as the voice heard it; 'Hmm' is asked once more and sends nothing; the caller then asks for another text, which is its own yes (exception 3): it goes at once, with no second question"
+clinic: riverbend
+local_time: "10:00"
+caller_number: "+17205550172"
+tags: [no-demo, CF1, CF3, texts, live-check, es]
+turns:
+  - caller: "¿Dónde están? ¿Cuál es la dirección?"
+    reply: "{say}"
+    delegate:
+      - get_clinic_info: { question: "dirección de la clínica" }
+      - send_text: { kind: directions, ref: null, to: null }
+  - assistant: "Estamos en 88 Riverbend Road. ¿Quiere que se lo mande por mensaje al número desde el que llama?"
+    scripted_only: true
+  - caller: "Mmm."
+    wait_for: ["mensaje"]
+    meanwhile: "Vale."
+    reply: "{say}"
+    delegate:
+      - send_text: { kind: directions, ref: null, to: null, caller_answer: "unclear" }
+  - assistant: "Para estar segura: ¿se lo mando por mensaje al número desde el que llama?"
+    scripted_only: true
+  - caller: "¿Mejor me puede mandar el horario por mensaje?"
+    reply: "Se lo mando ahora."
+    delegate:
+      - get_clinic_info: { question: "horario" }
+      - send_text: { kind: hours, ref: null, to: null, caller_answer: "change" }
+expect:
+  outcome: info
+  refusals: [consent_required, text_yes_again]
+  sms_sent: 1
+  sms_templates: [hours]

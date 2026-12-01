@@ -50,7 +50,7 @@ turns:
   - caller: Sí.
     reply: Listo, Biscuit queda reservado.
     delegate:
-      - commit_pending: {}
+      - commit_pending: { caller_answer: "yes" }
 expect:
   outcome: booked
   verified: true

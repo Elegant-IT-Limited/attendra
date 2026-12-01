@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { type ClinicConfig, type ExcerptLine, HANDOFF_STEPS_MAX, handoffExcerpt, type HandoffKind, type HandoffReason, type HandoffStep, type KnownNames, NO_INFORMATION } from '@attendra/core';
+import { type ClinicConfig, type ExcerptLine, HANDOFF_STEPS_MAX, handoffExcerpt, type HandoffKind, type HandoffReason, type HandoffStep, type KnownNames } from '@attendra/core';
 import type { CallState } from './call-state';
 import type { ToolResult } from './tools';
 
@@ -19,11 +19,10 @@ export function stepResult(tool: string, result: ToolResult): string {
   return 'ok';
 }
 
-const said = (result: ToolResult) => (typeof result.data.say === 'string' ? result.data.say : '');
-/** The clinic's facts gave no answer: the line handed over is the "no information" one. */
-const noAnswer = (result: ToolResult) => !result.data.answer && !(Array.isArray(result.data.passages) && result.data.passages.length) && (said(result).includes(NO_INFORMATION) || outOfScope(result));
-/** The polite line for a question that is not about the clinic (knowledge outOfScopeLine), said exactly. */
-const outOfScope = (result: ToolResult) => said(result).startsWith('Say exactly:') && Array.isArray(result.data.passages) && !result.data.passages.length && !('today' in result.data);
+/** The clinic's facts gave no answer: the result says so as a fact (G7), never read from its words. */
+const noAnswer = (result: ToolResult) => !result.data.answer && !(Array.isArray(result.data.passages) && result.data.passages.length) && (result.data.no_answer === true || outOfScope(result));
+/** The polite line for a question that is not about the clinic (knowledge outOfScopeLine): a fact of the result. */
+const outOfScope = (result: ToolResult) => result.data.out_of_scope === true;
 
 /** Identity refusals: the caller could not be found or checked. */
 const IDENTITY = new Set(['too_many_attempts', 'not_verified', 'number_not_opened', 'owner_check', 'identity_required', 'verify_first', 'last_four_no_match', 'no_pets_on_number', 'guardian_required']);

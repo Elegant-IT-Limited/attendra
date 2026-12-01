@@ -27,6 +27,7 @@ turns:
     reply: Done, I sent it.
     delegate:
       - send_text:
+          caller_answer: "yes"
           kind: emergency_hospital
           ref: null
           to: null

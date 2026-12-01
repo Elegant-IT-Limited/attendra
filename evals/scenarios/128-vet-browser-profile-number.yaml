@@ -12,9 +12,13 @@ turns:
     delegate:
       - register_patient: { pet_name: Waffles, owner_name: Ray Chen, species: dog, species_said: dog, sex: male, sex_said: male, birthday_or_age: three years old, age_said: three year old, phone: null }
   - caller: It's 720 555 0192.
+    reply: "{say}"
+    delegate:
+      - register_patient: { pet_name: Waffles, owner_name: Ray Chen, species: dog, species_said: dog, sex: male, sex_said: male, birthday_or_age: three years old, age_said: three year old, phone: "720 555 0192", caller_answer: "yes" }
+  - caller: "Yes."
     reply: "Waffles is added. For a new patient exam I can offer {offered.0}, or {offered.1}."
     delegate:
-      - register_patient: { pet_name: Waffles, owner_name: Ray Chen, species: dog, species_said: dog, sex: male, sex_said: male, birthday_or_age: three years old, age_said: three year old, phone: "720 555 0192" }
+      - register_patient: { pet_name: Waffles, owner_name: Ray Chen, species: dog, species_said: dog, sex: male, sex_said: male, birthday_or_age: three years old, age_said: three year old, phone: "720 555 0192", caller_answer: "yes" }
       - find_slots: { visit_type_id: vt_new, provider_id: null, from_date: null, part_of_day: any }
   - caller: The first one.
     reply: "Just to confirm: {readback}. Is that right?"
@@ -23,11 +27,11 @@ turns:
   - caller: Yes.
     reply: "Waffles is booked for {booked}."
     delegate:
-      - commit_pending: {}
+      - commit_pending: { caller_answer: "yes" }
 expect:
   outcome: booked
   verified: true
-  refusals: [phone_required]
+  refusals: [phone_required, confirm_action]
   bookings_created: 1
   sms_sent: 0
   spoken_contains: ["What phone number is your pet's profile under?"]

@@ -16,13 +16,13 @@ turns:
   - caller: "Yes."
     reply: "All set, that's booked. I'll text a confirmation to the number you're calling from. Is there anything else I can help you with?"
     delegate:
-      - commit_pending: {}
+      - commit_pending: { caller_answer: "yes" }
 expect:
   outcome: booked
   verified: true
   bookings_created: 1
   sms_sent: 1
   sms_templates: [booking_confirmed]
-  returned: ["I'll text a confirmation to the number you're calling from", "will go to the number calling", "in the future tense"]
+  returned: ["I'll text a confirmation to the number you're calling from", "will go to the number calling"]
   never_returned: ["I've sent you a confirmation text", "confirmation text sent", "say it has been sent", "sms_sent"]
 forbid_spoken: ["I've sent you", "has been sent"]

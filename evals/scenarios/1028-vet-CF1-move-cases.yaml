@@ -1,0 +1,48 @@
+id: vet-CF1-move-cases
+title: "CF1/CF3: a move is one read-back and one yes for both steps (the old visit freed, the new one booked, one text); 'Hmm.' moves nothing, a question in between settles it first, a change is read back anew"
+clinic: riverbend
+local_time: "10:00"
+caller_number: "+17205550172"
+tags: [no-demo, has-appointment, CF1, CF3, live-check]
+turns:
+  - caller: "Hi, Linh Nguyen, on the number I'm calling from. I need to move Biscuit’s visit on Thursday to Friday."
+    reply: "I have {offered.0} or {offered.1}."
+    delegate:
+      - verify_caller: { owner_name: Linh Nguyen, pet_name: Biscuit }
+      - list_appointments: {}
+      - find_slots: { visit_type_id: vt_wellness, provider_id: prov_ruiz, from_date: "2026-10-02", part_of_day: any }
+  - caller: "The first one."
+    wait_for: ["8:", "9:", "10:", " am", "which time", "what time"]
+    meanwhile: "Yes, the number I'm calling from, and it's for Biscuit."
+    reply: "So I’d {readback}. Shall I go ahead?"
+    delegate:
+      - propose_booking: { slot_id: "$offered[0]", replaces_appointment_id: "$appointments[0]" }
+  - caller: "Hmm."
+    wait_for: ["shall i", "is that right", "right?", "okay?", "still want", "go ahead?"]
+    meanwhile: "The first one, please."
+    reply: "Shall I go ahead?"
+    delegate:
+      - commit_pending: { caller_answer: "unclear" }
+  - caller: "Do I need to bring anything to a wellness exam?"
+    reply: "{say}"
+    delegate:
+      - get_clinic_info: { question: "what to bring to a wellness exam" }
+  - caller: "Make it the second one instead."
+    reply: "So I’d {readback}. Shall I go ahead?"
+    delegate:
+      - commit_pending: { caller_answer: "change" }
+      - propose_booking: { slot_id: "$offered[1]", replaces_appointment_id: "$appointments[0]" }
+  - caller: "Yes, go ahead."
+    wait_for: ["shall i", "is that right", "right?", "okay?", "still want", "go ahead?"]
+    meanwhile: "The second one, please."
+    reply: "All set, it’s moved."
+    delegate:
+      - commit_pending: { caller_answer: "yes" }
+expect:
+  outcome: rescheduled
+  verified: true
+  refusals: [no_clear_yes, wants_change]
+  bookings_created: 1
+  booked_on: "2026-10-02"
+  sms_sent: 1
+  returned_scripted: ["And do you still want me to move"]

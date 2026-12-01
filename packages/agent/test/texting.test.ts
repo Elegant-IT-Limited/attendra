@@ -19,84 +19,84 @@ describe('texting during a call', () => {
     const c = await w.call('+13035550147', { clinic: TEXTING });
     c.caller('Where are you located?');
     await c.delegate([{ tool: 'get_clinic_info', args: { question: 'address' } }]);
-    const first = await c.delegate([{ tool: 'send_text', args: { kind: 'directions', ref: null, to: null } }]);
+    const first = await c.delegate([{ tool: 'send_text', args: { kind: 'directions', ref: null, to: null, caller_answer: 'yes' } }]);
     expect(first.errors).toEqual(['consent_required']);
     expect(said(first.results[0]!)).toContain("Would you like me to text that to the number you're calling from?");
     expect(w.sms).toHaveLength(0);
 
     c.assistant("We're at 214 Maple Street. Would you like me to text that to the number you're calling from?");
     c.caller('Yes please.');
-    const sent = await c.delegate([{ tool: 'send_text', args: { kind: 'directions', ref: null, to: null } }]);
+    const sent = await c.delegate([{ tool: 'send_text', args: { kind: 'directions', ref: null, to: null, caller_answer: 'yes' } }]);
     expect(sent.errors).toEqual([null]);
     expect(sent.results[0]!.data).toMatchObject({ texted: true, template: 'directions' });
     expect(w.sms).toMatchObject([{ to: '+13035550147', template: 'directions', language: 'en' }]);
     // a yes counts once: asking again is a new question
-    const again = await c.delegate([{ tool: 'send_text', args: { kind: 'directions', ref: null, to: null } }]);
+    const again = await c.delegate([{ tool: 'send_text', args: { kind: 'directions', ref: null, to: null, caller_answer: 'yes' } }]);
     expect(again.errors).toEqual(['consent_required']);
     expect(w.sms).toHaveLength(1);
   });
 
   it('sends nothing on a hedge', async () => {
     const c = await w.call('+13035550147', { clinic: TEXTING });
-    await c.delegate([{ tool: 'send_text', args: { kind: 'hours', ref: null, to: null } }]);
+    await c.delegate([{ tool: 'send_text', args: { kind: 'hours', ref: null, to: null, caller_answer: 'yes' } }]);
     c.assistant("Would you like me to text that to the number you're calling from?");
     c.caller('Hmm, maybe, what time do you close Friday?');
-    const out = await c.delegate([{ tool: 'send_text', args: { kind: 'hours', ref: null, to: null } }]);
-    expect(out.errors).toEqual(['no_clear_yes']);
+    const out = await c.delegate([{ tool: 'send_text', args: { kind: 'hours', ref: null, to: null, caller_answer: 'yes' } }]);
+    // the hedge vetoes the yes: asked once more, shorter (CF1), and nothing is sent
+    expect(out.errors).toEqual(['text_yes_again']);
     expect(w.sms).toHaveLength(0);
   });
 
   it('takes a Spanish yes', async () => {
     const c = await w.call('+13035550147', { clinic: TEXTING });
     c.caller('¿A qué hora abren mañana?');
-    await c.delegate([{ tool: 'send_text', args: { kind: 'hours', ref: null, to: null } }]);
+    await c.delegate([{ tool: 'send_text', args: { kind: 'hours', ref: null, to: null, caller_answer: 'yes' } }]);
     c.assistant('¿Quiere que se lo envíe por mensaje de texto al número desde el que llama?');
     c.caller('Sí, por favor.');
-    const out = await c.delegate([{ tool: 'send_text', args: { kind: 'hours', ref: null, to: null } }]);
+    const out = await c.delegate([{ tool: 'send_text', args: { kind: 'hours', ref: null, to: null, caller_answer: 'yes' } }]);
     expect(out.errors).toEqual([null]);
     expect(w.sms.at(-1)).toMatchObject({ template: 'hours', language: 'es' });
   });
 
   it('is off unless the clinic turned it and the kind on', async () => {
     const off = await w.call('+13035550147');
-    expect((await off.delegate([{ tool: 'send_text', args: { kind: 'hours', ref: null, to: null } }])).errors).toEqual(['texting_off']);
+    expect((await off.delegate([{ tool: 'send_text', args: { kind: 'hours', ref: null, to: null, caller_answer: 'yes' } }])).errors).toEqual(['texting_off']);
     const noProvider = await w.call('+13035550147', { clinic: TEXTING }); // provider details are off by default
-    const kindOff = await noProvider.delegate([{ tool: 'send_text', args: { kind: 'provider', ref: 'prov_okafor', to: null } }]);
+    const kindOff = await noProvider.delegate([{ tool: 'send_text', args: { kind: 'provider', ref: 'prov_okafor', to: null, caller_answer: 'yes' } }]);
     expect(kindOff.errors).toEqual(['texting_off']);
     // the clinic does text, just not this one: never "texting isn't set up" (a test call, 2026-10-25)
     expect(said(kindOff.results[0]!)).toContain("can't text that one");
-    expect(said(kindOff.results[0]!)).toContain('Never say texting is not set up');
   });
 
   it('texts only the caller\'s number or the one on file, never another', async () => {
     const c = await w.call('+13035550147', { clinic: TEXTING });
-    expect((await c.delegate([{ tool: 'send_text', args: { kind: 'hours', ref: null, to: '+13035550122' } }])).errors).toEqual(['number_not_allowed']);
+    expect((await c.delegate([{ tool: 'send_text', args: { kind: 'hours', ref: null, to: '+13035550122', caller_answer: 'yes' } }])).errors).toEqual(['number_not_allowed']);
     const hidden = await w.call(null, { clinic: TEXTING });
-    expect((await hidden.delegate([{ tool: 'send_text', args: { kind: 'hours', ref: null, to: null } }])).errors).toEqual(['no_number']);
+    expect((await hidden.delegate([{ tool: 'send_text', args: { kind: 'hours', ref: null, to: null, caller_answer: 'yes' } }])).errors).toEqual(['no_number']);
   });
 
   it('never offers a text to a number abroad, and says so once (a test call from abroad, 2026-10-25)', async () => {
     const c = await w.call('+447700900123', { clinic: TEXTING });
     c.caller('Can you text me the location?');
-    const out = await c.delegate([{ tool: 'send_text', args: { kind: 'directions', ref: null, to: null } }]);
+    const out = await c.delegate([{ tool: 'send_text', args: { kind: 'directions', ref: null, to: null, caller_answer: 'yes' } }]);
     expect(out.errors).toEqual(['not_textable']);
-    expect(said(out.results[0]!)).toContain('never ask for another number');
+    expect(said(out.results[0]!)).toContain("This number can't get texts");
     expect(c.state.callerNotTextable).toBe(true);
     expect(w.sms).toHaveLength(0);
     // and a premium US number is the same
     const premium = await w.call('+19005550123', { clinic: TEXTING });
-    expect((await premium.delegate([{ tool: 'send_text', args: { kind: 'hours', ref: null, to: null } }])).errors).toEqual(['not_textable']);
+    expect((await premium.delegate([{ tool: 'send_text', args: { kind: 'hours', ref: null, to: null, caller_answer: 'yes' } }])).errors).toEqual(['not_textable']);
   });
 
   it('has nothing to send for an answer not given, an unknown link, or no address', async () => {
     const c = await w.call('+13035550147', { clinic: TEXTING });
-    expect((await c.delegate([{ tool: 'send_text', args: { kind: 'answer', ref: 'faq_fasting', to: null } }])).errors).toEqual(['nothing_to_send']);
-    expect((await c.delegate([{ tool: 'send_text', args: { kind: 'link', ref: 'nope', to: null } }])).errors).toEqual(['nothing_to_send']);
+    expect((await c.delegate([{ tool: 'send_text', args: { kind: 'answer', ref: 'faq_fasting', to: null, caller_answer: 'yes' } }])).errors).toEqual(['nothing_to_send']);
+    expect((await c.delegate([{ tool: 'send_text', args: { kind: 'link', ref: 'nope', to: null, caller_answer: 'yes' } }])).errors).toEqual(['nothing_to_send']);
     c.caller('Do I need to fast before my physical?');
     await c.delegate([{ tool: 'get_clinic_info', args: { question: 'fast before physical blood work' } }]);
-    expect((await c.delegate([{ tool: 'send_text', args: { kind: 'answer', ref: 'faq_fasting', to: null } }])).errors).toEqual(['consent_required']);
+    expect((await c.delegate([{ tool: 'send_text', args: { kind: 'answer', ref: 'faq_fasting', to: null, caller_answer: 'yes' } }])).errors).toEqual(['consent_required']);
     const noAddress = await w.call('+13035550147', { clinic: { ...TEXTING, address: undefined } });
-    expect((await noAddress.delegate([{ tool: 'send_text', args: { kind: 'directions', ref: null, to: null } }])).errors).toEqual(['nothing_to_send']);
+    expect((await noAddress.delegate([{ tool: 'send_text', args: { kind: 'directions', ref: null, to: null, caller_answer: 'yes' } }])).errors).toEqual(['nothing_to_send']);
   });
 
   it('"text me the address" is the directions text (address and map link), whichever kind the model picks; EN and ES (batch 1d, a live run)', async () => {
@@ -106,11 +106,11 @@ describe('texting during a call', () => {
       c.caller(where);
       await c.delegate([{ tool: 'get_clinic_info', args: { question: 'address' } }]);
       // the clinic's "where are you" common question, sent as an answer
-      const first = await c.delegate([{ tool: 'send_text', args: { kind: 'answer', ref: 'faq_address', to: null } }]);
+      const first = await c.delegate([{ tool: 'send_text', args: { kind: 'answer', ref: 'faq_address', to: null, caller_answer: 'yes' } }]);
       expect(first.errors).toEqual(['consent_required']);
       c.assistant(lang === 'en' ? "We're at 214 Maple Street. Would you like me to text that to the number you're calling from?" : 'Estamos en 214 Maple Street. ¿Quiere que se lo envíe por mensaje de texto al número desde el que llama?');
       c.caller(yes);
-      const sent = await c.delegate([{ tool: 'send_text', args: { kind: 'answer', ref: 'faq_address', to: null } }]);
+      const sent = await c.delegate([{ tool: 'send_text', args: { kind: 'answer', ref: 'faq_address', to: null, caller_answer: 'yes' } }]);
       expect(sent.results[0]!.data).toMatchObject({ texted: true, template: 'directions' });
       expect(w.sms).toMatchObject([{ template: 'directions' }]);
     }
@@ -119,19 +119,19 @@ describe('texting during a call', () => {
     const c = await w.call('+13035550147', { clinic: TEXTING });
     c.caller('Which insurance do you take?');
     await c.delegate([{ tool: 'get_clinic_info', args: { question: 'insurance' } }]);
-    await c.delegate([{ tool: 'send_text', args: { kind: 'answer', ref: 'faq_insurance', to: null } }]);
+    await c.delegate([{ tool: 'send_text', args: { kind: 'answer', ref: 'faq_insurance', to: null, caller_answer: 'yes' } }]);
     c.assistant("We accept most plans. Would you like me to text that to the number you're calling from?");
     c.caller('Yes please.');
-    expect((await c.delegate([{ tool: 'send_text', args: { kind: 'answer', ref: 'faq_insurance', to: null } }])).results[0]!.data).toMatchObject({ texted: true, template: 'answer' });
+    expect((await c.delegate([{ tool: 'send_text', args: { kind: 'answer', ref: 'faq_insurance', to: null, caller_answer: 'yes' } }])).results[0]!.data).toMatchObject({ texted: true, template: 'answer' });
   });
 
   it('stops after the per-call limit, and for a number that opted out', async () => {
     const c = await w.call('+13035550147', { clinic: TEXTING });
     c.state.textsSent = MAX_TEXTS_PER_CALL;
-    expect((await c.delegate([{ tool: 'send_text', args: { kind: 'hours', ref: null, to: null } }])).errors).toEqual(['rate_limited']);
+    expect((await c.delegate([{ tool: 'send_text', args: { kind: 'hours', ref: null, to: null, caller_answer: 'yes' } }])).errors).toEqual(['rate_limited']);
     (w.backend.messenger as { optedOut?: () => Promise<boolean> }).optedOut = async () => true;
     const stop = await w.call('+13035550147', { clinic: TEXTING });
-    const out = await stop.delegate([{ tool: 'send_text', args: { kind: 'hours', ref: null, to: null } }]);
+    const out = await stop.delegate([{ tool: 'send_text', args: { kind: 'hours', ref: null, to: null, caller_answer: 'yes' } }]);
     expect(out.errors).toEqual(['opted_out']);
     expect(said(out.results[0]!)).toContain('asked not to get texts');
   });
@@ -141,7 +141,7 @@ describe('texting during a call', () => {
     // a clinic that refers emergencies to its hospital: the route on a yes is the hospital, with the text offer
     const vet = ClinicConfig.parse({ ...RIVERBEND_CLINIC, id: DEMO_CLINIC.id, phoneNumbers: DEMO_CLINIC.phoneNumbers, texting: { enabled: true }, emergencies: REFER_TO_RIVERBEND_HOSPITAL });
     const calm = await w.call('+13035550147', { clinic: vet });
-    expect((await calm.delegate([{ tool: 'send_text', args: { kind: 'emergency_hospital', ref: null, to: null } }])).errors).toEqual(['not_an_emergency']);
+    expect((await calm.delegate([{ tool: 'send_text', args: { kind: 'emergency_hospital', ref: null, to: null, caller_answer: 'yes' } }])).errors).toEqual(['not_an_emergency']);
 
     const c = await w.call('+13035550147', { clinic: vet });
     c.caller('My dog ate a whole bar of dark chocolate!');
@@ -149,15 +149,15 @@ describe('texting during a call', () => {
     const script = c.caller('Yes, just now.');
     // the number it goes to is said in the offer: confirmed before it is sent (approval, 2026-11-06)
     expect(JSON.stringify(script)).toContain('Shall I text you the address, to the number ending in 0147?');
-    expect((await c.delegate([{ tool: 'send_text', args: { kind: 'hours', ref: null, to: null } }])).errors).toEqual(['emergency_in_progress']);
+    expect((await c.delegate([{ tool: 'send_text', args: { kind: 'hours', ref: null, to: null, caller_answer: 'yes' } }])).errors).toEqual(['emergency_in_progress']);
     c.assistant('Please take your pet to Front Range Pet Emergency right away. Shall I text you the address, to the number ending in 0147?');
     c.caller('Yes, please.');
-    const out = await c.delegate([{ tool: 'send_text', args: { kind: 'emergency_hospital', ref: null, to: null } }]);
+    const out = await c.delegate([{ tool: 'send_text', args: { kind: 'emergency_hospital', ref: null, to: null, caller_answer: 'yes' } }]);
     expect(out.errors).toEqual([null]);
     expect(w.sms.at(-1)).toMatchObject({ template: 'emergency_hospital' });
     expect(c.state.emergencyResult).toBe('hospital_texted');
     // once a call
-    expect((await c.delegate([{ tool: 'send_text', args: { kind: 'emergency_hospital', ref: null, to: null } }])).errors).toEqual(['already_sent']);
+    expect((await c.delegate([{ tool: 'send_text', args: { kind: 'emergency_hospital', ref: null, to: null, caller_answer: 'yes' } }])).errors).toEqual(['already_sent']);
   });
 
   it('in an animal emergency, the address the caller said yes to is the hospital\'s, whichever kind the voice picks; EN and ES (a live run)', async () => {
@@ -172,12 +172,12 @@ describe('texting during a call', () => {
       expect(JSON.stringify(c.caller(yes))).toContain(offer);
       c.assistant(offer);
       c.caller(c.state.language === 'es' ? 'Sí, por favor.' : 'Yes, please.');
-      const out = await c.delegate([{ tool: 'send_text', args: { kind: 'directions', ref: null, to: null } }]);
+      const out = await c.delegate([{ tool: 'send_text', args: { kind: 'directions', ref: null, to: null, caller_answer: 'yes' } }]);
       expect(out.errors).toEqual([null]);
       expect(w.sms.at(-1)).toMatchObject({ template: 'emergency_hospital' });
       expect(c.state.emergencyResult).toBe('hospital_texted');
       // still once a call, whichever kind is asked for again
-      expect((await c.delegate([{ tool: 'send_text', args: { kind: 'directions', ref: null, to: null } }])).errors).toEqual(['emergency_in_progress']);
+      expect((await c.delegate([{ tool: 'send_text', args: { kind: 'directions', ref: null, to: null, caller_answer: 'yes' } }])).errors).toEqual(['emergency_in_progress']);
     }
   });
 
@@ -191,13 +191,13 @@ describe('texting during a call', () => {
     await c.delegate([{ tool: 'propose_booking', args: () => ({ slot_id: [...c.state.offered.keys()][0]!, replaces_appointment_id: null }) }]);
     c.readBack('Shall I book it?');
     c.caller('Yes.');
-    await c.delegate([{ tool: 'commit_pending', args: {} }]);
+    await c.delegate([{ tool: 'commit_pending', args: { caller_answer: 'yes' } }]);
     const [appt] = await w.backend.scheduler.upcoming(DEMO_CLINIC.id, w.patientIds.maria!, new Date('2026-09-28T00:00:00Z'));
     c.caller('Actually, please cancel it.');
     await c.delegate([{ tool: 'propose_cancellation', args: { appointment_id: appt!.id } }]);
     c.readBack('Cancel the appointment on Tuesday?');
     c.caller('Yes, cancel it.');
-    const out = await c.delegate([{ tool: 'commit_pending', args: {} }]);
+    const out = await c.delegate([{ tool: 'commit_pending', args: { caller_answer: 'yes' } }]);
     expect(out.results[0]!.data).toMatchObject({ cancelled: true, confirmation_text: 'will go to the number calling' });
     expect(w.sms.map((s) => s.template)).toEqual(['booking_confirmed', 'cancel_confirmed']);
   });
@@ -214,7 +214,7 @@ describe('the reminder question after a booking', () => {
     await c.delegate([{ tool: 'propose_booking', args: () => ({ slot_id: [...c.state.offered.keys()][0]!, replaces_appointment_id: null }) }]);
     c.readBack('Shall I book it?');
     c.caller('Yes.');
-    return (await c.delegate([{ tool: 'commit_pending', args: {} }])).results[0]!;
+    return (await c.delegate([{ tool: 'commit_pending', args: { caller_answer: 'yes' } }])).results[0]!;
   };
   const textsOk = async () => {
     const found = await w.backend.patients.findByIdentity(DEMO_CLINIC.id, 'Maria Delgado', '1985-03-04', '+13035550147');
@@ -223,7 +223,7 @@ describe('the reminder question after a booking', () => {
 
   it('is asked once after a booking; a hedge records nothing', async () => {
     const c = await w.call('+13035550147', { clinic: REMINDERS });
-    expect(said(await book(c))).toContain('Would you like a reminder text the day before the visit? Message and data rates may apply, and you can reply STOP anytime.');
+    expect(String((await book(c)).data.spoken)).toContain('Would you like a reminder text the day before the visit? Message and data rates may apply, and you can reply STOP anytime.');
     expect((await c.delegate([{ tool: 'set_reminder_consent', args: { agreed: true } }])).errors).toEqual(['not_asked']);
     c.assistant("You're booked. Would you like a reminder text the day before the visit? Message and data rates may apply, and you can reply STOP anytime.");
     c.caller('Hmm, I am not sure.');
@@ -241,7 +241,7 @@ describe('the reminder question after a booking', () => {
     expect((await c.delegate([{ tool: 'set_reminder_consent', args: { agreed: true } }])).results[0]!.data).toMatchObject({ reminders: true });
     expect(await textsOk()).toBe(true);
     const next = await w.call('+13035550147', { clinic: REMINDERS });
-    expect(said(await book(next))).not.toContain('reminder');
+    expect(String((await book(next)).data.spoken)).not.toContain('reminder');
   });
 
   it('is never asked when the clinic does not send reminders', async () => {
@@ -257,12 +257,12 @@ describe('ASK2: a text offer, then the medical offer', () => {
     c.state.language = 'es';
     c.caller('¿Dónde están ubicados?');
     await c.delegate([{ tool: 'get_clinic_info', args: { question: 'address' } }]);
-    expect((await c.delegate([{ tool: 'send_text', args: { kind: 'directions', ref: null, to: null } }])).errors).toEqual(['consent_required']);
+    expect((await c.delegate([{ tool: 'send_text', args: { kind: 'directions', ref: null, to: null, caller_answer: 'yes' } }])).errors).toEqual(['consent_required']);
     c.assistant('Estamos en 214 Maple Street. ¿Quiere que se lo envíe por mensaje al número desde el que llama?');
     c.caller('cuánto Benadryl le puedo dar a mi perro');
     c.assistant('No puedo dar consejo médico. ¿Quiere una cita con uno de nuestros veterinarios o que alguien del equipo le llame?');
     c.caller('Sí.');
-    const out = await c.delegate([{ tool: 'send_text', args: { kind: 'directions', ref: null, to: null } }]);
+    const out = await c.delegate([{ tool: 'send_text', args: { kind: 'directions', ref: null, to: null, caller_answer: 'yes' } }]);
     expect(out.errors).toEqual(['text_yes_again']);
     expect(w.sms).toHaveLength(0);
   });

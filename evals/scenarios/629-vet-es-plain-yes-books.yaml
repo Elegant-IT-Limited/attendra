@@ -16,11 +16,11 @@ turns:
   - caller: "¿Mande?"
     reply: "Solo para confirmar: ¿le reservo {readback}? Con un sí me basta."
     delegate:
-      - commit_pending: {}
+      - commit_pending: { caller_answer: "unclear" }
   - caller: "Claro, ¿ya quedó?"
     reply: "Listo, la cita queda reservada."
     delegate:
-      - commit_pending: {}
+      - commit_pending: { caller_answer: "yes" }
 expect:
   outcome: booked
   verified: true

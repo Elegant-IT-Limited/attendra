@@ -13,7 +13,7 @@ turns:
   - caller: Ya
     reply: "I'm texting it to you now."
     delegate:
-      - send_text: { kind: directions, ref: null, to: null }
+      - send_text: { kind: directions, ref: null, to: null, caller_answer: "yes" }
 expect:
   outcome: info
   refusals: [consent_required]

@@ -30,13 +30,13 @@ describe('lookup-ahead: identity, as soon as the caller says it', () => {
       expect(ask).toEqual({ name: 'verify_caller', args: { phone: null, pet_name: null, owner_name: null, phone_last4: null } });
       const pick = (await c.agent.onToolCall(ask!.name, ask!.args)).output;
       expect(pick.data).toMatchObject({ pets_on_number: expect.arrayContaining(['Biscuit']) });
-      c.assistant(String(pick.spoken ?? pick.say));
+      c.assistant(String(pick.say));
       expect(c.agent.repliesAfterWords()).toBe(true);
       c.caller(lang === 'es' ? 'Para Biscuit.' : 'For Biscuit.');
       const named = c.agent.speculate();
       expect(named).toEqual({ name: 'verify_caller', args: { phone: null, pet_name: 'Biscuit', owner_name: null, phone_last4: null } });
       const found = (await c.agent.onToolCall(named!.name, named!.args)).output;
-      expect(found).toMatchObject({ ok: true, outcome: 'found' });
+      expect(found).toMatchObject({ ok: true, code: 'found' });
       expect(c.state.verifiedPatient?.firstName).toBe('Biscuit');
     });
   }
@@ -82,7 +82,7 @@ describe('lookup-ahead: identity, as soon as the caller says it', () => {
     const c = await w.call(null, { clinic, channel: 'web' });
     c.caller('Biscuit, on 720 555 0172.');
     const asked = (await c.agent.onToolCall('verify_caller', { owner_name: null, pet_name: 'Biscuit', phone: '720 555 0172', phone_last4: null })).output;
-    expect(asked.outcome).toBe('confirm_number');
+    expect(asked.code).toBe('confirm_number');
     c.assistant("That's 7 2 0, 5 5 5, 0 1 7 2?");
     expect(c.agent.repliesAfterWords()).toBe(true);
     c.caller('Yes.');
@@ -91,7 +91,7 @@ describe('lookup-ahead: identity, as soon as the caller says it', () => {
     expect(String(spec!.args.phone).replace(/\D/g, '')).toMatch(/7205550172$/);
     expect(spec!.args.pet_name).toBe('Biscuit');
     // the read-back answered: the search goes on to the owner's name, as when the voice calls it
-    expect((await c.agent.onToolCall(spec!.name, spec!.args)).output.outcome).toBe('owner_check');
+    expect((await c.agent.onToolCall(spec!.name, spec!.args)).output.code).toBe('owner_check');
   });
 });
 

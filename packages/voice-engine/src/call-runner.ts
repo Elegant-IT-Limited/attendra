@@ -510,10 +510,10 @@ export class CallRunner {
     this.pending++;
     try {
       const { output, controls } = args === null
-        ? { output: { ok: false, outcome: 'invalid_arguments', say: 'Those arguments were not valid JSON. Call the tool again.', data: {} }, controls: [] }
+        ? { output: { ok: false, code: 'invalid_arguments', data: {} }, controls: [] }
         : await this.agent.onToolCall(name, args);
       // a refusal is on the call's event log, with its tool and code, so its turn and time can be read (G2)
-      if (!output.ok) this.traced(toolRefused(name, typeof output.outcome === 'string' ? output.outcome : 'refused'));
+      if (!output.ok) this.traced(toolRefused(name, typeof output.code === 'string' ? output.code : 'refused'));
       this.answerDue = true;
       this.syncManual();
       if (!this.closed) await this.dispatch(controls);
@@ -607,6 +607,8 @@ export class CallRunner {
       } else if (o.type === 'instructions' && o.context) {
         this.sideband.send({ type: 'context.caller', event_id: o.eventId ?? `evt_${randomUUID()}`, content: o.content });
       } else if (o.type === 'instructions') {
+        // an action claimed with no tool behind it: the reply is cut off first, then the correction is said (FND-1108-5)
+        if (o.cut) this.sideband.send({ type: 'reply.cut', event_id: `cut_${randomUUID()}` });
         this.sideband.send({ type: 'session.instructions.append', event_id: o.eventId ?? `evt_${randomUUID()}`, delegation_id: null, content: o.content });
       } else {
         this.sideband.send({ type: `session.${o.type}.append`, event_id: `evt_${randomUUID()}`, delegation_id: o.delegationId, content: o.content });

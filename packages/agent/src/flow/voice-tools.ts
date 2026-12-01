@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { type ClinicConfig, localName, PACKS, TOOL_NAMES, type ToolName } from '@attendra/core';
+import { type ClinicConfig, joinSaid, localName, PACKS, TOOL_NAMES, type ToolName } from '@attendra/core';
 import { toolDefinitions } from '../planner';
 import type { ToolResult } from '../tools';
-import type { FlowStage } from './booking';
+import type { FlowStage, NextStep } from './booking';
 import type { CallState } from '../call-state';
 import { NOT_OFFERED_VISIT } from '../visit-offer';
 
@@ -41,36 +41,41 @@ export function voiceToolDefinitions(clinic: ClinicConfig) {
 }
 
 /**
- * What a tool hands the voice: the same for every engine.
- * - `ok`, and `outcome`: a reason code when refused ("not_verified", "slot_taken", "after_hours"), else what happened;
- * - `spoken`: the exact words for the caller when the tool has them (said as written, or lightly smoothed, never changed);
- * - `say`: how to answer when there are no fixed words (an instruction, never to be read out);
+ * What a tool hands the voice, the same for every engine (G7: {code, say}):
+ * - `ok`, and `code`: a reason code when refused ("not_verified", "slot_taken", "after_hours"), else what happened; what
+ *   each code means for the voice is said once, in the prompt (core TOOL_CODES), never in the result;
+ * - `say`: the words for the caller, from the locale tables, in their language (said as written, or lightly smoothed,
+ *   never changed); none when the step is the voice's alone;
  * - `data`: the facts (times, names, hours), nothing else is to be stated;
- * - `stage` and `next`: where the visit stands, and the next step of the booking flow.
+ * - `stage` and `next`: where the visit stands, and the booking flow's next step, as a code.
  */
 export interface VoiceToolOutput {
-  ok: boolean; outcome: string; spoken?: string; say?: string; data: Record<string, unknown>; stage: FlowStage; next?: string;
+  ok: boolean; code: string; say?: string; data: Record<string, unknown>; stage?: FlowStage; next?: string;
 }
 
 /**
  * The tool result shaped for the voice. A visit type the clinic does not have comes back with the ones it does, with
  * their ids, from find_slots itself (visit_types, in the caller's language), as on the planner path.
  */
-export function shapeForVoice(name: string, result: ToolResult, stage: FlowStage, next: string | null): VoiceToolOutput {
-  // find_slots words its answer as say_as (the exact words) and note (how to use them): the same two parts as spoken and say
-  const { error, say, spoken, say_as: sayAs, note, ...data } = result.data as Record<string, unknown> & { error?: unknown; say?: unknown; spoken?: unknown; say_as?: unknown; note?: unknown };
+export function shapeForVoice(name: string, result: ToolResult, stage: FlowStage | null, next: NextStep | null): VoiceToolOutput {
+  // the words: a tool's spoken line, find_slots' say_as, a refusal's line, a question asked after them (then_ask)
+  const { error, say, spoken, say_as: sayAs, then_ask: thenAsk, ...data } = result.data as Record<string, unknown> & { error?: unknown; say?: unknown; spoken?: unknown; say_as?: unknown; then_ask?: unknown };
   const out: VoiceToolOutput = {
     ok: result.ok,
-    outcome: typeof error === 'string' ? error : result.ok ? okOutcome(name, data) : 'refused',
-    data, stage,
+    code: typeof error === 'string' ? error : result.ok ? okOutcome(name, data) : 'refused',
+    data, ...(stage ? { stage } : {}),
   };
-  const words = [spoken, sayAs].find((w): w is string => typeof w === 'string' && !!w);
-  const how = [say, note].filter((w): w is string => typeof w === 'string' && !!w).join(' ');
-  if (words) out.spoken = words;
-  if (how) out.say = how;
-  // a tool that says what to do has the last word; the flow's next step is for when it doesn't
-  if (next && !out.say && !out.spoken) out.next = next;
-  else if (next && result.ok && stage === 'readback_pending' && !out.next) out.next = next;
+  // a question the caller asked, answered from the facts, with the settle to ask after it: the settle stays a fact
+  // (then_ask), never the voice's only words, so the answer comes first (answer_first; paid rerun 2)
+  const ownWords = [spoken, sayAs, say].some((w) => typeof w === 'string' && !!w.trim());
+  const afterAnswer = !ownWords && data.answer_first === true && typeof thenAsk === 'string';
+  if (afterAnswer) data.then_ask = thenAsk;
+  const parts = [spoken, sayAs, say, afterAnswer ? null : thenAsk].filter((w): w is string => typeof w === 'string' && !!w.trim());
+  const words = joinSaid(...[...new Set(parts)]);
+  if (words) out.say = words;
+  // a tool with words of its own has the last word; the flow's next step is for when it has none, and a read-back's
+  if (next && !out.say) { out.next = next.code; if (next.say) out.say = next.say; }
+  else if (next && result.ok && stage === 'readback_pending') out.next = next.code;
   return out;
 }
 

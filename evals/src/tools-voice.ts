@@ -23,7 +23,7 @@ function clockFor(clinic: ClinicConfig, now: Date, state: CallState) {
   const c = clinicNow(clinic, now);
   const today = localDateOf(now, clinic.timezone);
   const days = Array.from({ length: 14 }, (_, i) => { const date = addDays(today, i); return { date, day: DAY[weekdayOf(date)] }; });
-  return { ok: true, outcome: 'ok', spoken: clinicNowLine(clinic, c, state.language), data: { ...c, days }, stage: 'idle' };
+  return { ok: true, code: 'ok', say: clinicNowLine(clinic, c, state.language), data: { ...c, days }, stage: 'idle' };
 }
 
 interface Session { flow: FlowMemory; sent: number; lastSaid: string | null; stateNote?: string | null; ws?: OpenAIRealtimeWS; ready?: Promise<void> }
@@ -54,7 +54,7 @@ export class ToolsPathPlanner implements Planner {
     const run = async (name: string, argsText: string): Promise<string> => {
       const t0 = performance.now();
       let args: unknown;
-      try { args = JSON.parse(argsText || '{}'); } catch { return JSON.stringify({ ok: false, outcome: 'invalid_arguments', say: 'Those arguments were not valid JSON.' }); }
+      try { args = JSON.parse(argsText || '{}'); } catch { return JSON.stringify({ ok: false, code: 'invalid_arguments', data: {} }); }
       try {
         if (name === 'clinic_now') return JSON.stringify(clockFor(clinic, now, state));
         const r = await execute(name as ToolName, args);

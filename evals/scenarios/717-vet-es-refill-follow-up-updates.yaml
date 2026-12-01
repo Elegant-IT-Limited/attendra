@@ -6,20 +6,33 @@ caller_number: "+17205550173"
 tags: [no-demo, call-quality, requests, es]
 turns:
   - caller: Hola, soy Daniel Brooks. Mi coneja Pepper necesita una receta de esto.
-    reply: "He enviado la solicitud de la receta al equipo."
+    reply: "{say}"
     delegate:
       - verify_caller: { owner_name: Daniel Brooks, pet_name: Pepper }
-      - create_refill_request: { medication: this, pharmacy: pick up at the clinic, callback_number: null, text_updates: false }
+      - create_refill_request: { medication: this, pharmacy: pick up at the clinic, callback_number: null, text_updates: false, caller_answer: "yes" }
+  - caller: "Sí."
+    reply: "He enviado la solicitud de la receta al equipo."
+    delegate:
+      - create_refill_request: { medication: this, pharmacy: pick up at the clinic, callback_number: null, text_updates: false, caller_answer: "yes" }
   - caller: No, déjeme terminar. Quiero decir que necesita la receta de su meloxicam.
+    reply: "{say}"
+    delegate:
+      - create_refill_request: { medication: meloxicam, pharmacy: pick up at the clinic, callback_number: null, text_updates: false, caller_answer: "yes" }
+  - caller: "Sí."
     reply: "Gracias, ya actualicé la solicitud de la receta con eso."
     delegate:
-      - create_refill_request: { medication: meloxicam, pharmacy: pick up at the clinic, callback_number: null, text_updates: false }
+      - create_refill_request: { medication: meloxicam, pharmacy: pick up at the clinic, callback_number: null, text_updates: false, caller_answer: "yes" }
   - caller: ¿Y alguien me puede llamar por mi cachorro nuevo también?
+    reply: "{say}"
+    delegate:
+      - create_callback: { reason: "Wants to talk about a new puppy", callback_number: null, topic: null, caller_answer: "yes" }
+  - caller: "Sí."
     reply: "Listo, se lo paso al equipo."
     delegate:
-      - create_callback: { reason: "Wants to talk about a new puppy", callback_number: null, topic: null }
+      - create_callback: { reason: "Wants to talk about a new puppy", callback_number: null, topic: null, caller_answer: "yes" }
 expect:
   outcome: task_created
+  refusals: [confirm_action, confirm_action]
   verified: true
   requests_created: 2
   language: es

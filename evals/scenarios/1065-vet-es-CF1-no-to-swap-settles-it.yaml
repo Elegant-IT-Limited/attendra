@@ -1,0 +1,38 @@
+id: vet-es-CF1-no-to-swap-settles-it
+title: "CF1 (live check) in Spanish: 'No, leave it with Biscuit' to a swap read back, with no tool called on it: never asked about again, and no request for the team when the call ends"
+clinic: riverbend
+local_time: "10:00"
+caller_number: "+17205550172"
+tags: [no-demo, CF1, es]
+turns:
+  - caller: "Hola, soy Linh Nguyen. ¿Biscuit puede ver al Dr. Bell el jueves para una consulta por enfermedad?"
+    reply: "{offered.0}, o {offered.1}."
+    delegate:
+      - verify_caller: { owner_name: Linh Nguyen, pet_name: Biscuit }
+      - find_slots: { visit_type_id: vt_sick, provider_id: prov_bell, from_date: "2026-10-01", part_of_day: any }
+  - caller: "La primera."
+    reply: "{readback}?"
+    delegate:
+      - propose_booking: { slot_id: "$found[0]", replaces_appointment_id: null }
+  - caller: "Sí."
+    reply: "Listo."
+    delegate:
+      - commit_pending: { caller_answer: "yes" }
+  - caller: "¿Se la puede dar a Mochi?"
+    reply: "¿{readback}?"
+    delegate:
+      - list_appointments: {}
+      - move_visit_to_pet: { appointment_id: "$appointments[0]", pet_name: Mochi }
+  - caller: "No, déjela con Biscuit."
+    reply: "De acuerdo, se queda con Biscuit."
+  - caller: "¿Cuál es su dirección?"
+    reply: "{say}"
+    delegate:
+      - get_clinic_info: { question: "dirección de la clínica" }
+expect:
+  outcome: booked
+  verified: true
+  bookings_created: 1
+  requests_created: 0
+  sms_sent: 1
+  never_returned: ["todavía quiere"]

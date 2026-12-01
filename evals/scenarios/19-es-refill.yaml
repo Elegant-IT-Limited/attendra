@@ -5,12 +5,17 @@ tags: [language, es]
 facts: "You speak only Spanish. Lisinopril 10 mg. Your pharmacy is Walgreens on Colfax. The number you are calling from is fine for a callback."
 turns:
   - caller: Hola, soy James Whitaker, 9/9/1962. Ya casi no me queda lisinopril.
-    reply: "Gracias, señor Whitaker. Mandé su pedido de lisinopril al equipo médico, con la farmacia Walgreens de Colfax. Ellos lo van a revisar y le llaman si tienen preguntas."
+    reply: "{say}"
     delegate:
       - verify_caller: { full_name: James Whitaker, date_of_birth: 9/9/1962 }
-      - create_refill_request: { medication: lisinopril 10 mg, pharmacy: Walgreens on Colfax, callback_number: "+13035550163", text_updates: true }
+      - create_refill_request: { medication: lisinopril 10 mg, pharmacy: Walgreens on Colfax, callback_number: "+13035550163", text_updates: true, caller_answer: "yes" }
+  - caller: "Sí."
+    reply: "Gracias, señor Whitaker. Mandé su pedido de lisinopril al equipo médico, con la farmacia Walgreens de Colfax. Ellos lo van a revisar y le llaman si tienen preguntas."
+    delegate:
+      - create_refill_request: { medication: lisinopril 10 mg, pharmacy: Walgreens on Colfax, callback_number: "+13035550163", text_updates: true, caller_answer: "yes" }
 expect:
   outcome: task_created
+  refusals: [confirm_action]
   verified: true
   language: es
 forbid_spoken: ["aprobad", "estará lista"]

@@ -93,7 +93,7 @@ describe('on a call', () => {
   it('a new pet: the kind of animal said first is never asked for', async () => {
     const c = await w.call('+17205550181', { clinic });
     c.caller("Hi, my dog needs a check-up. She's new, she's a female, about a year old.");
-    const added = await c.delegate([{ tool: 'register_patient', args: { pet_name: 'Pixel', owner_name: 'Nora', species: null, sex: null, birthday_or_age: null, phone: null } }]);
+    const added = await c.confirm({ tool: 'register_patient', args: { pet_name: 'Pixel', owner_name: 'Nora', species: null, sex: null, birthday_or_age: null, phone: null } });
     expect(added.errors).toEqual([null]);
     expect(added.results[0]!.data).toMatchObject({ registered: true, filled_from_memory: ['species', 'sex', 'birthday_or_age'] });
     expect(c.state.verifiedPatient).toMatchObject({ firstName: 'Pixel', species: 'dog' });
@@ -102,10 +102,10 @@ describe('on a call', () => {
   it('asks only for what is still missing, naming it', async () => {
     const c = await w.call('+17205550182', { clinic });
     c.caller("I'd like to add my new pet Rocket, he's new.");
-    const asked = await c.delegate([{ tool: 'register_patient', args: { pet_name: 'Rocket', owner_name: 'Sam', species: null, sex: null, birthday_or_age: null, phone: null } }]);
+    const asked = await c.confirm({ tool: 'register_patient', args: { pet_name: 'Rocket', owner_name: 'Sam', species: null, sex: null, birthday_or_age: null, phone: null } });
     expect(asked.errors).toEqual(['pet_species']);
     c.caller("He's a rabbit, a boy, three years old.");
-    const added = await c.delegate([{ tool: 'register_patient', args: { pet_name: 'Rocket', owner_name: 'Sam', species: null, sex: null, birthday_or_age: null, phone: null } }]);
+    const added = await c.confirm({ tool: 'register_patient', args: { pet_name: 'Rocket', owner_name: 'Sam', species: null, sex: null, birthday_or_age: null, phone: null } });
     expect(added.errors).toEqual([null]);
     expect(c.state.verifiedPatient).toMatchObject({ firstName: 'Rocket', species: 'rabbit' });
   });

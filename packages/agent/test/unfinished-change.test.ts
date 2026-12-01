@@ -27,7 +27,7 @@ describe('a change read back and never confirmed', () => {
     await c.delegate([{ tool: 'propose_booking', args: { slot_id: slot.slot_id, replaces_appointment_id: null } }]);
     c.readBack('Shall I book it?');
     c.caller('Ja, ok.');
-    const no = await c.delegate([{ tool: 'commit_pending', args: {} }]);
+    const no = await c.delegate([{ tool: 'commit_pending', args: { caller_answer: 'unclear' } }]);
     expect(no.errors).toEqual(['no_clear_yes']);
     c.caller('Okay, bye.');
     expect(await tasksOf(c.callId)).toEqual([]);
@@ -59,7 +59,7 @@ describe('a change read back and never confirmed', () => {
     await c.delegate([{ tool: 'propose_booking', args: { slot_id: slot.slot_id, replaces_appointment_id: null } }]);
     c.readBack('Shall I book it?');
     c.caller('Yes please.');
-    expect((await c.delegate([{ tool: 'commit_pending', args: {} }])).results[0]!.data.booked).toBe(true);
+    expect((await c.delegate([{ tool: 'commit_pending', args: { caller_answer: 'yes' } }])).results[0]!.data.booked).toBe(true);
     await c.agent.onCallEnd();
     expect(await tasksOf(c.callId)).toEqual([]);
     expect(c.state.outcome).toBe('booked');

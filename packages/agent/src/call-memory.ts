@@ -33,7 +33,7 @@ export type AskKind = 'readback' | 'which_pet' | 'which_visit' | 'slot_offer' | 
 /** The action a yes to the question would do, and the tool that does it: the read-back's change, the text, the request. */
 export interface PendingAction {
   tool: string;
-  kind: 'book' | 'move' | 'cancel' | 'swap' | 'text' | 'request' | 'reminder';
+  kind: 'book' | 'move' | 'cancel' | 'swap' | 'text' | 'request' | 'reminder' | 'register';
   /** The read-back's proposal number (CallState.pending.seq): a yes answers that proposal only. */
   seq?: number;
   /** The read-back as the caller heard it. */

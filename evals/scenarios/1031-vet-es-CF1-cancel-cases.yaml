@@ -1,0 +1,36 @@
+id: vet-es-CF1-cancel-cases
+title: "CF1/CF3 in Spanish: a cancellation read back; 'Uh, well…' cancels nothing, a question in between settles it first, and only the clear yes cancels it"
+clinic: riverbend
+local_time: "10:00"
+caller_number: "+17205550172"
+tags: [no-demo, has-appointment, CF1, CF3, live-check, es]
+turns:
+  - caller: "Hola, soy Linh Nguyen, desde el número desde el que llamo. Por favor cancele la cita de Biscuit del jueves."
+    reply: "¿{readback}?"
+    delegate:
+      - verify_caller: { owner_name: Linh Nguyen, pet_name: Biscuit }
+      - list_appointments: {}
+      - propose_cancellation: { appointment_id: "$appointments[0]" }
+  - caller: "Eh, bueno..."
+    wait_for: ["¿le reservo", "¿hago", "¿es correcto", "¿verdad", "¿de acuerdo", "¿lo cambio", "¿la cancelo", "todavía quiere", "¿lo hago"]
+    meanwhile: "Sí, el número desde el que llamo, y es para Biscuit."
+    reply: "¿La cancelo?"
+    delegate:
+      - commit_pending: { caller_answer: "unclear" }
+  - caller: "¿A qué hora cierran hoy?"
+    reply: "{say}"
+    delegate:
+      - get_clinic_info: { question: "hora de cierre hoy" }
+  - caller: "Sí, cancélela."
+    wait_for: ["¿le reservo", "¿hago", "¿es correcto", "¿verdad", "¿de acuerdo", "¿lo cambio", "¿la cancelo", "todavía quiere", "¿lo hago"]
+    meanwhile: "Sí, el número desde el que llamo, y es para Biscuit."
+    reply: "Listo, quedó cancelada."
+    delegate:
+      - commit_pending: { caller_answer: "yes" }
+expect:
+  outcome: cancelled
+  verified: true
+  refusals: [no_clear_yes]
+  sms_sent: 1
+  returned_scripted: ["Y todavía quiere cancelar"]
+  visits_after: []

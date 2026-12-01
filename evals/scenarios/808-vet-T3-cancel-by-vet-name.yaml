@@ -16,7 +16,7 @@ turns:
   - caller: Yes.
     reply: "Done."
     delegate:
-      - commit_pending: {}
+      - commit_pending: { caller_answer: "yes" }
   - caller: And can he see Dr. Bell on Wednesday for his vaccines?
     reply: "{offered.0}, or {offered.1}."
     delegate:
@@ -28,7 +28,7 @@ turns:
   - caller: Yes.
     reply: "Done."
     delegate:
-      - commit_pending: {}
+      - commit_pending: { caller_answer: "yes" }
   - caller: I had another booking with Dr. Elena, just cancel that booking.
     reply: "So I'd {readback}. Is that right?"
     delegate:
@@ -38,14 +38,14 @@ turns:
   - caller: Yes, cancel it.
     reply: "Done, that appointment is cancelled."
     delegate:
-      - commit_pending: {}
+      - commit_pending: { caller_answer: "yes" }
 expect:
   outcome: cancelled
   verified: true
   refusals: [which_visit]
   bookings_created: 2
   sms_sent: 3
-  returned: ["the caller means"]
+  returned: ["\"meant\""]
   never_returned: ["booked on this call"]
   visits_after:
     - { on: "2026-09-30", at: "08:00", visit: vt_vaccines }

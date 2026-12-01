@@ -18,7 +18,7 @@ turns:
   - caller: "Yes."
     reply: "Done, that appointment is cancelled."
     delegate:
-      - commit_pending: {}
+      - commit_pending: { caller_answer: "yes" }
 expect:
   outcome: cancelled
   verified: true

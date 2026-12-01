@@ -40,7 +40,7 @@ turns:
   - caller: Yes.
     reply: Done.
     delegate:
-      - commit_pending: {}
+      - commit_pending: { caller_answer: "yes" }
 expect:
   outcome: booked
   verified: true

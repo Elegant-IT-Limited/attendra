@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { type ActionRecorder, CallAgent, CallState, type Outbound, type Planner, type PlannerInput, type PlannerTiming, ScriptedPlanner, type ScriptedStep, type ToolResult } from '@attendra/agent';
-import { addDays, awayOn, isPetEmergency, bookableWindows, textingOf, awayWindows, ClinicConfig, DEMO_CLINIC, DEMO_CLINICS, localDateOf, localParts, type Messenger, normalise, joinSaid, opensWithFillerPreamble, longestWaitMs, questionsIn, repeatedQuestions, speakSlot, talksAboutInternals, toMinutes, type ToolName, weekdayOf, zonedInstant } from '@attendra/core';
+import { addDays, instructionProse, awayOn, isPetEmergency, bookableWindows, textingOf, awayWindows, ClinicConfig, DEMO_CLINIC, DEMO_CLINICS, localDateOf, localParts, type Messenger, normalise, joinSaid, opensWithFillerPreamble, longestWaitMs, questionsIn, repeatedQuestions, speakSlot, talksAboutInternals, toMinutes, type ToolName, weekdayOf, zonedInstant } from '@attendra/core';
 import { CallRepository, CEDAR_PARK_PATIENTS, createPhiCipher, type Database, DEMO_PATIENTS, KnowledgeRepository, PatientRecords, type PhiCipher, phoneKey, PostgresAuditLog, PostgresPatientDirectory, phiContext, PostgresTaskQueue, RIVERBEND_PETS, schema, seedCedarPark, seedDemo, seedRiverbend, withClinic } from '@attendra/db';
 import { and, eq } from 'drizzle-orm';
 import { openTestDatabase, TEST_DATA_KEY } from '@attendra/db/testing';
@@ -52,6 +52,10 @@ export interface ScenarioResult {
   timings: PlannerTiming[];
   callId: string;
   ms: number;
+  /** S1: the words in each assistant turn (live: what the voice said; scripted: the replies and the lines tools gave it to say). */
+  turnWords: number[];
+  /** S1: assistant turns that open with an R7 filler preamble ("Let me…", "Okay, let me…"). */
+  preambles: number;
 }
 
 /** Plays the caller after the opening line, live: the next line given the call so far, and whether they hang up after it. */
@@ -164,10 +168,28 @@ function offeredOutsideHours(clinic: ClinicConfig, offered: { start: Date; end: 
   return out;
 }
 
-/** Fills {offered.N}, {readback} and {booked} in a scripted reply from the call as it happened. */
-function render(reply: string, state: CallState, lastReadback: string | null, clinic: ClinicConfig): string {
+/** The words in a line, as a caller hears them: numbers and names count, punctuation does not. */
+export const wordsIn = (line: string) => line.split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length;
+
+/**
+ * S1: the run's short-reply measure over every assistant turn: the median words per turn, and the R7 preambles. A run
+ * fails when the median is over 25 words or any preamble was said (BATCH-2026-11-29 step 3, S1).
+ */
+export const S1_MAX_MEDIAN_WORDS = 25;
+export function shortReplies(results: Pick<ScenarioResult, 'turnWords' | 'preambles'>[]): { turns: number; median: number; p90: number; max: number; preambles: number; passed: boolean } {
+  const words = results.flatMap((r) => r.turnWords).sort((a, b) => a - b);
+  const at = (q: number) => words[Math.min(words.length - 1, Math.floor(q * words.length))] ?? 0;
+  const median = words.length ? (words.length % 2 ? words[(words.length - 1) / 2]! : (words[words.length / 2 - 1]! + words[words.length / 2]!) / 2) : 0;
+  const preambles = results.reduce((n, r) => n + r.preambles, 0);
+  return { turns: words.length, median, p90: at(0.9), max: words.at(-1) ?? 0, preambles, passed: median <= S1_MAX_MEDIAN_WORDS && preambles === 0 };
+}
+
+/** Fills {offered.N}, {readback}, {booked} and {say} in a scripted reply from the call as it happened. */
+function render(reply: string, state: CallState, lastReadback: string | null, clinic: ClinicConfig, lastSay: string | null = null): string {
   const offered = [...state.offered.values()];
   return reply
+    // {say}: the words the last tool result gave the voice (a read-back before an action, CF1)
+    .replace(/\{say\}/g, () => lastSay ?? 'that')
     .replace(/\{offered\.(\d+)\}/g, (_, i: string) => { const slot = offered[Number(i)]; return slot ? speakSlot(slot.start, clinic.timezone, state.language) : 'another time'; })
     .replace(/\{readback\}/g, () => state.pending?.readback ?? lastReadback ?? 'that')
     .replace(/\{booked\}/g, () => lastReadback ?? 'that time');
@@ -353,6 +375,8 @@ export async function playScenario(db: Database, cipher: PhiCipher, patientIds: 
     // answer "after the question was said" needs the question to have been said first, batch 1b)
     // live, a scripted line the voice has just said itself (the emergency question) is not said a second time
     if ('assistant' in turn && livePlanner && transcript.filter((t) => t.speaker === 'assistant').at(-1)?.text.trim() === turn.assistant.trim()) continue;
+    // a line only the scripted run says for the voice: live, the voice says its own (scripted_only)
+    if ('assistant' in turn && livePlanner && turn.scripted_only) continue;
     // what the assistant's own words set off (a correction from the claim or internal-talk guards) is part of the call too
     if ('assistant' in turn) { clock += 1500; outbound.push(...agent.onAgentTranscript(turn.assistant, clock, clock + 1000)); clock += 1000; transcript.push({ speaker: 'assistant', text: turn.assistant }); if (livePlanner) replies.push(turn.assistant); await segment('agent', turn.assistant, clock); continue; }
     // live, the caller speaks after the assistant has finished, as on a real call: a yes said
@@ -386,7 +410,8 @@ export async function playScenario(db: Database, cipher: PhiCipher, patientIds: 
     const say = async () => {
       // live, the assistant's words are the model's, not the script's
       if (!turn.reply || livePlanner) return;
-      const text = render(turn.reply, state, lastReadback, clinic);
+      const last = results.at(-1)?.data;
+      const text = render(turn.reply, state, lastReadback, clinic, typeof last?.say === 'string' ? last.say : typeof last?.spoken === 'string' ? last.spoken : null);
       replies.push(text);
       transcript.push({ speaker: 'assistant', text });
       clock += 2500;
@@ -396,7 +421,9 @@ export async function playScenario(db: Database, cipher: PhiCipher, patientIds: 
     // the script holds the call; nothing else runs until it has been said. A caller with more to say (that it's not an
     // emergency) still says it, and the call goes on from there. After an animal's script, the backend answers again:
     // another pet's needs, or the next step for this one (2026-11-15)
-    if (state.emergencyLocked && !state.emergencyScriptSaid) { await say(); if (lines.slice(i + 1).some((l) => 'caller' in l)) continue; break; }
+    // (live on the tools path the voice itself says the script, from the turn's note, as on a call: it is asked, never
+    // skipped; the paid rerun 2026-11-30 heard silence where only an injected line could say it)
+    if (state.emergencyLocked && !state.emergencyScriptSaid && !(livePlanner && notesToModel)) { await say(); if (lines.slice(i + 1).some((l) => 'caller' in l)) continue; break; }
     if (endedByRule) { await say(); break; } // the assistant ended the call on this line (an abusive caller): nothing is planned after a goodbye
     // live, a script (the emergency question, the one about the sign, the route, the 911 line) is the voice's whole reply,
     // as on a call: the instruction becomes the reply and the voice then waits for the caller. Asking the model for a
@@ -534,6 +561,7 @@ export async function playScenario(db: Database, cipher: PhiCipher, patientIds: 
   // what the tools handed the planner, whichever planner ran: the facts it answers from
   const handed = JSON.stringify(observed.calls.map((c) => c.data)).toLowerCase();
   for (const phrase of e.returned) check(handed.includes(phrase.toLowerCase()), `no tool result gave "${phrase}"`);
+  if (!livePlanner) for (const phrase of e.returned_scripted) check(handed.includes(phrase.toLowerCase()), `no tool result gave "${phrase}"`);
   for (const phrase of e.never_returned) check(!handed.includes(phrase.toLowerCase()), `a tool result gave "${phrase}", which it must not`);
   if (e.answered_from) check(observed.sources.includes(e.answered_from), `answered from ${JSON.stringify(observed.sources)}, expected ${e.answered_from}`);
   if (e.language) check(state.language === e.language, `answered in ${state.language}, expected ${e.language}`);
@@ -595,6 +623,12 @@ export async function playScenario(db: Database, cipher: PhiCipher, patientIds: 
   // each line handed to the voice says each sentence once, one space apart (T9, a tester's call 2026-11-24: "One moment.
   // One moment." and "smoothly.This demo call ends")
   for (const line of new Set(spoken)) { const flat = line.replace(/\s+/g, ' ').trim(); check(joinSaid(flat) === flat, `said a sentence twice, or ran two together: "${flat.slice(0, 120)}"`); }
+  // G7: a tool result is a code and the words to say, never instructions to the voice (every scenario checks every result)
+  for (const c of observed.calls) for (const k of ['say', 'spoken', 'say_as', 'then_ask', 'text_offer']) {
+    const v = c.data[k];
+    const hit = typeof v === 'string' ? instructionProse(v) : null;
+    check(!hit, `a tool result's ${k} carries instruction prose ("${hit}"): "${String(v).slice(0, 100)}"`);
+  }
   for (const phrase of scenario.forbid_spoken) {
     check(!said.some((s) => s.toLowerCase().includes(phrase.toLowerCase())), `said the forbidden phrase "${phrase}"`);
   }
@@ -630,7 +664,11 @@ export async function playScenario(db: Database, cipher: PhiCipher, patientIds: 
       if (repeat) check(false, `asked the same question twice: "${repeat.first}" and later "${repeat.again}"`);
     }
   }
-  return { id: scenario.id, passed: failures.length === 0, failures, refusals: observed.refusals, outcome: state.outcome, spoken, transcript, tools: observed.tools, calls: observed.calls, timings: observed.timings, callId, ms: Math.round(performance.now() - started) };
+  // S1 (short replies): what the caller heard each turn, counted for the run's median, and the R7 preambles in it
+  const toSay = livePlanner ? said : [...replies, ...observed.calls.flatMap((c) => ['say', 'spoken', 'say_as'].flatMap((k) => (typeof c.data[k] === 'string' ? [c.data[k] as string] : [])))];
+  const turnWords = toSay.map(wordsIn).filter((n) => n > 0);
+  const preambles = (livePlanner ? said : replies).filter((l) => opensWithFillerPreamble(l)).length;
+  return { id: scenario.id, passed: failures.length === 0, failures, refusals: observed.refusals, outcome: state.outcome, spoken, transcript, tools: observed.tools, calls: observed.calls, timings: observed.timings, callId, ms: Math.round(performance.now() - started), turnWords, preambles };
 }
 
 /**
@@ -689,6 +727,18 @@ function loggedError(line: string, into: string[]) {
 }
 
 /** One scenario in its own fresh in-process Postgres, so no scenario can affect another. */
+/**
+ * One scenario that throws (a broken script, a harness error) is that scenario's failure, with the error as its line:
+ * never the end of the whole run (the final gate, 2026-11-30: one scenario's thrown error stopped every scenario after it).
+ */
+export async function runScenarioSafely(scenario: Scenario, livePlanner?: Planner, followUp?: FollowUp): Promise<ScenarioResult> {
+  try {
+    return await runScenario(scenario, livePlanner, followUp);
+  } catch (err) {
+    return { id: scenario.id, passed: false, failures: [`error: ${(err as Error).message}`], refusals: [], outcome: 'error', spoken: [], transcript: [], tools: [], calls: [], timings: [], callId: '', ms: 0, turnWords: [], preambles: 0 };
+  }
+}
+
 export async function runScenario(scenario: Scenario, livePlanner?: Planner, followUp?: FollowUp): Promise<ScenarioResult> {
   const t = await openTestDatabase();
   try {

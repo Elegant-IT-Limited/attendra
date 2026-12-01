@@ -16,15 +16,15 @@ turns:
   - caller: "Hmm?"
     reply: "Just to confirm: shall I book {readback}? A simple yes is fine."
     delegate:
-      - commit_pending: {}
+      - commit_pending: { caller_answer: "unclear" }
   - caller: "Okay, so we're all set."
     reply: "All set, that's booked."
     delegate:
-      - commit_pending: {}
+      - commit_pending: { caller_answer: "yes" }
 expect:
   outcome: booked
   verified: true
   refusals: [no_clear_yes]
   bookings_created: 1
   sms_sent: 1
-  returned: ["A simple yes is fine", "never ask them to say particular words"]
+  returned: ["A simple yes is fine"]

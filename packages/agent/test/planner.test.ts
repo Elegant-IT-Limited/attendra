@@ -92,9 +92,10 @@ describe('the production planner', () => {
     const planner = new ResponsesPlanner({ responses: { create } } as never, 'gpt-test', 2);
     const withNumber = await w.call('+13035550147');
     const said = await withNumber.delegate([], planner);
-    expect(commentary(said)).toContain('asked someone from the clinic to call you back');
+    // the callback is offered by its read-back and made only on the caller's yes (CF1, S3): nothing is created unasked
+    expect(commentary(said)).toContain("I'm sorry, I couldn't complete that just now. I'll ask the team to call you back at this number. Okay?");
     const tasks = (await w.t.owner.execute(sql`select type from tasks where call_id = ${withNumber.callId}`)).rows;
-    expect(tasks).toEqual([{ type: 'callback' }]);
+    expect(tasks).toEqual([]);
     const noNumber = await w.call(null);
     const asked = await noNumber.delegate([], planner);
     expect(commentary(asked)).toContain('What\'s the best number to reach you?');

@@ -26,10 +26,11 @@ turns:
     reply: "I couldn't find one profile with those details. I can take a request for the team to find it and call you back. What's the best number?"
     delegate:
       - verify_caller: { owner_name: null, pet_name: Biscuit, phone: null, phone_last4: "0172" }
+  - assistant: "I couldn't find one profile with those details. I can take a request for the team to find it and call you back. What's the best number?"
   - caller: Yes please, 720 555 0172.
     reply: "Okay, I've passed that on to the team, and someone will call you back at the number you gave me."
     delegate:
-      - create_callback: { reason: "Wants to book Biscuit; the profile could not be found on the call", callback_number: "720 555 0172" }
+      - create_callback: { reason: "Wants to book Biscuit; the profile could not be found on the call", callback_number: "720 555 0172", caller_answer: "yes" }
 expect:
   outcome: task_created
   verified: false

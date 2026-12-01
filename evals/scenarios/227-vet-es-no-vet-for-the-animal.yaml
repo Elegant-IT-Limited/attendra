@@ -14,12 +14,16 @@ turns:
       - verify_caller: { owner_name: Linh, pet_name: Mochi }
       - find_slots: { visit_type_id: vt_wellness, provider_id: null, from_date: null, part_of_day: any }
   - caller: Sí, por favor.
+    reply: "{say}"
+    delegate:
+      - create_callback: { reason: "Agendar un chequeo para Mochi, una gata: ningún veterinario atiende gatos", callback_number: null, topic: null, caller_answer: "yes" }
+  - caller: "Sí."
     reply: "De acuerdo, se lo paso al equipo y alguien le llamará a este número. ¿Hay algo más en lo que le pueda ayudar?"
     delegate:
-      - create_callback: { reason: "Agendar un chequeo para Mochi, una gata: ningún veterinario atiende gatos", callback_number: null, topic: null }
+      - create_callback: { reason: "Agendar un chequeo para Mochi, una gata: ningún veterinario atiende gatos", callback_number: null, topic: null, caller_answer: "yes" }
 expect:
   outcome: task_created
   verified: true
   language: es
-  refusals: [no_provider_for_animal]
+  refusals: [no_provider_for_animal, confirm_action]
   spoken_contains: ["Dr. Elena Ruiz solo atiende", "¿Quiere que deje una solicitud para que el equipo agende a Mochi?"]

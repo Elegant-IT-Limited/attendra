@@ -1,0 +1,14 @@
+id: vet-es-S1-clinic-question-no-number-question
+title: "S1 (live check) in Spanish: 'What is the address?' first thing is answered, and the answer never carries the booking flow's number question"
+clinic: riverbend
+local_time: "10:00"
+caller_number: "+17205550172"
+tags: [no-demo, S1, es]
+turns:
+  - caller: "¿Dónde están? ¿Cuál es la dirección?"
+    reply: "Estamos en 88 Riverbend Road, en Denver."
+    delegate:
+      - get_clinic_info: { question: "dirección de la clínica" }
+expect:
+  outcome: info
+  never_returned: ["ficha de su mascota"]

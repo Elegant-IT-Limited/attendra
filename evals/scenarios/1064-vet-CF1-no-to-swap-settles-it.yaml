@@ -1,0 +1,38 @@
+id: vet-CF1-no-to-swap-settles-it
+title: "CF1 (live check): 'No, leave it with Biscuit' to a swap read back, with no tool called on it: never asked about again, and no request for the team when the call ends"
+clinic: riverbend
+local_time: "10:00"
+caller_number: "+17205550172"
+tags: [no-demo, CF1]
+turns:
+  - caller: "Hi, Linh Nguyen. Can Biscuit see Dr. Bell on Thursday for a sick visit?"
+    reply: "{offered.0}, or {offered.1}."
+    delegate:
+      - verify_caller: { owner_name: Linh Nguyen, pet_name: Biscuit }
+      - find_slots: { visit_type_id: vt_sick, provider_id: prov_bell, from_date: "2026-10-01", part_of_day: any }
+  - caller: "The first one."
+    reply: "{readback}?"
+    delegate:
+      - propose_booking: { slot_id: "$found[0]", replaces_appointment_id: null }
+  - caller: "Yes."
+    reply: "Done."
+    delegate:
+      - commit_pending: { caller_answer: "yes" }
+  - caller: "Could you give it to Mochi?"
+    reply: "So I’d {readback}. Shall I go ahead?"
+    delegate:
+      - list_appointments: {}
+      - move_visit_to_pet: { appointment_id: "$appointments[0]", pet_name: Mochi }
+  - caller: "No, leave it with Biscuit."
+    reply: "Okay, it stays with Biscuit."
+  - caller: "What is your address?"
+    reply: "{say}"
+    delegate:
+      - get_clinic_info: { question: "clinic address" }
+expect:
+  outcome: booked
+  verified: true
+  bookings_created: 1
+  requests_created: 0
+  sms_sent: 1
+  never_returned: ["still want me to move"]

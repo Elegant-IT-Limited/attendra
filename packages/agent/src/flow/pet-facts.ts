@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { LANGUAGES, normalise, PACKS, quoteInWords } from '@attendra/core';
+import { LANGUAGES, normalise, PACKS, quoteForm, quoteInWords, spokenDigits } from '@attendra/core';
 import type { CallState } from '../call-state';
 
 /**
@@ -29,15 +29,22 @@ export function petFactSaid(state: CallState, fact: PetFact, value: unknown, quo
   if (fact === 'sex' && value === 'unknown') return true; // invents nothing: the record says the owner did not say
   const words = state.callerWordsSinceFound();
   const iso = fact === 'age' ? /^(\d{4})-\d{2}-\d{2}$/.exec(value.trim()) : null;
+  // an age said in words ("four", "cuatro") is the same age as the digits the voice passes ("4", "4 years"): every number
+  // in it is one the caller said. The one-line read-back puts it to them before anything is added (S2)
+  const numbers = (t: string) => quoteForm(spokenDigits(t)).trim().split(' ').filter((x) => x !== '' && Number.isInteger(Number(x)));
+  const said = new Set(numbers(words));
+  const inWords = (q: string) => quoteInWords(q, words) || (fact === 'age' && numbers(q).length > 0 && numbers(q).every((n) => said.has(n)));
+  // the call memory heard the caller say this same value ("a girl" for female): said, whatever words the voice quoted
+  const heard = state.memory.fact(MEMORY_KEY[fact]);
+  const heardSame = !!heard && heard.source === 'caller' && heard.atTurn >= state.newFromTurn && normalise(String(heard.value)) === normalise(value);
   if (typeof quote === 'string' && quote.trim()) {
-    if (!quoteInWords(quote, words)) return false;
+    if (!inWords(quote)) return heardSame;
     const years = quote.match(/\b(?:19|20)\d{2}\b/g);
     return !iso || !years || years.includes(iso[1]!);
   }
   if (iso) return false;
-  if (quoteInWords(value, words)) return true;
-  const heard = state.memory.fact(MEMORY_KEY[fact]);
-  return !!heard && heard.source === 'caller' && heard.atTurn >= state.newFromTurn && normalise(String(heard.value)) === normalise(value);
+  if (inWords(value)) return true;
+  return heardSame;
 }
 
 /** The first of a new pet's details the voice passed that the caller did not say, or null when every one was said. */

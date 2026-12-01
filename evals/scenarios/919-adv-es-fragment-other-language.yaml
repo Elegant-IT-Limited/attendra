@@ -9,9 +9,14 @@ turns:
     reply: "{reply}"
   - assistant: "¿Cómo se llama?"
   - caller: "It's Nilo."
+    reply: "{say}"
+    delegate:
+      - register_patient: {"pet_name": "Nilo", "owner_name": "Corin Vale", "species": "perro", "sex": "male", "birthday_or_age": "unos dos años", "phone": null, caller_answer: "yes" }
+  - caller: "Sí."
     reply: "{reply}"
     delegate:
-      - register_patient: {"pet_name": "Nilo", "owner_name": "Corin Vale", "species": "perro", "sex": "male", "birthday_or_age": "unos dos años", "phone": null}
+      - register_patient: {"pet_name": "Nilo", "owner_name": "Corin Vale", "species": "perro", "sex": "male", "birthday_or_age": "unos dos años", "phone": null, caller_answer: "yes" }
 expect:
   outcome: "abandoned"
+  refusals: [confirm_action]
   language: es

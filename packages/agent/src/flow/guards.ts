@@ -44,15 +44,15 @@ export const askedWhy = (said: string) => WHY_ASKED.test(normalise(said));
  * Biscuit for Thursday" with no booking on the call is a claim; so is "I couldn't find a file under that number" when no
  * search ran (11-16, a tester clinic: verify_caller had only asked for the read-back).
  */
-export const CLAIMS: Record<'booked' | 'moved' | 'cancelled' | 'not_found' | 'vet_day' | 'texted' | 'text_arrived' | 'sent_elsewhere', RegExp> = {
+export const CLAIMS: Record<'booked' | 'moved' | 'cancelled' | 'not_found' | 'vet_day' | 'texted' | 'text_arrived' | 'sent_elsewhere' | 'registered' | 'requested', RegExp> = {
   // the caller sent to the clinic for something this call can do (T2, a tester's call 2026-11-24: "I can't finalize the
   // booking from here. Please contact the clinic directly" for a time read back and ready to book): only when they are
   // sent there INSTEAD of booking ("contact the clinic directly to book", "call the front desk to schedule", or the bare
   // "Please contact the clinic directly."), never a closing line for later ("call us directly if anything changes"; the
   // paid-run review, 2026-11-26)
   sent_elsewhere: /(?:\b(?:contact|call|phone|ring) (?:the clinic|us|the office|the front desk)(?: directly)? (?:to|and) (?:book|schedule|finali[sz]e|complete|confirm|make|set up|arrange)\b|(?<!\b(?:if|when|whenever|should|in case)\b[^.?!]{0,80})\b(?:contact|call|phone|ring) (?:the clinic|us|the office|the front desk) directly(?! (?:if|when|whenever|should|in case|any ?time|later|for (?:any|future|other))\b)|\b(?:can'?t|cannot|am unable to|i'?m unable to) (?:finali[sz]e|complete|confirm|make) (?:the|this|that|your) (?:booking|appointment|reservation)(?: from here)?\b|\b(?:llame|comuniquese|contacte|hable)(?: directamente)? (?:a|con) (?:la clinica|la recepcion|el consultorio|nosotros)(?: directamente)? para (?:reservar|agendar|programar|confirmar|finalizar|completar|hacer|sacar)\b|(?<!\b(?:si|cuando|en caso)\b[^.?!]{0,80})\b(?:comuniquese (?:directamente )?con la clinica|llame directamente a la clinica)(?! (?:si|cuando|en caso|mas adelante|para cualquier)\b)|\bno puedo (?:finalizar|completar|confirmar) (?:la|esta|su) (?:reserva|cita)\b)/,
-  booked: /\b(?:i'?ve booked|i have booked|you'?re (?:all )?booked|you are (?:all )?booked|you'?re all set for|is (?:now )?booked|are (?:now )?booked|has been booked|booked (?:you|him|her|them|it) (?:in|for)|(?:le |lo |la )?he reservado|queda reservad[oa]|ya esta reservad[oa]|quedo reservad[oa])\b/,
-  moved: /\b(?:i'?ve (?:moved|rescheduled)|i have (?:moved|rescheduled)|has been (?:moved|rescheduled)|is now (?:moved|on)|he cambiado|quedo cambiad[oa]|ya esta cambiad[oa])\b/,
+  booked: /\b(?:i'?ve booked|i have booked|you'?re (?:all )?booked|you are (?:all )?booked|you'?re all set for|is (?:now )?booked|are (?:now )?booked|has been booked|booked (?:you|him|her|them|it) (?:in|for)|(?:i'?ve|i have) put (?:\w+ )?down for|(?:le |lo |la )?he reservado|ya (?:le |lo |la )?reserve|queda reservad[oa]|ya esta reservad[oa]|quedo (?:reservad|agendad)[oa])\b/,
+  moved: /\b(?:i'?ve (?:moved|rescheduled)|i have (?:moved|rescheduled)|has been (?:moved|rescheduled)|is now (?:moved|on)|he cambiado|ya (?:la|lo|le) cambie|quedo cambiad[oa]|ya esta cambiad[oa])\b/,
   cancelled: /\b(?:i'?ve cancell?ed|i have cancell?ed|has been cancell?ed|is (?:now )?cancell?ed|he cancelado|queda cancelad[oa]|quedo cancelad[oa])\b/,
   not_found: /\b(?:(?:couldn'?t|could not|can'?t|cannot|didn'?t|did not) find|(?:don'?t|do not) see (?:a|any)|no (?:file|record|profile|pets?|account) (?:under|for|with|on)|not (?:on file|in our (?:system|records))|no (?:encontre|encuentro|aparece)|no tenemos (?:un |ningun )?(?:registro|expediente|perfil))\b/,
   // a vet's day said before any lookup: "Dr. Vance isn't in on Tuesday", "no está disponible el viernes" (batch 1c, live runs)
@@ -60,6 +60,10 @@ export const CLAIMS: Record<'booked' | 'moved' | 'cancelled' | 'not_found' | 've
   // carrier never delivered): sent only when the caller asked for one and it went; arrived, never, since nobody on the
   // call can see it arrive
   texted: /\b(?:(?:i'?ve|i have) (?:just )?(?:sent|texted) (?:you |it to you |that to you )?(?:(?:a|the|your) )?(?:confirmation )?(?:text|message|sms)|(?:i'?ve|i have) (?:just )?texted|(?:confirmation )?text(?: message)? (?:has been|was|is) sent|(?:le|se lo) (?:he|acabo de) envia(?:do|r) (?:un |el )?(?:mensaje|texto))\b/,
+  // a pet or patient said to be added, a request said to be sent to the team, with no tool behind it (CF1 covers both;
+  // FND-1108-5): "Bella is now registered", "I've sent your request to the team", "ya está registrada", "le pasé el recado"
+  registered: /\b(?:(?:is|are) now registered|(?:i'?ve|i have) (?:registered|added) (?:him|her|them|it|\w+) (?:with us|to (?:our|the) (?:records|list|system))|has been (?:registered|added to our)|ya (?:esta|quedo) registrad[oa]|(?:la|lo|le) (?:he|acabo de) registrad[oa])\b/,
+  requested: /\b(?:(?:i'?ve|i have) (?:sent|passed|forwarded) (?:your|the|that|this) (?:request|message|refill request|note)|(?:i'?ve|i have) passed (?:that|it) on to the team|the team (?:has|have) (?:your|the) (?:request|message)|(?:le )?(?:he|acabo de) (?:enviado|pasado|mandado) (?:su |la |el )?(?:solicitud|recado|mensaje) al equipo|the team will call you back|el equipo le (?:va a llamar|llamara))\b/,
   text_arrived: /\b(?:you should (?:have )?(?:received|got(?:ten)?|get) (?:it|the text|a text|the message)|(?:the text|the message|your text) (?:has )?(?:arrived|went through|was delivered|has been delivered)|ya le (?:llego|ha llegado)|le (?:llego|ha llegado) (?:el|un) mensaje)\b/,
   vet_day: /\b(?:(?:isn'?t|is not|won'?t be|will not be|not) (?:in|available|working|there|here|free|seeing patients)|(?:doesn'?t|does not) (?:work|come in|see patients)|is (?:off|away|out))\b[^.?!]{0,30}?\b(?:on |this |next )?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|today|tomorrow|lunes|martes|miercoles|jueves|viernes|sabado|domingo|hoy|manana)\b|\bno (?:esta|trabaja|atiende|viene|tiene (?:horas|horario|citas))\b[^.?!]{0,30}?\b(?:el |este |los )?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|today|tomorrow|lunes|martes|miercoles|jueves|viernes|sabado|domingo|hoy|manana)\b/,
 };
@@ -215,6 +219,8 @@ export const asksPrivateDetails = (said: string) => {
 };
 /** The caller asks, in their own words, for a callback or a message to the team. */
 const ASKS_CALLBACK = /\b(?:(?:need|want|would like) (?:a vet|the vet|someone|somebody|the team|a doctor|the doctor) to call(?: me)?|que me llame (?:un veterinario|una veterinaria|alguien|el equipo|la doctora|el doctor)|necesito que (?:alguien )?me llamen?|call (?:me|us) back|callback|call-back|(?:have|can|could) (?:someone|somebody|the team|a vet|the vet|her|him|they|them) call|someone call me|leave (?:a|her|him) (?:message|note)|take a message|pass (?:it|that|a message) on|me (?:pueden|puede|podrian|podria) llamar|que me llamen?|me llame alguien|llamarme|devolver(?:me)? la llamada|dej(?:ar|e)(?:le)? un (?:mensaje|recado)|tom(?:ar|e) un (?:mensaje|recado))\b/;
+// The assistant offered a callback or a message for the team, in its own words.
+export const offersCallback = (said: string) => OFFERS_CALLBACK.test(normalise(said));
 const OFFERS_CALLBACK = /\b(?:call (?:you|them) back|callback|message|note for the team|le llame|le llamen|mensaje|recado|devolver la llamada)\b/;
 /**
  * Whether a request for the team waits: the caller asked for someone's private details and has not, since, asked for a

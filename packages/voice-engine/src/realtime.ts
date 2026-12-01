@@ -211,8 +211,8 @@ export const TOOLS_HOLD_AGAIN_MS = REPLY_TRIGGERS.tool_hold_again.ms;
  */
 export function toolQuestion(output: string): string | null {
   try {
-    const o = JSON.parse(output) as { spoken?: unknown };
-    return typeof o.spoken === 'string' && /\?\s*$/.test(o.spoken) ? o.spoken.trim() : null;
+    const o = JSON.parse(output) as { ok?: unknown; say?: unknown };
+    return o.ok !== false && typeof o.say === 'string' && /\?\s*$/.test(o.say) ? o.say.trim() : null;
   } catch { return null; }
 }
 export const sayToolQuestion = (line: string) => `Say exactly this to the caller next, word for word, in the language it is written in, with nothing before or after it: "${line}" Then stop and wait for their answer.`;
@@ -221,16 +221,16 @@ export const sayToolQuestion = (line: string) => `Say exactly this to the caller
 const REFUSAL_REASONS = new Set(['not_working_that_day', 'fully_booked', 'clinic_closed', 'notice', 'too_far_ahead']);
 /**
  * A tool's refusal line, the answer in the backend's own words ("Dra. Mara Vance no trabaja los martes. Atiende los
- * viernes y los domingos."), from the result as the voice gets it (shapeForVoice: say_as is `spoken`, the reason is in
- * `data`): the slot search's words when they carry one of those reasons, or a refusal whose instruction is "Say, in
- * these words: ...". Left to the model, a live run paraphrased it (batch 1d).
+ * viernes y los domingos."), from the result as the voice gets it (shapeForVoice: the words are `say`, the reason is in
+ * `data`): the slot search's words when they carry one of those reasons, or any refusal's words (G7). Left to the model,
+ * a live run paraphrased it (batch 1d).
  */
 export function toolRefusalLine(output: string): string | null {
   try {
-    const o = JSON.parse(output) as { ok?: unknown; spoken?: unknown; say?: unknown; data?: { reason?: unknown } };
-    if (typeof o.spoken === 'string' && typeof o.data?.reason === 'string' && REFUSAL_REASONS.has(o.data.reason)) return o.spoken.trim();
-    const quoted = o.ok === false && typeof o.say === 'string' ? /^Say, in these words: "([^"]+)"/.exec(o.say) : null;
-    return quoted ? quoted[1]!.trim() : null;
+    const o = JSON.parse(output) as { ok?: unknown; say?: unknown; data?: { reason?: unknown } };
+    // a refusal's words (G7: {code, say}), or the slot search's words when they carry one of those reasons
+    if (typeof o.say !== 'string' || !o.say.trim()) return null;
+    return o.ok === false || (typeof o.data?.reason === 'string' && REFUSAL_REASONS.has(o.data.reason)) ? o.say.trim() : null;
   } catch { return null; }
 }
 export const sayToolLine = (line: string) => `In your next reply, say this line to the caller word for word, in the language it is written in: "${line}" Anything another tool result asked you to say first (the pet found, for one) comes before it; after it you may ask one short question for the next step (which time suits them, or another day or vet). Do not change its words, and call no tools in this reply.`;
@@ -645,6 +645,15 @@ export class RealtimeEngine implements VoiceEngine {
       gate.request(e, kind);
     };
     const interrupt = () => { if (open && gate.active) ws.send({ type: 'response.cancel' }); };
+    // the line's own audio, playing now (output_audio_buffer.started until stopped or cleared): what a cut must also stop
+    let audioPlaying = false;
+    // FND-1108-5: a reply that claimed an action no tool did is cut off at once, words and audio, before the correction
+    const cut = () => {
+      if (!open) return;
+      if (gate.active) ws.send({ type: 'response.cancel' });
+      if (audioPlaying) { ws.send({ type: 'output_audio_buffer.clear' }); audioPlaying = false; }
+      trace({ type: 'reply.cut' });
+    };
     // the words of the reply in progress (or the last one): a hold line never repeats what it just said
     let replyText = '';
     const holdForTools = (nth: 1 | 2) => {
@@ -852,7 +861,12 @@ export class RealtimeEngine implements VoiceEngine {
           return;
         // the caller's line starts playing the assistant's audio (WebRTC and phone calls): the runner's first audio
         case 'output_audio_buffer.started':
+          audioPlaying = true;
           emit({ type: 'session.output_audio.delta', event_id: id(e), delta: '' });
+          return;
+        case 'output_audio_buffer.stopped':
+        case 'output_audio_buffer.cleared':
+          audioPlaying = false;
           return;
         case 'response.done': {
           spoken(e, true);
@@ -908,6 +922,7 @@ export class RealtimeEngine implements VoiceEngine {
         return;
       }
       if (event.type === 'reply.go') return go();
+      if (event.type === 'reply.cut') return cut();
       // caller ID's context: a note, on either path; it starts no reply and cuts nothing off (call quality Q11)
       if (event.type === 'context.caller') {
         if (outstanding.size) stateNote = stateNote ? `${stateNote}\n${event.content}` : event.content;
