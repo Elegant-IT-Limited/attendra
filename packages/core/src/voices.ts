@@ -37,3 +37,11 @@ export const VOICE_CANDIDATES: readonly { voice: (typeof REALTIME_VOICES)[number
 
 /** "Marin (the default)", "Cedar". A saved voice that is not built in keeps its own name. */
 export const voiceLabel = (voice: string) => `${voice.charAt(0).toUpperCase()}${voice.slice(1)}${voice === DEFAULT_VOICE ? ' (the default)' : ''}`;
+
+/**
+ * Why a Settings save may not set this voice (D1, batch G): only a built-in voice, as the browser offers, or the voice
+ * already stored (a clinic set up before the list keeps its own). Null when it may.
+ */
+export function voiceProblem(voice: string, stored: string): { path: 'voice'; message: string } | null {
+  return voice === stored || (BUILT_IN_VOICES as readonly string[]).includes(voice) ? null : { path: 'voice', message: 'Pick a voice from the list.' };
+}

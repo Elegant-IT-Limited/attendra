@@ -1,4 +1,5 @@
 import { expect, type Page, test } from '@playwright/test';
+import { dayIn, freshClinic } from './fresh-clinic';
 import { openAs } from './session';
 import { testDate, testNow } from './clock';
 import { timeOf } from '../lib/format';
@@ -291,51 +292,38 @@ test('the Day view labels its first hour, under the headings, beside the first v
   expect(label.y).toBeLessThan(head.y + head.height + 12);
 });
 
-test('the desk marks a visit arrived with a key, the grid says so, and puts it back to booked on a phone', async ({ browser }) => {
-  const page = await openAs(browser, 'frontdesk');
-  const clinic = clinicOf(page);
+test('FND-1115-9: the desk marks a visit arrived with a key, the grid says so, and puts it back to booked on a phone, on a clinic of its own at any hour', async ({ browser }) => {
+  // its own empty clinic, in a zone where the day has hours left (fresh-clinic.ts): "a few minutes from now" is always
+  // free and always today, whatever the hour the suite runs; nothing waits for a midnight, nothing steps past demo visits
+  const { page, clinicId: clinic, zone, owner } = await freshClinic(browser, 'Marking Vets');
   const origin = { origin: new URL(page.url()).origin };
-  const found = await (await page.request.post(`/api/v1/clinics/${clinic}/patients/search`, { headers: origin, data: { query: 'whit' } })).json() as { patients: { id: string; name: string }[] };
-  const james = found.patients.find((p) => p.name === 'James Whitaker')!;
-  // a few minutes from now, squeezed in with Override: a visit of today in the clinic's time, still ahead, so no-show is
-  // not offered yet. A fixed 23:30 had passed on a run at 23:39 Denver time; in the last minutes of the clinic's day the
-  // test waits for its midnight, so the visit is always ahead and always on the day the desk marks it
-  const denverDay = (d: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Denver' }).format(d);
-  const startOf = () => new Date(Math.ceil((testNow() + 3 * 60_000) / 60_000) * 60_000);
-  if (denverDay(startOf()) !== denverDay(testDate())) {
-    test.setTimeout(test.info().timeout + 4 * 60_000);
-    await page.waitForTimeout(startOf().getTime() - testNow() + 1000);
-  }
-  // the demo day has visits of its own: in clinic hours "a few minutes from now" may be taken, so the first free
-  // start from then on, in 15-minute steps, still today in the clinic's time
-  const first = startOf();
-  const today = denverDay(first);
-  let booked = null as Awaited<ReturnType<typeof page.request.post>> | null;
-  for (let step = 0; ; step++) {
-    const at = new Date(first.getTime() + step * 15 * 60_000);
-    if (denverDay(at) !== today) break;
-    booked = await page.request.post(`/api/v1/clinics/${clinic}/appointments`, { headers: origin, data: {
-      patientId: james.id, providerId: 'prov_okafor', visitTypeId: 'vt_sick', startsAt: at.toISOString(), idempotencyKey: `e2e-mark-${testNow()}-${step}`,
-      override: true, overrideReason: 'late check',
-    } });
-    if (booked.status() !== 409) break;
-  }
-  expect(booked, 'no free start left today').not.toBeNull();
-  expect(booked!.status(), await booked!.text()).toBe(201);
-  const { appointmentId } = await booked!.json() as { appointmentId: string };
+  const settings = await (await page.request.get(`/api/v1/clinics/${clinic}/settings`)).json() as { providers: { id: string }[]; visitTypes: { id: string }[] };
+  const pet = await page.request.post(`/api/v1/clinics/${clinic}/patients`, { headers: origin, data: {
+    firstName: 'Juniper', lastName: 'Hale', dob: '2021-05-04', phone: '(720) 555-0172', gender: 'female', species: 'dog', guardianName: 'Rowan Hale',
+  } });
+  expect(pet.status(), await pet.text()).toBe(201);
+  const { id: patientId } = await pet.json() as { id: string };
+  const at = new Date(Math.ceil((testNow() + 3 * 60_000) / 60_000) * 60_000);
+  const today = dayIn(zone, at);
+  const booked = await page.request.post(`/api/v1/clinics/${clinic}/appointments`, { headers: origin, data: {
+    patientId, providerId: settings.providers[0]!.id, visitTypeId: settings.visitTypes[0]!.id, startsAt: at.toISOString(), idempotencyKey: `e2e-mark-${testNow()}`,
+    override: true, overrideReason: 'late check',
+  } });
+  expect(booked.status(), await booked.text()).toBe(201);
+  const { appointmentId } = await booked.json() as { appointmentId: string };
   await page.goto(`/c/${clinic}/schedule?view=day&date=${today}&appointment=${appointmentId}`);
-  const panel = page.getByRole('dialog', { name: 'James Whitaker' });
+  const panel = page.getByRole('dialog', { name: 'Juniper Hale' });
   await expect(panel.getByRole('group', { name: 'Mark the visit' })).toBeVisible();
   await expect(panel.getByTestId('mark-no_show')).toBeDisabled();
   await page.keyboard.press('a');
   await expect(panel.getByTestId('visit-marked')).toContainText('Arrived');
-  await expect(panel.getByTestId('visit-marked')).toContainText('by Jordan');
+  await expect(panel.getByTestId('visit-marked')).toContainText(`by ${owner.name.split(' ')[0]}`);
   await page.keyboard.press('Escape');
-  await expect(page.locator('[data-testid=appointment][aria-label*="James Whitaker"][aria-label*=", arrived"]').first()).toBeVisible();
+  await expect(page.locator('[data-testid=appointment][aria-label*="Juniper Hale"][aria-label*=", arrived"]').first()).toBeVisible();
 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`/c/${clinic}/schedule?view=day&date=${today}&appointment=${appointmentId}`);
-  const onPhone = page.getByRole('dialog', { name: 'James Whitaker' });
+  const onPhone = page.getByRole('dialog', { name: 'Juniper Hale' });
   await onPhone.getByRole('button', { name: /Back to booked/ }).click();
   await expect(page.locator('[aria-live=polite]').getByText('Back to booked.')).toBeVisible();
   await expect(onPhone.getByTestId('visit-marked')).toHaveCount(0);

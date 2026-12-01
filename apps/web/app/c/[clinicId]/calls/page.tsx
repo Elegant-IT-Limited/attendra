@@ -19,7 +19,7 @@ import { Input, Label, Select } from '@/components/ui/input';
 import { Table, TD, TH, THead, TRow } from '@/components/ui/table';
 import { api, useClinic } from '@/lib/api';
 import { testCallBadge } from '@/lib/call-as';
-import { clinicTime, duration, EMERGENCY_RESULTS, OUTCOMES, phone, REFUSALS, TOOLS, zoneLabel } from '@/lib/format';
+import { clinicTime, duration, EMERGENCY_RESULTS, OUTCOMES, phone, REFUSALS, shortNumber, TOOLS, zoneLabel } from '@/lib/format';
 import { SPOOFED_SIGN, SPOOFING_DOC, shortFirstCalls } from '@/lib/spoofing';
 import { usePets } from '@/lib/terms';
 import { cn } from '@/lib/utils';
@@ -170,6 +170,7 @@ function Calls() {
                 <TRow key={c.id} className={cn(openable && 'cursor-pointer hover:bg-surface-sunken/60')} onClick={() => openable && router.push(`/c/${clinicId}/calls/${c.id}`)}>
                   <TD className="whitespace-nowrap">
                     {openable ? <Link href={`/c/${clinicId}/calls/${c.id}`} className="font-medium hover:underline" onClick={(e) => e.stopPropagation()}>{clinicTime(c.startedAt, tz)}</Link> : clinicTime(c.startedAt, tz)}
+                    {shortNumber('C', c.number) && <span className="ml-2 text-xs tabular-nums text-text-muted" data-testid="call-number">{shortNumber('C', c.number)}</span>}
                   </TD>
                   <TD>
                     <span className="inline-flex flex-wrap items-center gap-1.5">

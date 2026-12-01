@@ -10,7 +10,7 @@ import { InvitationsBanner } from '@/components/invitations-banner';
 import { Avatar } from '@/components/ui/bits';
 import { Button } from '@/components/ui/button';
 import { Alert } from '@/components/ui/feedback';
-import { Field, Input, Label, PasswordInput } from '@/components/ui/input';
+import { Field, Input, PasswordInput } from '@/components/ui/input';
 import { useToast } from '@/components/ui/toast';
 import { api, saveProblem, useMe } from '@/lib/api';
 import { useChanges } from '@/lib/changes';
@@ -68,7 +68,7 @@ function Profile() {
       setPassword('');
     } catch {
       setBusy(false);
-      setError('Attendra could not be reached. Check your connection and try again.');
+      setError(OFFLINE);
     }
   }
 
@@ -105,12 +105,12 @@ function Profile() {
         )}
         {asking && (
           <form onSubmit={confirm} className="space-y-3 rounded-md border border-border p-3">
-            <div className="space-y-1.5">
-              <Label htmlFor="confirm-password">{asking === 'phone' ? 'Your password, to set up a new phone' : asking === 'off' ? 'Your password, to turn two-step off' : 'Your password, for new backup codes'}</Label>
-              <PasswordInput id="confirm-password" autoComplete="current-password" required autoFocus value={password} onChange={(e) => setPassword(e.target.value)} />
-              {asking === 'codes' && <p className="text-xs text-text-muted">Your old backup codes stop working.</p>}
-            </div>
-            {error && <Alert tone="danger">{error}</Alert>}
+            {/* a wrong password (or too many tries) is said under the field and read with it (D1); the connection under the form */}
+            <Field label={asking === 'phone' ? 'Your password, to set up a new phone' : asking === 'off' ? 'Your password, to turn two-step off' : 'Your password, for new backup codes'} id="confirm-password"
+              hint={asking === 'codes' ? 'Your old backup codes stop working.' : undefined} error={error && error !== OFFLINE ? error : undefined}>
+              {(f) => <PasswordInput {...f} autoComplete="current-password" required autoFocus value={password} onChange={(e) => setPassword(e.target.value)} />}
+            </Field>
+            {error === OFFLINE && <Alert tone="danger">{error}</Alert>}
             <div className="flex gap-2">
               <Button type="submit" size="sm" disabled={busy}>{busy ? 'Checking…' : 'Continue'}</Button>
               <Button type="button" size="sm" variant="ghost" onClick={() => { setAsking(null); setPassword(''); setError(null); }}>Cancel</Button>
@@ -233,6 +233,9 @@ function AboutYou({ me }: { me: Me }) {
     </>
   );
 }
+
+/** The one two-step problem that is not about the password typed. */
+const OFFLINE = 'Attendra could not be reached. Check your connection and try again.';
 
 export default function ProfilePage() {
   return <Suspense><Profile /></Suspense>;

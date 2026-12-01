@@ -12,7 +12,7 @@ import { shownValue } from '@/components/patients/custom-fields';
 import { Badge } from '@/components/ui/badge';
 import { Highlight } from '@/components/ui/highlight';
 import { api, BUSY, isBusy, useClinicConfig } from '@/lib/api';
-import { age, dob, GENDER_LABEL, phone } from '@/lib/format';
+import { age, dob, GENDER_LABEL, phone, shortNumber } from '@/lib/format';
 import { usePets } from '@/lib/terms';
 
 /** How long a search box waits after the last key before it searches: every search box uses it, through useSettled. */
@@ -119,6 +119,8 @@ export function PatientLine({ p, query = '' }: { p: PatientCard; query?: string 
             // a pet: what kind of animal, and whose
             ? <>{`${p.species.charAt(0).toUpperCase()}${p.species.slice(1)}${p.gender && p.gender !== 'undisclosed' ? `, ${(GENDER_LABEL[p.gender] ?? p.gender).toLowerCase()}` : ''}, born ${dob(p.dob)}, age ${age(p.dob, localDateOf(new Date(), config.data?.timezone ?? 'UTC'))}`}{p.guardianName ? <>, owner <Highlight text={p.guardianName} query={ownerQuery} /></> : ''}</>
             : <>{p.gender ? `${GENDER_LABEL[p.gender]}, born` : 'Born'} {dob(p.dob)}, age {age(p.dob, localDateOf(new Date(), config.data?.timezone ?? 'UTC'))}{p.guardianName ? <>, parent or guardian <Highlight text={p.guardianName} query={ownerQuery} /></> : ''}</>}
+          {/* its number last, after who it is: read out on the phone, never in the way of the name (D3) */}
+          {shortNumber('P', p.number) && <span className="tabular-nums" data-testid="patient-number"> · {shortNumber('P', p.number)}</span>}
         </span>
         {/* the clinic's own fields it chose to show as columns (Settings, Fields and lists) */}
         {(() => {

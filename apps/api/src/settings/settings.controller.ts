@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { applyListChange, carriedRenames, ClinicConfig, requestKindRenames, SETTINGS_LIMITS, EmergencyDraft, emergencyFormFor, emergencyFormView, emergencyNumberProblem, phoneTypingIssues, settingsFieldProblems, inClinicCountry, LANGUAGES, LIST_NAMES, listedVapiVoice, type ListName, PACKS, PREVIEW_VOICES, VAPI_VOICE_MODEL, type VapiVoiceChoice, viewerConfig, voiceLabel, withPhonesAsE164, withRenamedChoices } from '@attendra/core';
+import { applyListChange, carriedRenames, ClinicConfig, requestKindRenames, SETTINGS_LIMITS, EmergencyDraft, emergencyFormFor, emergencyFormView, emergencyNumberProblem, phoneTypingIssues, settingsFieldProblems, inClinicCountry, LANGUAGES, LIST_NAMES, listedVapiVoice, type ListName, PACKS, PREVIEW_VOICES, VAPI_VOICE_MODEL, type VapiVoiceChoice, viewerConfig, voiceLabel, voiceProblem, withPhonesAsE164, withRenamedChoices } from '@attendra/core';
 import { can } from '../access';
 import { type Database, type FrontDeskRepository, PostgresAuditLog, type ScheduleRepository, schema, staffNames } from '@attendra/db';
 import { and, eq } from 'drizzle-orm';
@@ -217,6 +217,9 @@ export class SettingsController {
     // a stale copy is a conflict before anything else: its problems may already be fixed in the newer one
     if (expectedVersion !== undefined && stored.version !== expectedVersion) await this.conflict(clinicId, staff.userId);
     const current = ClinicConfig.parse(stored.config);
+    // a voice from the list, or the one already kept (D1): the schema itself takes any name, so stored settings still read
+    const badVoice = voiceProblem(parsed.data.voice, current.voice);
+    if (badVoice) throw new UnprocessableEntityException({ error: 'invalid_settings', issues: [badVoice] });
     // Doctors are changed on the Doctors page. Settings keeps the ones on file, so a
     // Settings page opened before a doctor was added cannot remove them; a visit type
     // removed here is taken off every doctor who offered it.

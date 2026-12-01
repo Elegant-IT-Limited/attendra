@@ -268,8 +268,9 @@ test.describe.serial('the front desk, end to end on the demo clinic', () => {
     const original = await greeting.inputValue();
     await greeting.fill('Thanks for calling Maple Street. How can I help?');
     await page.getByRole('button', { name: 'Save changes' }).click();
-    await expect(page.getByRole('dialog', { name: 'Not saved. Fix these first' }).getByText('the greeting must disclose that the caller is speaking with an AI assistant')).toBeVisible();
-    await page.getByRole('dialog').getByRole('button', { name: 'OK' }).click();
+    // under the greeting itself, never a dialog (batch G, D2)
+    await expect(page.locator('#greeting-error')).toHaveText('The greeting must disclose that the caller is speaking with an AI assistant.');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
     await greeting.fill(original);
     // past the demo's three weeks of visits, so the save strands none and goes straight through (a holiday over booked
     // visits asks "move or keep" first: schedule-stranded.spec.ts)

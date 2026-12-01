@@ -175,13 +175,14 @@ export default function Integrations() {
                         {e.events.map((x) => <Badge key={x} className="font-mono">{x}</Badge>)}
                       </div>
                     </div>
-                    <Switch id={`enabled-${e.id}`} label="On" checked={e.enabled} onCheckedChange={(on) => update.mutate({ e, patch: { enabled: on } })} />
+                    {/* each endpoint's controls name it, so a screen reader can tell them apart (D1) */}
+                    <Switch id={`enabled-${e.id}`} label={<><span aria-hidden>On</span><span className="sr-only">On: {e.url}</span></>} checked={e.enabled} onCheckedChange={(on) => update.mutate({ e, patch: { enabled: on } })} />
                   </CardHeader>
                   <div className="flex flex-wrap gap-2 border-y border-border px-5 py-3">
                     <Button size="sm" variant="outline" loading={test.isPending && test.variables?.id === e.id} onClick={() => test.mutate(e)}><Send /> Send test event</Button>
                     <Button size="sm" variant="outline" onClick={() => setConfirm({ kind: 'rotate', endpoint: e })}><KeyRound /> Rotate secret</Button>
                     <Button size="sm" variant="ghost" onClick={() => setConfirm({ kind: 'delete', endpoint: e })}><Trash2 /> Delete</Button>
-                    <Checkbox id={`omit-${e.id}`} checked={e.omitPatientIds} label="Leave out record ids" onCheckedChange={(on) => update.mutate({ e, patch: { omitPatientIds: on } })} />
+                    <Checkbox id={`omit-${e.id}`} checked={e.omitPatientIds} label={<><span aria-hidden>Leave out record ids</span><span className="sr-only">Leave out record ids: {e.url}</span></>} onCheckedChange={(on) => update.mutate({ e, patch: { omitPatientIds: on } })} />
                   </div>
                   <DeliveryLog clinicId={clinicId} endpoint={e} tz={tz} />
                 </Card>

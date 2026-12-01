@@ -46,6 +46,8 @@ export const phoneNumbers = pgTable('phone_numbers', {
 export const patients = pgTable('patients', {
   id: uuid('id').primaryKey().defaultRandom(),
   clinicId: text('clinic_id').notNull(),
+  /** Its number in the clinic, C-12 / P-34 / V-56 (migration 0065, taken by trigger on insert); null for a row from before. */
+  number: integer('number'),
   lookupHash: text('lookup_hash').notNull(),
   firstNameEnc: text('first_name_enc').notNull(),
   lastNameEnc: text('last_name_enc').notNull(),
@@ -100,6 +102,8 @@ export const idempotencyKeys = pgTable('idempotency_keys', {
 export const appointments = pgTable('appointments', {
   id: uuid('id').primaryKey().defaultRandom(),
   clinicId: text('clinic_id').notNull(),
+  /** Its number in the clinic, C-12 / P-34 / V-56 (migration 0065, taken by trigger on insert); null for a row from before. */
+  number: integer('number'),
   patientId: uuid('patient_id').notNull(),
   providerId: text('provider_id').notNull(),
   visitTypeId: text('visit_type_id').notNull(),
@@ -143,6 +147,8 @@ export const appointments = pgTable('appointments', {
 export const calls = pgTable('calls', {
   id: uuid('id').primaryKey().defaultRandom(),
   clinicId: text('clinic_id').notNull(),
+  /** Its number in the clinic, C-12 / P-34 / V-56 (migration 0065, taken by trigger on insert); null for a row from before. */
+  number: integer('number'),
   openaiSessionId: text('openai_session_id').notNull(),
   fromHash: text('from_hash'),
   /** The caller's number, encrypted: for calling them back. Cleared with the transcript. */
@@ -265,6 +271,16 @@ export const clinicCounters = pgTable('clinic_counters', {
   clinicId: text('clinic_id').primaryKey(),
   nextRequest: integer('next_request').notNull().default(1),
 });
+
+/**
+ * The next call, pet and visit number per clinic (migration 0065, batch G D3): one row per clinic and kind, so a long
+ * pet import never holds up a call or a booking. Advanced by a trigger in the insert's own transaction.
+ */
+export const clinicNumberCounters = pgTable('clinic_number_counters', {
+  clinicId: text('clinic_id').notNull(),
+  kind: text('kind').notNull(),
+  next: integer('next').notNull(),
+}, (t) => [primaryKey({ columns: [t.clinicId, t.kind] })]);
 
 export const tasks = pgTable('tasks', {
   id: uuid('id').primaryKey().defaultRandom(),
