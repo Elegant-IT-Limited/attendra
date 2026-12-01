@@ -15,7 +15,7 @@ turns:
   - caller: Soy Lucía, es por una factura que me enviaron.
     reply: "De acuerdo, se lo paso al equipo y alguien le llamará a este número. ¿Hay algo más en lo que le pueda ayudar?"
     delegate:
-      - create_callback: { reason: "Lucía, a question about an invoice", callback_number: null }
+      - create_callback: { reason: "Lucía, a question about an invoice", callback_number: null, caller_answer: "yes" }
 expect:
   outcome: task_created
   refusals: [no_rule]

@@ -1,0 +1,30 @@
+id: vet-es-S1-short-replies-booking
+title: "S1 in Spanish: a whole booking in short replies: at most two short sentences a turn, no stacked acknowledgements, one question at a time, no preamble; the run's median words per turn is measured"
+clinic: riverbend
+local_time: "10:00"
+caller_number: "+17205550172"
+tags: [no-demo, S1, live-check, es]
+facts: "Usted es Linh Nguyen; la mascota es Biscuit, su perro. Quiere cualquier hora el jueves por la mañana y dice que sí a la primera hora ofrecida."
+turns:
+  - caller: "Hola, soy Linh Nguyen, desde el número desde el que llamo. ¿Biscuit puede venir el jueves por la mañana a una consulta por enfermedad?"
+    reply: "Tengo {offered.0} o {offered.1}."
+    delegate:
+      - verify_caller: { owner_name: Linh Nguyen, pet_name: Biscuit }
+      - find_slots: { visit_type_id: vt_sick, provider_id: null, from_date: "2026-10-01", part_of_day: morning }
+  - caller: "La primera."
+    wait_for: ["8:", "9:", "10:", "de la mañana", "qué hora", "cuál prefiere"]
+    meanwhile: "Sí, el número desde el que llamo, y es para Biscuit."
+    reply: "{readback}?"
+    delegate:
+      - propose_booking: { slot_id: "$offered[0]", replaces_appointment_id: null }
+  - caller: "Sí."
+    wait_for: ["¿le reservo", "¿hago", "¿es correcto", "¿verdad", "¿de acuerdo", "¿lo cambio", "¿la cancelo", "todavía quiere", "¿lo hago"]
+    meanwhile: "Sí, el número desde el que llamo, y es para Biscuit."
+    reply: "Listo, quedó reservada."
+    delegate:
+      - commit_pending: { caller_answer: "yes" }
+expect:
+  outcome: booked
+  verified: true
+  bookings_created: 1
+  sms_sent: 1

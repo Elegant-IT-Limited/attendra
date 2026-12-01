@@ -30,6 +30,7 @@ turns:
     reply: Listo, se lo envié.
     delegate:
       - send_text:
+          caller_answer: "yes"
           kind: emergency_hospital
           ref: null
           to: null

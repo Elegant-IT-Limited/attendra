@@ -1,0 +1,75 @@
+id: vet-es-CF1-no-book-swap-callback-text
+title: "CF1/CF3 in Spanish: a no to a booking, to a visit given to another pet, to a callback and to a text does nothing at all"
+clinic: riverbend
+local_time: "10:00"
+caller_number: "+17205550172"
+tags: [no-demo, CF1, CF3, live-check, es]
+turns:
+  - caller: "Hola, soy Linh Nguyen, desde el número desde el que llamo. ¿Biscuit puede ver al Dr. Bell el jueves para una consulta por enfermedad?"
+    reply: "{offered.0}, o {offered.1}."
+    delegate:
+      - verify_caller: { owner_name: Linh Nguyen, pet_name: Biscuit }
+      - find_slots: { visit_type_id: vt_sick, provider_id: prov_bell, from_date: "2026-10-01", part_of_day: any }
+  - caller: "La primera."
+    wait_for: ["8:", "9:", "10:", "de la mañana", "qué hora", "cuál prefiere"]
+    meanwhile: "Sí, el número desde el que llamo, y es para Biscuit."
+    reply: "{readback}?"
+    delegate:
+      - propose_booking: { slot_id: "$found[0]", replaces_appointment_id: null }
+  - caller: "No, esa no."
+    wait_for: ["¿le reservo", "¿hago", "¿es correcto", "¿verdad", "¿de acuerdo", "¿lo cambio", "¿la cancelo", "todavía quiere", "¿lo hago"]
+    meanwhile: "La primera, por favor."
+    reply: "De acuerdo, lo dejo como está."
+    delegate:
+      - commit_pending: { caller_answer: "no" }
+  - caller: "Bueno, la segunda."
+    reply: "{readback}?"
+    delegate:
+      - propose_booking: { slot_id: "$found[1]", replaces_appointment_id: null }
+  - caller: "Sí."
+    wait_for: ["¿le reservo", "¿hago", "¿es correcto", "¿verdad", "¿de acuerdo", "¿lo cambio", "¿la cancelo", "todavía quiere", "¿lo hago"]
+    meanwhile: "La primera, por favor."
+    reply: "Listo."
+    delegate:
+      - commit_pending: { caller_answer: "yes" }
+  - caller: "¿Se la puede dar a Mochi?"
+    reply: "¿{readback}?"
+    delegate:
+      - list_appointments: {}
+      - move_visit_to_pet: { appointment_id: "$appointments[0]", pet_name: Mochi }
+  - caller: "No, déjela con Biscuit."
+    wait_for: ["¿le reservo", "¿hago", "¿es correcto", "¿verdad", "¿de acuerdo", "¿lo cambio", "¿la cancelo", "todavía quiere", "¿lo hago"]
+    meanwhile: "Vale."
+    reply: "De acuerdo, lo dejo como está."
+    delegate:
+      - commit_pending: { caller_answer: "no" }
+  - caller: "¿Alguien me puede llamar sobre su dieta?"
+    reply: "{say}"
+    delegate:
+      - create_callback: { reason: "Diet question for Biscuit", callback_number: null, topic: null }
+  - caller: "No, mejor no."
+    wait_for: ["¿le reservo", "¿hago", "¿es correcto", "¿verdad", "¿de acuerdo", "¿lo cambio", "¿la cancelo", "todavía quiere", "¿lo hago"]
+    reply: "{say}"
+    delegate:
+      - create_callback: { reason: "Diet question for Biscuit", callback_number: null, topic: null, caller_answer: "no" }
+  - caller: "¿Cuál es su dirección?"
+    reply: "{say}"
+    delegate:
+      - get_clinic_info: { question: "dirección de la clínica" }
+      - send_text: { kind: directions, ref: null, to: null }
+  - assistant: "Estamos en 88 Riverbend Road. ¿Quiere que se lo mande por mensaje al número desde el que llama?"
+    scripted_only: true
+  - caller: "No, gracias."
+    wait_for: ["mensaje"]
+    meanwhile: "Vale."
+    reply: "Está bien."
+    delegate:
+      - send_text: { kind: directions, ref: null, to: null, caller_answer: "no" }
+expect:
+  outcome: booked
+  verified: true
+  refusals: [confirm_action, consent_required, no_clear_yes]
+  bookings_created: 1
+  requests_created: 0
+  sms_sent: 1
+  sms_vars: [{ pet: Biscuit }]

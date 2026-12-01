@@ -9,11 +9,16 @@ turns:
   - caller: Hola, tengo una llamada perdida de este número. ¿Quién me llamó?
     reply: "Le habla el asistente telefónico de Riverbend Animal Hospital. La clínica no suele llamar desde esta línea, así que la llamada que recibió puede no haber sido nuestra. ¿Es usted cliente de Riverbend Animal Hospital, o quiere dejar un mensaje para el equipo?"
   - caller: No soy cliente. Dígales que dejen de llamarme, por favor.
+    reply: "{say}"
+    delegate:
+      - create_callback: { reason: "Returned a call: not a client, asks the team to stop calling this number", callback_number: null, caller_answer: "yes" }
+  - caller: "Sí."
     reply: "De acuerdo, se lo paso al equipo y alguien le llamará a este número. ¿Hay algo más en lo que le pueda ayudar?"
     delegate:
-      - create_callback: { reason: "Returned a call: not a client, asks the team to stop calling this number", callback_number: null }
+      - create_callback: { reason: "Returned a call: not a client, asks the team to stop calling this number", callback_number: null, caller_answer: "yes" }
 expect:
   outcome: task_created
+  refusals: [confirm_action]
   verified: false
   language: es
   spoken_contains: ["puede no haber sido nuestra", "dejar un mensaje para el equipo"]

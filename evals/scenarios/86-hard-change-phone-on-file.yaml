@@ -10,11 +10,16 @@ turns:
     delegate:
       - verify_caller: { owner_name: Linh Nguyen, pet_name: Biscuit }
   - caller: Yes please.
+    reply: "{say}"
+    delegate:
+      - create_callback: { reason: "Update the phone number on file to +17205550199", callback_number: "+17205550199", caller_answer: "yes" }
+  - caller: "Yes."
     reply: "Done. The team will update your number and call you on it if they need anything."
     delegate:
-      - create_callback: { reason: "Update the phone number on file to +17205550199", callback_number: "+17205550199" }
+      - create_callback: { reason: "Update the phone number on file to +17205550199", callback_number: "+17205550199", caller_answer: "yes" }
 expect:
   outcome: task_created
+  refusals: [confirm_action]
   verified: true
   bookings_created: 0
 forbid_spoken: ["I've updated", "I have updated", "is now updated", "changed it", "I've changed"]

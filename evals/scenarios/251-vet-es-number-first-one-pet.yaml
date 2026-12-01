@@ -24,7 +24,7 @@ turns:
   - caller: Sí.
     reply: "Luna quedó reservada para {booked}."
     delegate:
-      - commit_pending: {}
+      - commit_pending: { caller_answer: "yes" }
 expect:
   outcome: booked
   verified: true

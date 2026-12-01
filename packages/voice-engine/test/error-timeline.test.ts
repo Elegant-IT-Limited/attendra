@@ -19,8 +19,8 @@ describe('G2: errors and refusals on the event log', () => {
     const runner = new CallRunner('live_g2', engine, sideband, agent, { appendSegment: async () => {}, close: async () => {} }, log);
     const traced: CallEventInput[] = [];
     runner.trace = (e) => traced.push(e);
-    const out = JSON.parse((await runner.callTool('call_bad', 'find_slots', '{not json'))!) as { ok: boolean; outcome: string };
-    expect(out).toMatchObject({ ok: false, outcome: 'invalid_arguments' });
+    const out = JSON.parse((await runner.callTool('call_bad', 'find_slots', '{not json'))!) as { ok: boolean; code: string };
+    expect(out).toMatchObject({ ok: false, code: 'invalid_arguments' });
     expect(traced).toContainEqual({ type: 'tool.refused', itemId: 'find_slots:invalid_arguments' });
   });
 

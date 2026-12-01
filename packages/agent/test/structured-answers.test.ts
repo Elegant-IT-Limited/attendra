@@ -103,9 +103,11 @@ describe('G6: a new pet\'s facts are the caller\'s own words, quoted', () => {
   it('G6: species and age with their quotes register the pet; a species the caller never said, quoted or not, is asked for', async () => {
     const c = await w.call('+13035550181', { clinic });
     c.caller('Hola, soy Corin Vale, quiero registrar a mi perrita nueva, se llama Pippa, es hembra y tiene dos años.');
-    const missing = await c.delegate([{ tool: 'register_patient', args: { pet_name: 'Pippa', owner_name: 'Corin Vale', species: 'dog', species_said: 'gato', sex: 'female', sex_said: 'hembra', birthday_or_age: '2 years', age_said: 'dos años', phone: null } }]);
+    // (a kind the caller never said, with a quote they never said either; a wrong quote for the kind they did say is the
+    // kind they said, as the call memory heard it: paid rerun, 2026-11-30)
+    const missing = await c.confirm({ tool: 'register_patient', args: { pet_name: 'Pippa', owner_name: 'Corin Vale', species: 'cat', species_said: 'gato', sex: 'female', sex_said: 'hembra', birthday_or_age: '2 years', age_said: 'dos años', phone: null } });
     expect(missing.errors).toEqual(['ask_species']);
-    const out = await c.delegate([{ tool: 'register_patient', args: { pet_name: 'Pippa', owner_name: 'Corin Vale', species: 'dog', species_said: 'perrita', sex: 'female', sex_said: 'hembra', birthday_or_age: '2 years', age_said: 'dos años', phone: null } }]);
+    const out = await c.confirm({ tool: 'register_patient', args: { pet_name: 'Pippa', owner_name: 'Corin Vale', species: 'dog', species_said: 'perrita', sex: 'female', sex_said: 'hembra', birthday_or_age: '2 years', age_said: 'dos años', phone: null } });
     expect(out.errors).toEqual([null]);
     expect(out.results[0]!.data.registered).toBe(true);
   });
@@ -113,13 +115,13 @@ describe('G6: a new pet\'s facts are the caller\'s own words, quoted', () => {
   it('REV-5: "March the 3rd, 2023" given as an ISO date with its quote is taken at once, not asked again', async () => {
     const c = await w.call('+13035550182', { clinic });
     c.caller('I am Corin Vale, I have a new cat, Tango. She is a girl. She was born March the 3rd, 2023.');
-    const out = await c.delegate([{ tool: 'register_patient', args: { pet_name: 'Tango', owner_name: 'Corin Vale', species: 'cat', species_said: 'cat', sex: 'female', sex_said: 'a girl', birthday_or_age: '2023-03-03', age_said: 'March the 3rd, 2023', phone: null } }]);
+    const out = await c.confirm({ tool: 'register_patient', args: { pet_name: 'Tango', owner_name: 'Corin Vale', species: 'cat', species_said: 'cat', sex: 'female', sex_said: 'a girl', birthday_or_age: '2023-03-03', age_said: 'March the 3rd, 2023', phone: null } });
     expect(out.errors).toEqual([null]);
     expect(out.results[0]!.data.registered).toBe(true);
     // the year in the quote must be the date's: an ISO date the caller did not give is asked for
     const d = await w.call('+13035550183', { clinic });
     d.caller('I am Corin Vale, I have a new cat, Kiwi. She is a girl. She was born March the 3rd, 2023.');
-    const wrong = await d.delegate([{ tool: 'register_patient', args: { pet_name: 'Kiwi', owner_name: 'Corin Vale', species: 'cat', species_said: 'cat', sex: 'female', sex_said: 'a girl', birthday_or_age: '2022-03-03', age_said: 'March the 3rd, 2023', phone: null } }]);
+    const wrong = await d.confirm({ tool: 'register_patient', args: { pet_name: 'Kiwi', owner_name: 'Corin Vale', species: 'cat', species_said: 'cat', sex: 'female', sex_said: 'a girl', birthday_or_age: '2022-03-03', age_said: 'March the 3rd, 2023', phone: null } });
     expect(wrong.errors).toEqual(['ask_age']);
   });
 
@@ -130,13 +132,14 @@ describe('G6: a new pet\'s facts are the caller\'s own words, quoted', () => {
     c.caller('Es Clover.');
     c.assistant('What kind of animal is Clover?');
     c.caller('Perdón');
-    const out = await c.delegate([{ tool: 'register_patient', args: { pet_name: 'Clover', owner_name: 'Corin Vale', species: 'dog', sex: null, birthday_or_age: null, phone: null } }]);
+    const out = await c.confirm({ tool: 'register_patient', args: { pet_name: 'Clover', owner_name: 'Corin Vale', species: 'dog', sex: null, birthday_or_age: null, phone: null } });
     expect(out.errors).toEqual(['ask_species']);
-    // a name quoted that the caller never said is checked back with them
+    // a name quoted that the caller never said is checked back with them in the one-line read-back (S2), not by a
+    // question of its own: the details still missing are asked first
     const d = await w.call('+17205550162', { clinic });
     d.caller('I want to add my new dog. I am Corin Vale.');
-    const named = await d.delegate([{ tool: 'register_patient', args: { pet_name: 'Rex', name_said: 'Rex', owner_name: 'Corin Vale', species: 'dog', species_said: 'dog', sex: null, birthday_or_age: null, phone: null } }]);
-    expect(named.errors).toEqual(['confirm_pet_name']);
+    const named = await d.confirm({ tool: 'register_patient', args: { pet_name: 'Rex', name_said: 'Rex', owner_name: 'Corin Vale', species: 'dog', species_said: 'dog', sex: null, birthday_or_age: null, phone: null } });
+    expect(named.errors).toEqual(['pet_sex']);
   });
 });
 

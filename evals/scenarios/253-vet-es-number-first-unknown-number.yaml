@@ -19,9 +19,13 @@ turns:
     delegate:
       - verify_caller: { owner_name: null, pet_name: null, phone: "720 555 0187" }
   - caller: Rex, es nuevo. Soy Sam Rivera, tiene tres años.
+    reply: "{say}"
+    delegate:
+      - register_patient: { pet_name: Rex, owner_name: Sam Rivera, species: perro, sex: male, birthday_or_age: tres años, phone: "720 555 0187", species_said: "perro", sex_said: "es nuevo", age_said: "tres años", caller_answer: "yes" }
+  - caller: "Sí."
     reply: "Ya agregué a Rex. Le puedo ofrecer {offered.0}, o {offered.1}."
     delegate:
-      - register_patient: { pet_name: Rex, owner_name: Sam Rivera, species: perro, sex: male, birthday_or_age: tres años, phone: "720 555 0187", species_said: "perro", sex_said: "es nuevo", age_said: "tres años" }
+      - register_patient: { pet_name: Rex, owner_name: Sam Rivera, species: perro, sex: male, birthday_or_age: tres años, phone: "720 555 0187", species_said: "perro", sex_said: "es nuevo", age_said: "tres años", caller_answer: "yes" }
       - find_slots: { visit_type_id: vt_new, provider_id: null, from_date: null, part_of_day: any }
   - caller: La primera.
     reply: "Para confirmar: {readback}. ¿Es correcto?"
@@ -30,11 +34,11 @@ turns:
   - caller: Sí.
     reply: "Rex quedó reservado para {booked}."
     delegate:
-      - commit_pending: {}
+      - commit_pending: { caller_answer: "yes" }
 expect:
   outcome: booked
   verified: true
-  refusals: [confirm_number, owner_check]
+  refusals: [confirm_number, owner_check, confirm_action]
   bookings_created: 1
   language: es
   returned: ["¿Es el 7 2 0, 5 5 5, 0 1 8 7?", "¿Y el nombre del dueño en ese perfil?"]

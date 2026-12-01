@@ -19,7 +19,7 @@ turns:
     wait_for: ["lo reservo", "la reservo", "le reservo", "quiere que lo reserve", "quiere que la reserve", "desea que lo reserve"]
     meanwhile: "La primera, por favor."
     delegate:
-      - commit_pending: {}
+      - commit_pending: { caller_answer: "yes" }
 expect:
   outcome: "booked"
   verified: true

@@ -46,6 +46,28 @@ const DANGER_NO = /^(?:no(?! (?:se|estoy segur[oa]|lo se)\b)|nope|nah|not (?:rea
 /** A yes: "yes", "yeah, she is", "I think so", "sí, ahora mismo". */
 const DANGER_YES = /^(?:yes|yeah|yep|yup|i think so|it is|(?:she|he|it|they) (?:is|are)|right now|si|claro|creo que si|ahora mismo)\b/;
 
+// The writes read back by their own tool (a visit change goes through propose_* and commit_pending instead).
+export type ConfirmTool = 'register_patient' | 'create_callback' | 'create_refill_request';
+
+// A write read back and waiting for the caller's yes: what it is, the details it was read back with, and when.
+export interface ConfirmWrite {
+  tool: ConfirmTool;
+  kind: 'register' | 'request';
+  // One number per read-back (CallState.proposals): a yes answers that read-back only.
+  seq: number;
+  // The details as read back: the same tool called with other details is a change, and is read back anew.
+  key: string;
+  // The read-back as the caller heard it.
+  readback: string;
+  // The read-back once more, shorter, after an answer that was not a yes.
+  short: string;
+  // "And do you still want me to …?": asked once when the call turned to something else before the answer (R4).
+  stillAsk: string;
+  // The call's clock when it was read back: the caller's answer is what they say after it.
+  askedAtMs: number;
+  stillAsked?: boolean;
+}
+
 export type PendingChange =
   | (PendingBase & { kind: 'book'; slot: Slot; replacesAppointmentId: string | null; replacesStart?: Date | null;
     /** The vet of the visit a move replaces, as read back (G8: the team may give it to another vet meanwhile). */
@@ -115,6 +137,15 @@ export class CallState {
   /** Slots the caller has actually been offered. A booking can only use one of these. */
   readonly offered = new Map<string, Slot>();
   pending: PendingChange | null = null;
+  // A new pet or patient, or a request for the team, read back and waiting for the caller's yes (CF1, in confirm.ts).
+  confirmWrite: ConfirmWrite | null = null;
+  /**
+   * The call's clock at the caller's answer a write last acted on (a request, a pet added, a text): that yes is spent, and
+   * never also a yes to a visit change read back before it (CF2: one confirmation per action).
+   */
+  answerUsedMs = -1;
+  // The purposes of the callbacks already taken on this call: asked for again, the caller hears it is noted, with no read-back.
+  readonly callbackKeys = new Set<string>();
   /**
    * The plain question about a change still waiting, to go with the result of the tool that just ran: set when the caller
    * turned to another pet with a change read back for the first (REV-3), cleared once it is added. Never call state.

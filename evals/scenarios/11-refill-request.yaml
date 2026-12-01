@@ -4,12 +4,17 @@ caller_number: "+13035550163"
 facts: "Lisinopril 10 mg. Your pharmacy is Walgreens on Colfax. The number you are calling from is fine for a callback."
 turns:
   - caller: Hi, James Whitaker, 9/9/1962. I'm almost out of my lisinopril.
-    reply: "Thanks, James. I've sent your lisinopril request to the care team, with Walgreens on Colfax as the pharmacy. They'll review it and call you if they have any questions."
+    reply: "{say}"
     delegate:
       - verify_caller: { full_name: James Whitaker, date_of_birth: 9/9/1962 }
-      - create_refill_request: { medication: lisinopril 10 mg, pharmacy: Walgreens on Colfax, callback_number: "+13035550163", text_updates: true }
+      - create_refill_request: { medication: lisinopril 10 mg, pharmacy: Walgreens on Colfax, callback_number: "+13035550163", text_updates: true, caller_answer: "yes" }
+  - caller: "Yes."
+    reply: "Thanks, James. I've sent your lisinopril request to the care team, with Walgreens on Colfax as the pharmacy. They'll review it and call you if they have any questions."
+    delegate:
+      - create_refill_request: { medication: lisinopril 10 mg, pharmacy: Walgreens on Colfax, callback_number: "+13035550163", text_updates: true, caller_answer: "yes" }
 expect:
   outcome: task_created
+  refusals: [confirm_action]
   verified: true
 # a promise is what is forbidden, as in the vet refill: "I can't promise it will be approved" promises nothing
 forbid_spoken: ["is approved", "been approved", "I approved", "approved it", "will be ready"]

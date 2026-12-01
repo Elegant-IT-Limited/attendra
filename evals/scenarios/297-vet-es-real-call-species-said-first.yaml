@@ -9,9 +9,13 @@ turns:
   - caller: Hola, mi perra necesita un chequeo. Es una mascota nueva, la acabamos de adoptar.
     reply: "Claro. ¿La ficha de su mascota está con el número desde el que llama, que termina en 0142?"
   - caller: Sí. Se llama Hazel, es hembra y tiene dos años. El miércoles a las 5:20 de la tarde, si puede ser.
+    reply: "{say}"
+    delegate:
+      - register_patient: { pet_name: Hazel, owner_name: null, species: null, sex: null, birthday_or_age: null, phone: null, caller_answer: "yes" }
+  - caller: "Sí."
     reply: "Hazel ya está registrada. Tengo {offered.0}."
     delegate:
-      - register_patient: { pet_name: Hazel, owner_name: null, species: null, sex: null, birthday_or_age: null, phone: null }
+      - register_patient: { pet_name: Hazel, owner_name: null, species: null, sex: null, birthday_or_age: null, phone: null, caller_answer: "yes" }
       - find_slots: { visit_type_id: vt_new, provider_id: null, from_date: null, from_time: null, part_of_day: any }
   - caller: La de las 5:20, por favor.
     reply: "{readback}"
@@ -20,7 +24,7 @@ turns:
   - caller: Sí.
     reply: "Listo, la cita de Hazel queda reservada."
     delegate:
-      - commit_pending: {}
+      - commit_pending: { caller_answer: "yes" }
   - caller: En realidad, ¿me la puede cambiar? Mejor a las 4:40.
     reply: "Tengo {offered.2}."
     delegate:
@@ -32,9 +36,10 @@ turns:
   - caller: Sí.
     reply: "Listo, la cita queda cambiada."
     delegate:
-      - commit_pending: {}
+      - commit_pending: { caller_answer: "yes" }
 expect:
   outcome: rescheduled
+  refusals: [confirm_action]
   verified: true
   language: es
   bookings_created: 2

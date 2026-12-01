@@ -11,7 +11,7 @@ turns:
   - caller: Hmm, maybe. Is there anything on Thursday instead?
     reply: "No problem, I haven't booked anything. Let me see what Thursday looks like."
     delegate:
-      - commit_pending: {}
+      - commit_pending: { caller_answer: "unclear" }
 expect:
   # nothing booked on "maybe"; the read-back still waiting for a yes when the call ends becomes a request for the team
   outcome: task_created

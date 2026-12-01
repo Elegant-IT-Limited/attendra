@@ -20,7 +20,7 @@ turns:
   - caller: Sí.
     reply: "Listo, la cita de Biscuit queda reservada."
     delegate:
-      - commit_pending: {}
+      - commit_pending: { caller_answer: "yes" }
   - caller: En realidad, ¿me la puede cambiar? Mejor a las 4:30.
     reply: "Tengo {offered.2}."
     delegate:
@@ -32,7 +32,7 @@ turns:
   - caller: Sí.
     reply: "Listo, la cita queda cambiada."
     delegate:
-      - commit_pending: {}
+      - commit_pending: { caller_answer: "yes" }
 expect:
   outcome: rescheduled
   verified: true

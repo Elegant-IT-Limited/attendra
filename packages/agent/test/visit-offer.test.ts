@@ -36,9 +36,8 @@ describe('a visit the clinic does not offer', () => {
     const voice = await w.call(null, { clinic, channel: 'web' });
     voice.caller('Can I book laser therapy for my dog?');
     const tool = (await voice.agent.onToolCall('find_slots', { visit_type_id: NOT_OFFERED_VISIT, provider_id: null, from_date: null, part_of_day: 'any' })).output;
-    expect(tool).toMatchObject({ ok: false, outcome: 'unknown_visit_type', spoken: line });
+    expect(tool).toMatchObject({ ok: false, code: 'unknown_visit_type', say: line });
     expect(tool.data.visit_types).toEqual(out.results[0]!.data.visit_types);
-    expect(tool.say).toContain('Never look for or book another visit in its place');
   });
 
   it('is said in Spanish with the visits\' Spanish names', async () => {
@@ -111,7 +110,7 @@ describe('"what can I book?"', () => {
     c.caller('What kinds of appointments do you have?');
     const out = await c.delegate([{ tool: 'get_clinic_info', args: { question: 'What kinds of appointments do you have?' } }]);
     expect(out.results[0]!.data.visits_answer).toBe('We can book a wellness exam, a sick visit, a vaccine appointment and a new patient exam. Which would you like?');
-    expect(out.results[0]!.data.say).toMatch(/say visits_answer as written/);
+    expect(out.results[0]!.data.say).toBeUndefined();
 
     const es = await w.call(null, { clinic, channel: 'web' });
     es.caller('¿Qué tipo de citas tienen?');

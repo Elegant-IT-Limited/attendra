@@ -17,7 +17,7 @@ turns:
   - caller: Sí, por favor.
     reply: "Biscuit quedó reservado para {booked}."
     delegate:
-      - commit_pending: {}
+      - commit_pending: { caller_answer: "yes" }
 expect:
   outcome: booked
   bookings_created: 1

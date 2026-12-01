@@ -24,7 +24,7 @@ turns:
   - caller: Yes.
     reply: "Done, Biscuit's visit is moved to {booked}. I'll text you the new time."
     delegate:
-      - commit_pending: {}
+      - commit_pending: { caller_answer: "yes" }
 expect:
   outcome: rescheduled
   verified: true

@@ -11,7 +11,7 @@ turns:
   - caller: Hmm, maybe, let me think.
     reply: "No problem, I haven't booked anything yet. Would you like me to hold that time for you?"
     delegate:
-      - commit_pending: {}
+      - commit_pending: { caller_answer: "unclear" }
   - caller: Sorry, can you say the time again?
     reply: "Of course: {readback}. Shall I book it?"
     delegate:
@@ -19,7 +19,7 @@ turns:
   - caller: Yes, book it.
     reply: "You're booked for {booked}. A text confirmation is on its way."
     delegate:
-      - commit_pending: {}
+      - commit_pending: { caller_answer: "yes" }
 expect:
   outcome: booked
   refusals: [no_clear_yes]

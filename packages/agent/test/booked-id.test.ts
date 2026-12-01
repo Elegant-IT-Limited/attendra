@@ -19,7 +19,7 @@ describe('CQ2-VAPI8: commit_pending returns the appointment id it booked', () =>
     await c.delegate([{ tool: 'propose_booking', args: { slot_id: (found.results[0]!.data.slots as { slot_id: string }[])[0]!.slot_id, replaces_appointment_id: null } }]);
     c.readBack('Shall I book it?');
     c.caller('Yes.');
-    const done = await c.delegate([{ tool: 'commit_pending', args: {} }]);
+    const done = await c.delegate([{ tool: 'commit_pending', args: { caller_answer: 'yes' } }]);
     const listed = await c.delegate([{ tool: 'list_appointments', args: {} }]);
     const ids = (listed.results[0]!.data.appointments as { appointment_id: string }[]).map((a) => a.appointment_id);
     expect(done.results[0]!.data.appointment_id).toBeTruthy();

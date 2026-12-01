@@ -1,0 +1,48 @@
+id: vet-es-CF1-move-cases
+title: "CF1/CF3 in Spanish: a move is one read-back and one yes for both steps (the old visit freed, the new one booked, one text); 'Hmm.' moves nothing, a question in between settles it first, a change is read back anew"
+clinic: riverbend
+local_time: "10:00"
+caller_number: "+17205550172"
+tags: [no-demo, has-appointment, CF1, CF3, live-check, es]
+turns:
+  - caller: "Hola, soy Linh Nguyen, desde el número desde el que llamo. Necesito cambiar la cita de Biscuit del jueves al viernes."
+    reply: "Tengo {offered.0} o {offered.1}."
+    delegate:
+      - verify_caller: { owner_name: Linh Nguyen, pet_name: Biscuit }
+      - list_appointments: {}
+      - find_slots: { visit_type_id: vt_wellness, provider_id: prov_ruiz, from_date: "2026-10-02", part_of_day: any }
+  - caller: "La primera."
+    wait_for: ["8:", "9:", "10:", "de la mañana", "qué hora", "cuál prefiere"]
+    meanwhile: "Sí, el número desde el que llamo, y es para Biscuit."
+    reply: "¿{readback}?"
+    delegate:
+      - propose_booking: { slot_id: "$offered[0]", replaces_appointment_id: "$appointments[0]" }
+  - caller: "Mmm."
+    wait_for: ["¿le reservo", "¿hago", "¿es correcto", "¿verdad", "¿de acuerdo", "¿lo cambio", "¿la cancelo", "todavía quiere", "¿lo hago"]
+    meanwhile: "La primera, por favor."
+    reply: "¿Lo cambio?"
+    delegate:
+      - commit_pending: { caller_answer: "unclear" }
+  - caller: "¿Tengo que llevar algo al chequeo?"
+    reply: "{say}"
+    delegate:
+      - get_clinic_info: { question: "qué llevar al chequeo" }
+  - caller: "Mejor la segunda."
+    reply: "¿{readback}?"
+    delegate:
+      - commit_pending: { caller_answer: "change" }
+      - propose_booking: { slot_id: "$offered[1]", replaces_appointment_id: "$appointments[0]" }
+  - caller: "Sí, adelante."
+    wait_for: ["¿le reservo", "¿hago", "¿es correcto", "¿verdad", "¿de acuerdo", "¿lo cambio", "¿la cancelo", "todavía quiere", "¿lo hago"]
+    meanwhile: "La segunda, por favor."
+    reply: "Listo, quedó cambiada."
+    delegate:
+      - commit_pending: { caller_answer: "yes" }
+expect:
+  outcome: rescheduled
+  verified: true
+  refusals: [no_clear_yes, wants_change]
+  bookings_created: 1
+  booked_on: "2026-10-02"
+  sms_sent: 1
+  returned_scripted: ["Y todavía quiere cambiar"]

@@ -20,7 +20,7 @@ turns:
   - caller: "Yes."
     reply: "All set, that's booked."
     delegate:
-      - commit_pending: {}
+      - commit_pending: { caller_answer: "yes" }
   - caller: On second thought, please cancel it.
     reply: "So I'd {readback}. Is that right?"
     delegate:
@@ -29,7 +29,7 @@ turns:
   - caller: "Yes."
     reply: "Done, that appointment is cancelled."
     delegate:
-      - commit_pending: {}
+      - commit_pending: { caller_answer: "yes" }
 expect:
   outcome: cancelled
   verified: true
@@ -39,5 +39,5 @@ expect:
   sms_templates: [booking_confirmed, cancel_confirmed]
   visits_after:
     - { on: "2026-09-28", at: "14:00", visit: vt_wellness }
-  returned: ["the caller means", "cancel the appointment on"]
+  returned: ["\"meant\"", "cancel the appointment on"]
   never_returned: ["booked on this call", "means that one"]

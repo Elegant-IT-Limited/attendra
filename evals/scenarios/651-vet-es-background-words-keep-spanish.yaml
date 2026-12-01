@@ -11,10 +11,15 @@ turns:
   - caller: Okay, okay.
   - caller: Who is it?
   - caller: Perdone. ¿Me puede llamar alguien del equipo por la comida de Biscuit?
+    reply: "{say}"
+    delegate:
+      - create_callback: { reason: "Question about Biscuit's food", callback_number: null, topic: null, caller_answer: "yes" }
+  - caller: "Sí."
     reply: "De acuerdo, se lo paso al equipo y alguien le llamará a este número."
     delegate:
-      - create_callback: { reason: "Question about Biscuit's food", callback_number: null, topic: null }
+      - create_callback: { reason: "Question about Biscuit's food", callback_number: null, topic: null, caller_answer: "yes" }
 expect:
   outcome: task_created
+  refusals: [confirm_action]
   language: es
   returned: ["se lo paso al equipo"]

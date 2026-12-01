@@ -1,0 +1,38 @@
+id: vet-es-CF1-refill-two-at-once
+title: "CF1/CF3 in Spanish: a refill request and a text of the team's answer are read back together and need one yes; a fragment sends nothing, a changed medicine is read back anew, a question in between settles it first"
+clinic: riverbend
+local_time: "10:00"
+caller_number: "+17205550172"
+tags: [no-demo, CF1, CF3, live-check, es]
+turns:
+  - caller: "Hola, soy Linh Nguyen, desde el número desde el que llamo. Biscuit necesita más carprofeno, de la farmacia Main Street."
+    reply: "{say}"
+    delegate:
+      - verify_caller: { owner_name: Linh Nguyen, pet_name: Biscuit }
+      - create_refill_request: { medication: carprofen, pharmacy: Main Street Pharmacy, callback_number: null, text_updates: null }
+  - caller: "Eh..."
+    wait_for: ["¿le reservo", "¿hago", "¿es correcto", "¿verdad", "¿de acuerdo", "¿lo cambio", "¿la cancelo", "todavía quiere", "¿lo hago"]
+    meanwhile: "Sí, el número desde el que llamo, y es para Biscuit."
+    reply: "{say}"
+    delegate:
+      - create_refill_request: { medication: carprofen, pharmacy: Main Street Pharmacy, callback_number: null, text_updates: null, caller_answer: "unclear" }
+  - caller: "Perdón, es su gabapentina, no el carprofeno."
+    reply: "{say}"
+    delegate:
+      - create_refill_request: { medication: gabapentin, pharmacy: Main Street Pharmacy, callback_number: null, text_updates: null, caller_answer: "change" }
+  - caller: "¿A qué hora cierran hoy?"
+    reply: "{say}"
+    delegate:
+      - get_clinic_info: { question: "hora de cierre hoy" }
+  - caller: "Sí."
+    wait_for: ["¿le reservo", "¿hago", "¿es correcto", "¿verdad", "¿de acuerdo", "¿lo cambio", "¿la cancelo", "todavía quiere", "¿lo hago"]
+    meanwhile: "Sí, el número desde el que llamo, y es para Biscuit."
+    reply: "Enviada."
+    delegate:
+      - create_refill_request: { medication: gabapentin, pharmacy: Main Street Pharmacy, callback_number: null, text_updates: null, caller_answer: "yes" }
+expect:
+  outcome: task_created
+  verified: true
+  refusals: [confirm_action, no_clear_yes, confirm_action]
+  requests_created: 1
+  returned_scripted: ["y le aviso por mensaje cuando decidan", "¿Y todavía quiere que envíe la solicitud?"]

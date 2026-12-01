@@ -3,11 +3,15 @@ import { spokenPhone } from '../phones';
 import { clock12, dateParts, wallClock } from './dates';
 import { type Clock, type LanguagePack, type OfferDay, words } from './types';
 
+/** "a, b and c": a list as said, with its last word ("and", "or", "y", "o"). */
+const joinAnd = (xs: string[], and: string) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} ${and} ${xs.at(-1)}`);
 
 const DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
 const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 /** "miércoles 4 de noviembre", without the article: "el" goes before it, or "del" and "al". */
 const fullDay = (date: string) => { const d = dateParts(date); return `${DIAS[d.weekday]} ${d.day} de ${MESES[d.month - 1]}`; };
+// Una fecha de nacimiento: "3 de marzo de 2019".
+const nacimiento = (date: string) => { const d = dateParts(date); return `${d.day} de ${MESES[d.month - 1]} de ${date.slice(0, 4)}`; };
 /** The part of the day as said after a time: "de la mañana" before noon, "del mediodía" at 12:00, "de la tarde" to 19:59, "de la noche" after. */
 const partOfDay = (hour: number, minute: number) => (hour === 12 && minute === 0 ? 'del mediodía' : hour > 0 && hour < 12 ? 'de la mañana' : hour >= 12 && hour < 20 ? 'de la tarde' : 'de la noche');
 /** "5:20", with "a la" before 1 o'clock and "a las" before any other hour. */
@@ -178,6 +182,54 @@ export const es: LanguagePack = {
   },
   // "o" becomes "u" before a name that starts with an o sound: "Max u Oreo"
   whichTime: ({ times }) => `¿Qué hora le viene mejor: ${times.length > 1 ? `${times.slice(0, -1).join(', ')} o ${times.at(-1)}` : times[0]}?`,
+  tool: {
+    notFound: 'No encontré a nadie con esos datos.',
+    recordsPrivacy: 'Por privacidad, solo puedo ver los datos de una mascota cuando la encuentro con el número y el nombre del dueño. Aun así puedo reservar, cambiar o cancelar una cita, o pedir que el equipo le llame.',
+    privateDetails: 'Lo siento, no puedo compartir eso. ¿Quiere que le deje un mensaje al equipo?',
+    callIfEmergency: ({ number }) => `Si es una emergencia, llame al ${number}.`,
+    afterHours: 'Reservamos citas en horario de atención. ¿Quiere que el equipo le llame cuando abramos?',
+    swapBusy: ({ to, from }) => `${to} ya tiene una cita a esa hora, así que no se cambió nada y ${from} la conserva.`,
+    swapFailed: ({ from }) => `No pude cambiarla, así que no se cambió nada: ${from} conserva la cita.`,
+    tooManyAttempts: 'No puedo comprobar más datos en esta llamada. ¿Quiere que recepción le llame?',
+    needsStaff: 'Necesito que un compañero confirme la ficha. ¿Quiere que le llamen?',
+    othersByDesk: 'Recepción puede ayudarle a añadir a los demás. ¿Quiere que le llamen?',
+    guardianName: '¿Y cómo se llama su padre, madre o tutor?',
+    newPatientVisits: ({ visits }) => `Los pacientes nuevos empiezan con ${joinAnd(visits, 'o')}.`,
+    existingPatientVisits: ({ visits }) => `Para un paciente que ya viene tenemos ${joinAnd(visits, 'o')}.`,
+    noSpecialty: ({ specialty, list: l }) => `No tenemos ningún médico para ${specialty}.${l.length ? ` Tenemos ${joinAnd(l, 'y')}.` : ''}`,
+    noGender: ({ gender }) => `No tenemos ${gender === 'female' ? 'una doctora' : 'un doctor'} para esa cita.`,
+    noDetailsByPhone: 'Los detalles de las citas no se dan por teléfono. ¿Quiere que el equipo le llame?',
+    appointmentNotFound: 'No encontré esa cita. ¿Quiere que el equipo le llame?',
+    samePet: ({ pet }) => `Esa cita ya es de ${pet}. ¿Para qué mascota es?`,
+    slotTaken: 'Lo siento, esa hora acaba de ocuparse.',
+    busy: ({ pet }) => `${pet ?? 'Usted'} ya tiene una cita a esa hora.`,
+    textOnlyTo: 'Solo puedo enviar mensajes al número desde el que llama o al número de su ficha.',
+    noCallerNumber: 'No veo el número desde el que llama. ¿Lo envío al número de su ficha?',
+    notTextable: 'Este número no recibe mensajes, así que se lo digo ahora.',
+    textLimit: 'No puedo enviar más mensajes en esta llamada, así que se lo digo ahora.',
+    cantTextThat: 'Eso no lo puedo enviar por mensaje, así que se lo digo ahora.',
+    textNotSent: 'El mensaje no se pudo enviar, así que se lo digo ahora.',
+    petNameQuestion: '¿Cómo se llama su mascota?',
+    whichPetOrNew: '¿Para qué mascota es, o es una mascota nueva?',
+    phoneOnFile: '¿Cuál es el número de teléfono de su ficha, con el código de área?',
+    testCallTransfer: 'Esta es una llamada de prueba, así que no puedo transferirla. En una llamada real le comunicaría ahora.',
+    connecting: 'Le comunico ahora.',
+    callbackNoted: 'Queda anotado: el equipo le llamará.',
+    petAdded: ({ pet }) => `${pet} ya está en nuestra lista de pacientes.`,
+    oldVisitStillOn: 'La nueva hora quedó reservada, pero no pude cancelar la anterior. ¿Quiere que el equipo le llame para arreglarlo?',
+    registerPetReadback: ({ pet, species, age, years, owner }) => `${[pet, species.toLowerCase(), years !== null ? `${years} ${years === 1 ? 'año' : 'años'}` : age, owner ? `a nombre de ${owner}` : null].filter(Boolean).join(', ')}, ¿verdad?`,
+    registerPatientReadback: ({ name, born }) => `${name}, con fecha de nacimiento ${nacimiento(born)}, ¿verdad?`,
+    callbackReadback: ({ number }) => `Le pido al equipo que le devuelva la llamada al ${number ?? 'número desde el que llama'}. ¿De acuerdo?`,
+    refillReadback: ({ pet, medication, texts }) => `Le envío al equipo la solicitud de ${medication}${pet ? ` para ${pet}` : ''}${texts ? ' y le aviso por mensaje cuando decidan; pueden aplicarse tarifas de mensajes y datos' : ''}. ¿De acuerdo?`,
+    stillRegister: ({ pet }) => `¿Y todavía quiere que registre a ${pet}?`,
+    stillCallback: '¿Y todavía quiere que el equipo le devuelva la llamada?',
+    stillRefill: '¿Y todavía quiere que envíe la solicitud?',
+    requestNotSent: 'De acuerdo, no la envío.',
+    shortRegister: ({ pet }) => `¿Agrego a ${pet}?`,
+    shortCallback: '¿Le pido al equipo que le llame?',
+    shortRefill: '¿Envío la solicitud?',
+    notDoneYet: ({ readback }) => (readback ? `Perdón, eso todavía no está hecho. ${readback}` : 'Perdón, eso todavía no está hecho.'),
+  },
   keptAsIs: 'De acuerdo, lo dejo como está.',
   whatToChange: 'Claro, ¿qué le gustaría cambiar?',
   whichPet: ({ names, more }) => {

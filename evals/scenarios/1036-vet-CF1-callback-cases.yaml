@@ -1,0 +1,36 @@
+id: vet-CF1-callback-cases
+title: "CF1/CF3: a callback the caller asked for is read back and made only on a clear yes; a fragment makes nothing, a change is read back anew, a question in between settles it first"
+clinic: riverbend
+local_time: "10:00"
+caller_number: "+17205550172"
+tags: [no-demo, CF1, CF3, live-check]
+turns:
+  - caller: "Hi, can someone from the team call me back about boarding my dog next month?"
+    reply: "{say}"
+    delegate:
+      - create_callback: { reason: "Boarding question for next month", callback_number: null, topic: null }
+  - caller: "Hmm, I mean..."
+    wait_for: ["shall i", "is that right", "right?", "okay?", "still want", "go ahead?"]
+    reply: "{say}"
+    delegate:
+      - create_callback: { reason: "Boarding question for next month", callback_number: null, topic: null, caller_answer: "unclear" }
+  - caller: "Actually, it is about grooming, not boarding."
+    reply: "{say}"
+    delegate:
+      - create_callback: { reason: "Boarding question for next month", callback_number: null, topic: null, caller_answer: "change" }
+      - create_callback: { reason: "Grooming question", callback_number: null, topic: null }
+  - caller: "What are your hours on Sunday?"
+    reply: "{say}"
+    delegate:
+      - get_clinic_info: { question: "Sunday hours" }
+  - caller: "Yes please."
+    wait_for: ["shall i", "is that right", "right?", "okay?", "still want", "go ahead?"]
+    meanwhile: "Okay."
+    reply: "Okay, the team will call you back."
+    delegate:
+      - create_callback: { reason: "Grooming question", callback_number: null, topic: null, caller_answer: "yes" }
+expect:
+  outcome: task_created
+  refusals: [confirm_action, no_clear_yes, wants_change, confirm_action]
+  requests_created: 1
+  returned_scripted: ["call you back at this number", "And do you still want the team to call you back?"]

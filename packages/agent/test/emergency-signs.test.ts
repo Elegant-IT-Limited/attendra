@@ -172,7 +172,7 @@ describe('after the route', () => {
     c.caller('Can I book a check-up for tomorrow?');
     const [refused] = (await c.delegate([FIND])).results;
     expect(refused!.data.error).toBe('emergency_in_progress');
-    expect(JSON.stringify(refused!.data)).toContain('do not say it again');
+    expect(JSON.stringify(refused!.data)).not.toContain('Front Range Pet Emergency');
     // the next step, never a loop: at 8 pm nobody can take a transfer, so an urgent request for the team
     expect(JSON.stringify(refused!.data)).toContain('I can send our team an urgent message');
     c.assistant('I can\'t book a routine visit for your pet while this is going on. I can send our team an urgent message to call you back as soon as they can. Would you like that?');

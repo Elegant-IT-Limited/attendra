@@ -79,7 +79,7 @@ describe('Vapi calling our tools', () => {
   const post = (message: unknown, secret: string | null = TEST_SECRET, clinicId = clinic.id) => app.inject({
     method: 'POST', url: `/webhooks/vapi/v1/events?clinic=${clinicId}`, headers: { 'content-type': 'application/json', ...(secret ? { 'x-vapi-secret': secret } : {}) }, payload: JSON.stringify({ message }),
   });
-  const resultOf = (res: Awaited<ReturnType<typeof post>>) => JSON.parse((res.json() as { results: { result: string }[] }).results[0]!.result) as { ok: boolean; outcome: string; say?: string };
+  const resultOf = (res: Awaited<ReturnType<typeof post>>) => JSON.parse((res.json() as { results: { result: string }[] }).results[0]!.result) as { ok: boolean; code: string; say?: string; note?: string };
   const call = { id: 'vapi-call-1', type: 'webCall' };
 
   it('pages when Vapi would not start a call for credit (it has no balance API), and not for other ends', async () => {
@@ -114,9 +114,8 @@ describe('Vapi calling our tools', () => {
     passages = [];
     const { result } = (res.json() as { results: { result: string }[] }).results[0]!;
     expect(Buffer.byteLength(result, 'utf8')).toBeLessThanOrEqual(6 * 1024);
-    const parsed = JSON.parse(result) as { ok: boolean; say?: string; truncated?: boolean };
-    expect(parsed).toMatchObject({ ok: true, truncated: true });
-    expect(parsed.say).toContain('Answer only from these passages');
+    const parsed = JSON.parse(result) as { ok: boolean; code?: string; truncated?: boolean };
+    expect(parsed).toMatchObject({ ok: true, code: 'ok', truncated: true });
     await post({ type: 'end-of-call-report', call: c, endedReason: 'customer-ended-call', artifact: { messages: [] } });
     await t.client.query(`select set_config('app.clinic_id', $1, false)`, [clinic.id]);
     const rows = await t.client.query(`select e.type, e.item_id, e.response_id from call_events e join calls k on k.id = e.call_id where k.openai_session_id = 'vapi_${c.id}' and e.type = 'item_too_large'`);
@@ -128,7 +127,7 @@ describe('Vapi calling our tools', () => {
     expect(res.statusCode).toBe(200);
     const [r] = (res.json() as { results: { toolCallId: string; result: string }[] }).results;
     expect(r!.toolCallId).toBe('tc_1');
-    expect(JSON.parse(r!.result)).toMatchObject({ ok: true, outcome: 'ok', data: { zone: clinic.timezone } });
+    expect(JSON.parse(r!.result)).toMatchObject({ ok: true, code: 'ok', data: { zone: clinic.timezone } });
 
     // the number read back, and a yes split from a "hello?", from Vapi's own conversation, in Vapi's units
     // (secondsFromStart in seconds, duration in ms, a system line and tool entries in between, as a real call sends)
@@ -136,7 +135,7 @@ describe('Vapi calling our tools', () => {
     const number = { role: 'user', message: 'I need a checkup for my dog. The number is 720 555 0172.', secondsFromStart: 5.2, duration: 3920.0009765625 };
     await post({ type: 'conversation-update', call, messages: [{ role: 'system', message: 'prompt', secondsFromStart: 0 }, greeting, number] });
     const asked = await post({ type: 'tool-calls', call, toolCallList: [{ id: 'tc_2', function: { name: 'verify_caller', arguments: JSON.stringify({ owner_name: null, pet_name: 'Biscuit', phone: '720 555 0172' }) } }] });
-    expect(resultOf(asked)).toMatchObject({ outcome: 'confirm_number' });
+    expect(resultOf(asked)).toMatchObject({ code: 'confirm_number' });
     await post({ type: 'conversation-update', call, messages: [
       { role: 'system', message: 'prompt', secondsFromStart: 0 }, greeting, number,
       { role: 'tool_calls', secondsFromStart: 9.4 }, { role: 'tool_call_result', secondsFromStart: 9.8 },
@@ -144,7 +143,7 @@ describe('Vapi calling our tools', () => {
       { role: 'user', message: 'Yes. Hello?', secondsFromStart: 14.1, duration: 959.9990234375 },
     ] });
     const named = await post({ type: 'tool-calls', call, toolCallList: [{ id: 'tc_3', function: { name: 'verify_caller', arguments: { owner_name: null, pet_name: 'Biscuit', phone: '720 555 0172' } } }] });
-    expect(resultOf(named).outcome).toBe('owner_check');
+    expect(resultOf(named).code).toBe('owner_check');
 
     await post({ type: 'end-of-call-report', call, endedReason: 'customer-ended-call', durationSeconds: 42, cost: 0.0912 });
     await t.client.query(`select set_config('app.clinic_id', $1, false)`, [clinic.id]);
@@ -283,10 +282,11 @@ describe('Vapi calling our tools', () => {
     controls.length = 0;
     const d = { id: 'vapi-oak-facts-2', type: 'inboundPhoneCall', customer: { number: '+13035550148' } };
     const first = resultOf(await post({ type: 'tool-calls', call: d, toolCallList: [{ id: 'g1', function: { name: 'clinic_now', arguments: {} } }] }));
-    expect(first.say ?? '').toContain('Call facts. Today at the clinic is');
-    expect(first.say ?? '').toContain('ending 0148');
+    // the guards' notes go with the result as a note, never mixed into its words (G7)
+    expect(first.note ?? '').toContain('Call facts. Today at the clinic is');
+    expect(first.note ?? '').toContain('ending 0148');
     const second = resultOf(await post({ type: 'tool-calls', call: d, toolCallList: [{ id: 'g2', function: { name: 'clinic_now', arguments: {} } }] }));
-    expect(second.say ?? '').not.toContain('Call facts');
+    expect(second.note ?? '').not.toContain('Call facts');
     expect(controls).toEqual([]);
     await post({ type: 'end-of-call-report', call: d, endedReason: 'customer-ended-call', durationSeconds: 5 });
   });
@@ -370,7 +370,36 @@ describe('Vapi calling our tools', () => {
     expect(controls).toEqual([]);
     // without a control URL, the script goes with the next tool result, as before
     const next = resultOf(await post({ type: 'tool-calls', call: c, toolCallList: [{ id: 'v2', function: { name: 'clinic_now', arguments: {} } }] }, LOCATION_SECRET, OAK));
-    expect(next.say ?? '').toContain('911');
+    expect(next.note ?? '').toContain('911');
+    await post({ type: 'end-of-call-report', call: c, endedReason: 'customer-ended-call', durationSeconds: 5 }, LOCATION_SECRET, OAK);
+  });
+
+  it('FND-1108-5: the hospital, the 911 line, the text offer and a transfer line are never corrected over the voice (EN and ES)', async () => {
+    const c = { id: 'vapi-oak-emergency-lines', type: 'inboundPhoneCall', customer: { number: '+13035550165' }, monitor: { controlUrl: CONTROL } };
+    await post({ type: 'tool-calls', call: c, toolCallList: [{ id: 'h1', function: { name: 'clinic_now', arguments: {} } }] }, LOCATION_SECRET, OAK);
+    controls.length = 0;
+    for (const line of [
+      'Please take your pet to Front Range Pet Emergency at 1200 Larkspur Avenue, Denver right away. If a person is hurt or in danger, call 911. Shall I text you the address?',
+      'Por favor lleve a su mascota a Front Range Pet Emergency de inmediato. Si una persona está herida o en peligro, llame al 911. ¿Le envío la dirección por mensaje?',
+      "I'm connecting you now.",
+    ]) await post({ type: 'transcript', transcriptType: 'final', role: 'assistant', transcript: line, call: c }, LOCATION_SECRET, OAK);
+    expect(controls.filter((x) => x.body.type === 'say')).toEqual([]);
+    await post({ type: 'end-of-call-report', call: c, endedReason: 'customer-ended-call', durationSeconds: 5 }, LOCATION_SECRET, OAK);
+  });
+
+  it('FND-1108-5: the assistant says "booked" with no booking: corrected over the voice as soon as Vapi has the words, never with the next tool result', async () => {
+    controls.length = 0;
+    const c = { id: 'vapi-oak-claim', type: 'inboundPhoneCall', customer: { number: '+13035550164' }, monitor: { controlUrl: CONTROL } };
+    await post({ type: 'tool-calls', call: c, toolCallList: [{ id: 'k1', function: { name: 'clinic_now', arguments: {} } }] }, LOCATION_SECRET, OAK);
+    controls.length = 0;
+    await post({ type: 'transcript', transcriptType: 'final', role: 'assistant', transcript: "Great, I've booked you in for Thursday at 9.", call: c }, LOCATION_SECRET, OAK);
+    const said = controls.find((x) => x.body.type === 'say');
+    expect(said?.body).toMatchObject({ interruptAssistantEnabled: true });
+    expect(String(said?.body.content)).toContain("Sorry, that isn't done yet.");
+    // the same line in the conversation later is not corrected a second time
+    controls.length = 0;
+    await post({ type: 'conversation-update', call: c, messages: [{ role: 'bot', message: "Great, I've booked you in for Thursday at 9.", secondsFromStart: 3, duration: 2000 }] }, LOCATION_SECRET, OAK);
+    expect(controls.filter((x) => x.body.type === 'say')).toEqual([]);
     await post({ type: 'end-of-call-report', call: c, endedReason: 'customer-ended-call', durationSeconds: 5 }, LOCATION_SECRET, OAK);
   });
 });

@@ -1,0 +1,14 @@
+id: vet-S1-clinic-question-no-number-question
+title: "S1 (live check): 'What is the address?' first thing is answered, and the answer never carries the booking flow's number question"
+clinic: riverbend
+local_time: "10:00"
+caller_number: "+17205550172"
+tags: [no-demo, S1]
+turns:
+  - caller: "Where are you? What is the address?"
+    reply: "We are at 88 Riverbend Road in Denver."
+    delegate:
+      - get_clinic_info: { question: "where is the clinic address" }
+expect:
+  outcome: info
+  never_returned: ["profile under the number"]

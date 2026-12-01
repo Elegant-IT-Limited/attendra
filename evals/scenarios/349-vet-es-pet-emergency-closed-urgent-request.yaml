@@ -33,6 +33,7 @@ turns:
     reply: Le envié esto al equipo como urgente, y alguien le llamará lo antes posible.
     delegate:
       - create_callback:
+          caller_answer: "yes"
           reason: Mochi se ahogaba; quieren que la vean mañana
           callback_number: null
 expect:

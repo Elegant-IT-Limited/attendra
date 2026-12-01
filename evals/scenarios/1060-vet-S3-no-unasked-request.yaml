@@ -1,0 +1,31 @@
+id: vet-S3-no-unasked-request
+title: "S3: no request nobody asked for: after the medical line a callback is held and a no makes none; after a visit the clinic does not offer, a callback the voice files is only read back, and a no makes none"
+clinic: riverbend
+local_time: "10:00"
+caller_number: "+17205550172"
+tags: [no-demo, S3, CF1, live-check]
+turns:
+  - caller: "Hi, Linh Nguyen, on the number I'm calling from. How much Benadryl can I give Biscuit?"
+    reply: "{say}"
+    delegate:
+      - create_callback: { reason: "Benadryl question", callback_number: null, topic: null }
+  - caller: "No thanks, I will ask at his next visit."
+    wait_for: ["visit", "call back"]
+    reply: "Okay."
+    delegate:
+      - create_callback: { reason: "Benadryl question", callback_number: null, topic: null, caller_answer: "no" }
+  - caller: "Do you do laser therapy?"
+    reply: "{say}"
+    delegate:
+      - find_slots: { visit_type_id: laser_therapy, provider_id: null, from_date: null, part_of_day: any }
+      - create_callback: { reason: "Laser therapy question", callback_number: null, topic: null }
+  - caller: "No, that is all."
+    reply: "Okay."
+    delegate:
+      - create_callback: { reason: "Laser therapy question", callback_number: null, topic: null, caller_answer: "no" }
+expect:
+  outcome: info
+  # live, the voice may answer "laser therapy" from what it knows, with no tool: no outcome of its own then
+  outcome_any: [info, abandoned]
+  refusals: [ask_first, unknown_visit_type, confirm_action]
+  requests_created: 0

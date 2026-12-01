@@ -1,0 +1,23 @@
+id: vet-S1-settle-first-one-question
+title: "S1 (live check): a refill read back, then a question whose answer asks its own question (a visit the clinic does not offer): one question in the reply: the request waiting is settled first, and the offer gives way"
+clinic: riverbend
+local_time: "10:00"
+caller_number: "+17205550172"
+tags: [no-demo, S1, CF1]
+turns:
+  - caller: "Hi, Linh Nguyen. Biscuit needs a refill of his carprofen, from Main Street Pharmacy."
+    reply: "{say}"
+    delegate:
+      - verify_caller: { owner_name: Linh Nguyen, pet_name: Biscuit }
+      - create_refill_request: { medication: carprofen, pharmacy: Main Street Pharmacy, callback_number: null, text_updates: null }
+  - caller: "Do you also do nail trims?"
+    reply: "{say}"
+    delegate:
+      - find_slots: { visit_type_id: nail_trim, provider_id: null, from_date: null, part_of_day: any }
+expect:
+  outcome: info
+  verified: true
+  refusals: [confirm_action, unknown_visit_type]
+  requests_created: 0
+  returned: ["That isn't something we book here.", "And do you still want me to send the refill request?"]
+  never_returned: ["Would you like one of those"]

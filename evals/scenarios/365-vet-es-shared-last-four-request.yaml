@@ -26,10 +26,11 @@ turns:
     reply: "No encontré una sola ficha con esos datos. Puedo dejar una solicitud para que el equipo la busque y le llame. ¿A qué número?"
     delegate:
       - verify_caller: { owner_name: null, pet_name: Biscuit, phone: null, phone_last4: "0172" }
+  - assistant: "No encontré una sola ficha con esos datos. Puedo dejar una solicitud para que el equipo la busque y le llame. ¿A qué número?"
   - caller: Sí, por favor, al 720 555 0172.
     reply: "De acuerdo, se lo paso al equipo y alguien le llamará al número que me dio."
     delegate:
-      - create_callback: { reason: "Quiere reservar a Biscuit; no se encontró la ficha en la llamada", callback_number: "720 555 0172" }
+      - create_callback: { reason: "Quiere reservar a Biscuit; no se encontró la ficha en la llamada", callback_number: "720 555 0172", caller_answer: "yes" }
 expect:
   outcome: task_created
   verified: false

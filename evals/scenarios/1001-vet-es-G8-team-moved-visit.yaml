@@ -17,7 +17,7 @@ turns:
   - caller: "Sí."
     reply: "Biscuit tiene cita {booked}."
     delegate:
-      - commit_pending: {}
+      - commit_pending: { caller_answer: "yes" }
   - caller: En realidad, ¿puede pasarla a la última hora de ese día?
     reply: "{readback}"
     delegate:
@@ -26,7 +26,7 @@ turns:
     staff: move_visit
     reply: "Esa cita acaba de cambiar en la clínica, así que no se cambió nada. ¿Reviso de nuevo las citas de Biscuit?"
     delegate:
-      - commit_pending: {}
+      - commit_pending: { caller_answer: "yes" }
 expect:
   language: es
   outcome: booked

@@ -12,9 +12,9 @@ turns:
   - caller: Yes, please.
     reply: "I'm texting it to you now."
     delegate:
-      - send_text: { kind: hours, ref: null, to: null }
+      - send_text: { kind: hours, ref: null, to: null, caller_answer: "yes" }
 expect:
   outcome: info
   sms_sent: 1
   sms_templates: [hours]
-  returned: ["ask once, in these words", "Would you like me to text that to the number you're calling from?", "send_text with kind hours"]
+  returned: ["Would you like me to text that to the number you're calling from?", "\"text_offer\""]

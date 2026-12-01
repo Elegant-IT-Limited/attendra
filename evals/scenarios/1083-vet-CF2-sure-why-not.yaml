@@ -1,0 +1,27 @@
+id: vet-CF2-sure-why-not
+title: "CF2 (review): Sure, why not. with a model yes is a yes: it books (a common yes, never a hedge)"
+clinic: riverbend
+local_time: "10:00"
+caller_number: "+17205550172"
+tags: [no-demo, review, CF2]
+turns:
+  - caller: "Hi, Linh Nguyen. Can Biscuit come in Thursday for a sick visit?"
+    reply: "I have {offered.0}, {offered.1} or {offered.2}."
+    delegate:
+      - verify_caller: { owner_name: Linh Nguyen, pet_name: Biscuit }
+      - find_slots: { visit_type_id: vt_sick, provider_id: null, from_date: "2026-10-01", part_of_day: any }
+  - caller: "The first one."
+    reply: "{readback}?"
+    delegate:
+      - propose_booking: { slot_id: "$offered[0]", replaces_appointment_id: null }
+  - caller: "Sure, why not."
+    reply: "{say}"
+    delegate:
+      - commit_pending: { caller_answer: "yes" }
+expect:
+  refusals: []
+  outcome_any: [info, abandoned, booked]
+  outcome: info
+  verified: true
+  bookings_created: 1
+  sms_sent: 1

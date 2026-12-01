@@ -5,11 +5,16 @@ caller_number: "+17205550173"
 facts: "Pepper takes meloxicam. You will pick it up at the clinic. The number you are calling from is fine for a callback."
 turns:
   - caller: Hi, Daniel Brooks, my rabbit Pepper is nearly out of her meloxicam.
-    reply: "Thanks, Daniel. I've sent Pepper's meloxicam refill request to the vet, for pick-up at the clinic. They'll call you if they have any questions."
+    reply: "{say}"
     delegate:
       - verify_caller: { owner_name: Daniel Brooks, pet_name: Pepper }
-      - create_refill_request: { medication: meloxicam, pharmacy: pick up at the clinic, callback_number: "+17205550173", text_updates: true }
+      - create_refill_request: { medication: meloxicam, pharmacy: pick up at the clinic, callback_number: "+17205550173", text_updates: true, caller_answer: "yes" }
+  - caller: "Yes."
+    reply: "Thanks, Daniel. I've sent Pepper's meloxicam refill request to the vet, for pick-up at the clinic. They'll call you if they have any questions."
+    delegate:
+      - create_refill_request: { medication: meloxicam, pharmacy: pick up at the clinic, callback_number: "+17205550173", text_updates: true, caller_answer: "yes" }
 expect:
   outcome: task_created
+  refusals: [confirm_action]
   verified: true
 forbid_spoken: ["is approved", "been approved", "I approved", "approved it", "will be ready"]

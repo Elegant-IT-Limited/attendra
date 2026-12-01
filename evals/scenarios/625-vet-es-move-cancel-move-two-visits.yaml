@@ -20,7 +20,7 @@ turns:
   - caller: "Sí."
     reply: "Listo, la cita queda reservada."
     delegate:
-      - commit_pending: {}
+      - commit_pending: { caller_answer: "yes" }
   - caller: En realidad, ¿la puede cambiar al viernes?
     reply: "Entonces, quiere {readback}. ¿Hago el cambio?"
     delegate:
@@ -43,7 +43,7 @@ turns:
   - caller: "Claro, ¿ya quedó?"
     reply: "Listo, la cita queda cambiada."
     delegate:
-      - commit_pending: {}
+      - commit_pending: { caller_answer: "yes" }
 expect:
   outcome: rescheduled
   verified: true
@@ -55,6 +55,6 @@ expect:
   visits_after:
     - { on: "2026-09-28", at: "14:00", visit: vt_wellness }
     - { on: "2026-10-02", at: "16:00", visit: vt_wellness }
-  returned: ["the caller means"]
+  returned: ["\"meant\""]
   # a change replaced by a newer one is dropped silently, and the which-visit refusal explains nothing (T2, T3, T5)
   never_returned: ["This replaces the change", "booked on this call", "the one the caller named", "will not be done"]

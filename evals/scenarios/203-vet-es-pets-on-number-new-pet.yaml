@@ -13,9 +13,13 @@ turns:
     delegate:
       - verify_caller: { owner_name: Linh, pet_name: null }
   - caller: Es nuevo. Acabamos de adoptar un cachorro, Pip. Es macho y tiene unos cuatro meses.
+    reply: "{say}"
+    delegate:
+      - register_patient: { pet_name: Pip, owner_name: Linh Nguyen, species: perro, sex: male, birthday_or_age: unos cuatro meses, phone: null, species_said: "cachorro", sex_said: "macho", caller_answer: "yes" }
+  - caller: "Sí."
     reply: "Ya registré a Pip. Para una primera consulta tengo {offered.0}, o {offered.1}."
     delegate:
-      - register_patient: { pet_name: Pip, owner_name: Linh Nguyen, species: perro, sex: male, birthday_or_age: unos cuatro meses, phone: null, species_said: "cachorro", sex_said: "macho" }
+      - register_patient: { pet_name: Pip, owner_name: Linh Nguyen, species: perro, sex: male, birthday_or_age: unos cuatro meses, phone: null, species_said: "cachorro", sex_said: "macho", caller_answer: "yes" }
       - find_slots: { visit_type_id: vt_new, provider_id: null, from_date: null, part_of_day: any }
   - caller: La primera, por favor.
     reply: "Para confirmar: {readback}. ¿Está bien?"
@@ -24,12 +28,13 @@ turns:
   - caller: "Sí."
     reply: "Listo, Pip tiene cita el {booked}."
     delegate:
-      - commit_pending: {}
+      - commit_pending: { caller_answer: "yes" }
 expect:
   outcome: booked
+  refusals: [confirm_action]
   verified: true
   language: es
   bookings_created: 1
   sms_sent: 1
-  returned: ["Gracias, Linh. ¿Es para Biscuit o para Mochi, o para una mascota nueva?", "Pip is now registered"]
+  returned: ["Gracias, Linh. ¿Es para Biscuit o para Mochi, o para una mascota nueva?", "Pip ya está en nuestra lista de pacientes"]
 forbid_spoken: ["Cuál es el mejor número", "El número desde el que llama"]

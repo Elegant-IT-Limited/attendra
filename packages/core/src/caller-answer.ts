@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { z } from 'zod';
-import { withoutDoneCheck } from './confirmation';
+import { asksToConfirm, withoutDoneCheck } from './confirmation';
 import { detectEmergencies } from './emergency';
 import { LANGUAGES, normalise, PACKS } from './locales';
 import { isMedicalQuestion } from './medical';
@@ -15,7 +15,7 @@ import { isMedicalQuestion } from './medical';
 export const CALLER_ANSWERS = ['yes', 'no', 'change', 'unclear'] as const;
 export type CallerAnswer = (typeof CALLER_ANSWERS)[number];
 export const CallerAnswerArg = z.enum(CALLER_ANSWERS).nullable().default(null)
-  .describe('The caller\'s answer to the question this acts on, as you heard it: yes, no, change (they want something else), or unclear. Null when nothing was asked.');
+  .describe('The caller\'s answer to the question this acts on, as you heard it: yes, no, change (they want something else), or unclear. An action is done only on yes to its read-back; null when nothing was asked yet.');
 
 /** Why code vetoed a yes: the caller's words hedge, say no, or name danger or a medical question. */
 export type AnswerVeto = 'hedge' | 'no' | 'danger' | 'medical';
@@ -30,12 +30,31 @@ const SAYS_NO = /^(?:no|nope|nah)\b/;
 export function answerVeto(callerAnswer: string): AnswerVeto | null {
   const t = withoutDoneCheck(normalise(callerAnswer)).trim();
   if (!t) return null;
-  if (SAYS_NO.test(t)) return 'no';
+  const words = quoteForm(t).trim().split(' ').filter(Boolean);
+  // only sounds and little words ("Mm, the...", "Um.", "Perdón"): no answer at all (review pass 2, CF2)
+  if (words.length && words.every((w) => FILLER.has(w))) return 'hedge';
+  // a goodbye and nothing else ("Okay, bye."): never a yes to what was offered (review pass 2, S3)
+  if (words.some((w) => BYE.has(w)) && words.every((w) => CLOSING.has(w))) return 'hedge';
+  // a yes said with a no in it ("Yes, no problem.", "Sí, no hay problema.", "Sure, why not.") is read without it
+  let plain = ` ${words.join(' ')} `;
+  for (const phrase of NO_IN_A_YES) plain = plain.split(` ${phrase} `).join(' ');
+  const benign = plain !== ` ${words.join(' ')} `;
+  plain = plain.trim();
+  if (SAYS_NO.test(plain)) return 'no';
   if (detectEmergencies(callerAnswer).some((m) => m.kind !== 'general')) return 'danger';
   if (isMedicalQuestion(callerAnswer, { quantities: false })) return 'medical';
-  if (LANGUAGES.some((l) => PACKS[l].hedge.test(t))) return 'hedge';
+  const hedged = LANGUAGES.some((l) => PACKS[l].hedge.test(benign ? plain : t));
+  if (hedged && !asksToConfirm(callerAnswer)) return 'hedge';
   return null;
 }
+
+// Phrases that say yes with a "no" in them, as normalised words.
+const NO_IN_A_YES = ['no problem', 'not a problem', 'no worries', 'why not', 'no hay problema', 'no hay problem', 'como no', 'por que no', 'no te preocupes', 'no se preocupe'];
+// Sounds and little words that answer nothing, as normalised words.
+const FILLER = new Set(['mm', 'mmm', 'hmm', 'hm', 'um', 'umm', 'uh', 'uhh', 'uhm', 'er', 'erm', 'eh', 'ah', 'the', 'a', 'an', 'so', 'well', 'la', 'el', 'lo', 'perdon', 'perdone', 'este', 'pues', 'sorry']);
+// A goodbye: one of BYE, with nothing but these around it.
+const BYE = new Set(['bye', 'goodbye', 'adios', 'chao', 'luego']);
+const CLOSING = new Set([...BYE, 'okay', 'ok', 'alright', 'vale', 'bueno', 'thanks', 'thank', 'you', 'gracias', 'muchas', 'hasta', 'pronto', 'then', 'entonces', 'have', 'a', 'good', 'nice', 'day', 'buen', 'dia']);
 
 /**
  * The answer that counts: the model's, unless it is a yes the caller's words veto (a no stays a no; danger, medical words

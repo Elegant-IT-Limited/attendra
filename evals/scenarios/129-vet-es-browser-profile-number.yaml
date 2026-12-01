@@ -12,9 +12,13 @@ turns:
     delegate:
       - register_patient: { pet_name: Waffles, owner_name: Ray Chen, species: perro, sex: male, birthday_or_age: tres años, phone: null, species_said: "perro", sex_said: "macho" }
   - caller: Es el 720 555 0196.
+    reply: "{say}"
+    delegate:
+      - register_patient: { pet_name: Waffles, owner_name: Ray Chen, species: perro, sex: male, birthday_or_age: tres años, phone: "720 555 0196", species_said: "perro", sex_said: "macho", caller_answer: "yes" }
+  - caller: "Sí."
     reply: "Waffles ya está registrado. Para una primera consulta tengo {offered.0}, o {offered.1}."
     delegate:
-      - register_patient: { pet_name: Waffles, owner_name: Ray Chen, species: perro, sex: male, birthday_or_age: tres años, phone: "720 555 0196", species_said: "perro", sex_said: "macho" }
+      - register_patient: { pet_name: Waffles, owner_name: Ray Chen, species: perro, sex: male, birthday_or_age: tres años, phone: "720 555 0196", species_said: "perro", sex_said: "macho", caller_answer: "yes" }
       - find_slots: { visit_type_id: vt_new, provider_id: null, from_date: null, part_of_day: any }
   - caller: La primera.
     reply: "Para confirmar: {readback}. ¿Es correcto?"
@@ -23,11 +27,11 @@ turns:
   - caller: Sí.
     reply: "Listo. Waffles tiene cita {booked}."
     delegate:
-      - commit_pending: {}
+      - commit_pending: { caller_answer: "yes" }
 expect:
   outcome: booked
   verified: true
-  refusals: [phone_required]
+  refusals: [phone_required, confirm_action]
   bookings_created: 1
   sms_sent: 0
   language: es

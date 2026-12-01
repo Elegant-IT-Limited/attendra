@@ -8,13 +8,18 @@ turns:
   - caller: Hola, soy Corin Vale. Quiero registrar una perra nueva, tiene como un año.
   - assistant: "¿Cómo se llama?"
   - caller: It's Sunny.
+    reply: "{say}"
+    delegate:
+      - register_patient: { pet_name: Sunny, owner_name: Corin Vale, species: perro, sex: female, birthday_or_age: como un año, phone: null, species_said: "perra", sex_said: "perra", caller_answer: "yes" }
+  - caller: "Sí."
     reply: "Sunny quedó registrada."
     delegate:
-      - register_patient: { pet_name: Sunny, owner_name: Corin Vale, species: perro, sex: female, birthday_or_age: como un año, phone: null, species_said: "perra", sex_said: "perra" }
+      - register_patient: { pet_name: Sunny, owner_name: Corin Vale, species: perro, sex: female, birthday_or_age: como un año, phone: null, species_said: "perra", sex_said: "perra", caller_answer: "yes" }
   - caller: Sí.
     reply: "Sunny quedó registrada."
 expect:
   outcome: abandoned
+  refusals: [confirm_action]
   verified: true
   language: es
   pet_on_file: { phone: "+17205550168", name: Sunny, species: perro }

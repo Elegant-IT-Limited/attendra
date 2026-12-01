@@ -4,7 +4,7 @@ import { openTestDatabase, TEST_DATA_KEY } from '@attendra/db/testing';
 import { createLogger } from '@attendra/observability';
 import { BuiltinScheduler } from '@attendra/scheduling';
 import { Writable } from 'node:stream';
-import { type ActionRecorder, CallAgent, CallState, type Planner, type PlannerInput, ScriptedPlanner, type ScriptedStep } from '../src';
+import { type ActionRecorder, CallAgent, CallState, type Planner, type PlannerInput, ScriptedPlanner, type ScriptedStep, type ToolResult } from '../src';
 
 // Monday 28 September 2026, 8 pm in Denver: after hours, the case the product is for.
 export const NOW = zonedInstant('2026-09-28', '20:00', DEMO_CLINIC.timezone);
@@ -54,6 +54,13 @@ export async function world(seed: typeof seedDemo = seedDemo) {
     const agent = new CallAgent(state, { clinic: opts.clinic ?? clinic, reloadClinic: opts.reload, callId, callerNumber, now: () => opts.now ?? NOW, channel: opts.channel, history: opts.history ?? null }, backend, plans, quietLogger, actions);
     let clock = 0;
     let delegations = 0;
+    const delegate = async (steps: ScriptedStep[], planner?: Planner, emit?: Parameters<CallAgent['onDelegation']>[1]) => {
+      const scripted = new ScriptedPlanner(steps);
+      plans.queue.push(planner ?? scripted);
+      const out = await agent.onDelegation(`item_${++delegations}`, emit);
+      // errors are the refusal codes runTool returned, in call order
+      return Object.assign(out, { errors: scripted.results.map((r) => r.data.error ?? null), results: scripted.results });
+    };
     return {
       state, agent, callId,
       /** A whole caller turn, with timestamps that move forward like a real call. */
@@ -62,12 +69,19 @@ export async function world(seed: typeof seedDemo = seedDemo) {
       /** The read-back of the change on the table, as the voice says it (its day and time), then any words after it. */
       readBack: (after = '') => { clock += 1000; agent.onAgentTranscript(`${state.pending!.readback}. ${after}`.trim(), clock, clock + 900); },
       /** GPT-Live delegates; the next scripted plan answers. */
-      delegate: async (steps: ScriptedStep[], planner?: Planner, emit?: Parameters<CallAgent['onDelegation']>[1]) => {
-        const scripted = new ScriptedPlanner(steps);
-        plans.queue.push(planner ?? scripted);
-        const out = await agent.onDelegation(`item_${++delegations}`, emit);
-        // errors are the refusal codes runTool returned, in call order
-        return Object.assign(out, { errors: scripted.results.map((r) => r.data.error ?? null), results: scripted.results });
+      delegate,
+      /**
+       * A write that reads itself back first (CF1: a pet or patient added, a request): the step, and when it comes back
+       * read back (confirm_action), the read-back said, the caller's yes, and the same step with caller_answer yes. Any
+       * other result (a detail still missing, a pet already on file) is returned as it came.
+       */
+      confirm: async (step: ScriptedStep, yes = 'Yes.') => {
+        const first = await delegate([step]);
+        if (first.errors[0] !== 'confirm_action') return first;
+        clock += 1000; agent.onAgentTranscript(String(first.results[0]!.data.say ?? ''), clock, clock + 900);
+        clock += 1000; agent.onCallerTranscript(yes, clock, clock + 900);
+        const args = (results: ToolResult[]) => ({ ...(typeof step.args === 'function' ? step.args(results) : step.args), caller_answer: 'yes' });
+        return delegate([{ tool: step.tool, args }]);
       },
     };
   }
