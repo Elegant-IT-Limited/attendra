@@ -37,4 +37,4 @@ expect:
   refusals: [unknown_visit_type]
   bookings_created: 1
   sms_sent: 2
-  returned: ["And do you still want me to cancel the appointment"]
+  returned: ["And do you still want me to cancel Biscuit's sick visit"]

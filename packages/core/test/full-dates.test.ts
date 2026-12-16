@@ -89,17 +89,17 @@ describe('offerTimes', () => {
   });
 });
 
-describe('dayShift', () => {
+describe('dayShift (QA-1202-6: said once, the read-back has the day)', () => {
   const was = at('2026-11-04', '17:20');
   it.each([
     ['2026-11-04', null, null],
-    ['2026-11-05', "that's the next day, Thursday, November 5", 'es el día siguiente, el jueves 5 de noviembre'],
-    ['2026-11-03', "that's the day before, Tuesday, November 3", 'es el día anterior, el martes 3 de noviembre'],
-    ['2026-11-06', "that's two days later, Friday, November 6", 'es dos días después, el viernes 6 de noviembre'],
-    ['2026-11-02', "that's two days earlier, Monday, November 2", 'es dos días antes, el lunes 2 de noviembre'],
-    ['2026-11-11', "that's one week later, Wednesday, November 11", 'es una semana después, el miércoles 11 de noviembre'],
-    ['2026-11-18', "that's two weeks later, Wednesday, November 18", 'es dos semanas después, el miércoles 18 de noviembre'],
-    ['2026-11-13', "that's a different day, Friday, November 13", 'es otro día, el viernes 13 de noviembre'],
+    ['2026-11-05', "that's the next day", 'es el día siguiente'],
+    ['2026-11-03', "that's the day before", 'es el día anterior'],
+    ['2026-11-06', "that's two days later", 'es dos días después'],
+    ['2026-11-02', "that's two days earlier", 'es dos días antes'],
+    ['2026-11-11', "that's one week later", 'es una semana después'],
+    ['2026-11-18', "that's two weeks later", 'es dos semanas después'],
+    ['2026-11-13', "that's 9 days later", 'es 9 días después'],
   ])('to %s', (date, en, es) => {
     expect(dayShift(was, at(date, '16:40'), TZ, 'en')).toBe(en);
     expect(dayShift(was, at(date, '16:40'), TZ, 'es')).toBe(es);

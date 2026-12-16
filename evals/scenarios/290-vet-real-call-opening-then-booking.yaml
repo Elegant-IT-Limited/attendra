@@ -44,7 +44,7 @@ turns:
   - caller: Yes, that one.
     reply: "{readback}"
     delegate:
-      - propose_booking: { slot_id: "$offered[2]", replaces_appointment_id: null }
+      - propose_booking: { slot_id: "$offered[0]", replaces_appointment_id: null }
   - caller: "Yes."
     reply: "Done, it's moved."
     delegate:

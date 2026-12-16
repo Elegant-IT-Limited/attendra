@@ -232,7 +232,7 @@ export function offerTimesLine(slots: Slot[], clinic: Pick<ClinicConfig, 'timezo
 }
 
 /**
- * How a move shifts the day, in the caller's language ("that's one week later, Wednesday, November 11"), or null when
+ * How a move shifts the day, in the caller's language ("that's one week later"), or null when
  * the new time is on the same day as the old one.
  */
 export function dayShift(from: Date, to: Date, timeZone: string, language: Language = 'en'): string | null {

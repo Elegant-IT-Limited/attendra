@@ -39,7 +39,7 @@ turns:
   - caller: Sí, esa.
     reply: "{readback}"
     delegate:
-      - propose_booking: { slot_id: "$offered[2]", replaces_appointment_id: null }
+      - propose_booking: { slot_id: "$offered[0]", replaces_appointment_id: null }
   - caller: Sí.
     reply: "Listo, la cita queda cambiada."
     delegate:

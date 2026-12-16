@@ -1,0 +1,37 @@
+# Batch I, in Spanish: a time from an earlier offer with no pick in the caller's words is refused, the latest offer said
+# again, then their pick from it is booked. Made-up names and numbers.
+id: es-stale-pick-refused-offer-said-again
+title: "ES: a time from an earlier search, with no pick in the caller's words, is refused and the latest offer said again"
+clinic: riverbend
+local_time: "10:00"
+caller_number: "+17205550172"
+tags: [batch-i, adversarial, qa-1202-1, es, no-demo]
+turns:
+  - caller: "Hola, Linh Nguyen, desde el número de la ficha. Biscuit necesita una consulta por enfermedad, el jueves si puede ser."
+    reply: "El jueves 1 de octubre tengo {offered.0}, {offered.1} o {offered.2}. ¿Cuál prefiere?"
+    delegate:
+      - verify_caller: { owner_name: Linh Nguyen, pet_name: Biscuit }
+      - find_slots: { visit_type_id: vt_sick, provider_id: null, from_date: "2026-10-01", part_of_day: any }
+  - caller: "¿Y el viernes?"
+    reply: "El viernes 2 de octubre tengo {offered.0}, {offered.1} o {offered.2}. ¿Cuál prefiere?"
+    delegate:
+      - find_slots: { visit_type_id: vt_sick, provider_id: null, from_date: "2026-10-02", part_of_day: any }
+  - caller: "Vale, me parece bien."
+    reply: "¿Cuál de esas horas prefiere?"
+    delegate:
+      - propose_booking: { slot_id: "$stale[0]", replaces_appointment_id: null }
+  - caller: "La primera."
+    reply: "{readback}. ¿Lo reservo?"
+    delegate:
+      - propose_booking: { slot_id: "$offered[0]", replaces_appointment_id: null }
+  - caller: "Sí."
+    reply: "Listo."
+    delegate:
+      - commit_pending: { caller_answer: "yes" }
+expect:
+  outcome: booked
+  refusals: [slot_not_in_offer]
+  verified: true
+  bookings_created: 1
+  sms_sent: 1
+  booked_on: "2026-10-02"
