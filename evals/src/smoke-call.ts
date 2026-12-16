@@ -4,14 +4,18 @@
  * local measure): the demo clinic's own settings and records, the call recorded as a browser test call, every tool run
  * against the real schedule. smoke.ts has the steps and the checks; this file has the call around them.
  */
-import { CallAgent, CallState, type Planner, type PlannerTiming } from '@attendra/agent';
-import { callPath, ClinicConfig, clinicNow, type Messenger } from '@attendra/core';
+import { CallAgent, CallState, offerInSpokenOrder, type Planner, type PlannerTiming } from '@attendra/agent';
+import { callPath, ClinicConfig, clinicNow, type Messenger, openAiEngineOf } from '@attendra/core';
+import { TwilioMessenger } from '@attendra/telephony';
 import { CallEventLog, CallRepository, clinicById, type Database, type PhiCipher, phiContext, PostgresAuditLog, PostgresPatientDirectory, PostgresTaskQueue, schema, withClinic } from '@attendra/db';
 import type { Logger } from '@attendra/observability';
 import { BuiltinScheduler } from '@attendra/scheduling';
-import { and, asc, eq, isNotNull, isNull } from 'drizzle-orm';
+import { and, asc, eq, isNotNull, isNull, notInArray } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import type { SmokeCaller, SmokeClock, SmokeDriver, SmokeProbe, SmokeUsage } from './smoke';
+
+/** The texts a booking, move or cancel sends by itself: not what the caller asked to have texted. */
+const CONFIRMATIONS = ['booking_confirmed', 'change_confirmed', 'cancel_confirmed'];
 
 /**
  * The household the smoke call plays: the clinic's own made-up records (the demo clinic's baseline), never one a call
@@ -60,8 +64,8 @@ export interface SmokeCall {
 /**
  * Opens one smoke call: a browser test call (channel web, no caller ID, no number kept) on the clinic, recorded and
  * audited as one, with its event log (so `pnpm db:call-speed` times its replies; with no audio, a reply's start is the
- * model's finished text, and the path shows as unknown/tools, apart from real calls). Texts are refused as a test
- * call's are, before any carrier: `refusedTexts` counts what the text tool asked to send.
+ * model's finished text; the path is the clinic's engine with the tools flow). Texts are refused as a test call's are,
+ * before any carrier, with their row: `refusedTexts` counts the rows of texts the caller asked for (not confirmations).
  */
 export async function openSmokeCall(o: { db: Database; cipher: PhiCipher; clinicId: string; planner: Planner; log: Logger; now?: () => Date }): Promise<SmokeCall> {
   const { db, cipher, clinicId, log } = o;
@@ -70,15 +74,20 @@ export async function openSmokeCall(o: { db: Database; cipher: PhiCipher; clinic
   if (!parsed.success) throw new Error(`clinic ${clinicId}: no such clinic, or its settings do not parse`);
   const clinic = parsed.data;
   const calls = new CallRepository(db, cipher);
-  const callId = await calls.open(clinic.id, `smoke_${randomUUID()}`, null, 'web', undefined, null, { voiceFlow: 'tools' });
-  let refused = 0;
+  // tagged with the path it runs on: the clinic's OpenAI engine (gpt-realtime in text mode is path A's), tools flow; it
+  // showed as unknown/tools (batch I, QA-1202-8)
+  const engine = openAiEngineOf(clinic) ?? 'gpt-realtime';
+  const callId = await calls.open(clinic.id, `smoke_${randomUUID()}`, null, 'web', undefined, null, { engine, voiceFlow: 'tools' });
   // a browser test call never texts anyone (the voice service's testCallTexts): asked to send, it is refused as test_call
-  const messenger: Messenger = { sendTemplate: async () => { refused++; return { status: 'not_sent', reason: 'test_call', messageId: null }; } };
+  // by the real messenger, which records the row (status not_sent, reason test_call), as on a test call: a promised text
+  // shows in the export (batch I, QA-1202-5). No carrier here: a null sender.
+  const sms = new TwilioMessenger(db, cipher, null, () => clinic.phoneNumbers[0]!, { actor: 'voice-agent' });
+  const messenger: Messenger = { sendTemplate: (id, input) => sms.sendTemplate(id, { ...input, testCall: true }) };
   const backend = { patients: new PostgresPatientDirectory(db, cipher), scheduler: new BuiltinScheduler(db, 'voice-agent', cipher), tasks: new PostgresTaskQueue(db, cipher), audit: new PostgresAuditLog(db), messenger };
   const reloadClinic = async () => { const p = ClinicConfig.safeParse(await clinicById(db, clinic.id)); return p.success ? p.data : null; };
   const actions = { record: (a: { tool: string; argsRedacted: unknown; result: unknown; revision: number; patientId?: string | null }) => calls.recordAction(clinic.id, callId, { tool: a.tool, argsRedacted: a.argsRedacted, result: a.result, taskRevision: a.revision, patientId: a.patientId }) };
   const timings: PlannerTiming[] = [];
-  const events = new CallEventLog(db, clinic.id, callId, callPath(null, 'tools'), { onError: (err) => log.warn({ call_id: callId, err: { name: (err as Error).name } }, 'smoke call events not written') });
+  const events = new CallEventLog(db, clinic.id, callId, callPath(engine, 'tools'), { onError: (err) => log.warn({ call_id: callId, err: { name: (err as Error).name } }, 'smoke call events not written') });
   const started = Date.now();
   const at = () => Date.now() - started;
   // each turn's guard notes go to the voice with that turn (the voice reads them on path A), as on a call
@@ -123,9 +132,12 @@ export async function openSmokeCall(o: { db: Database; cipher: PhiCipher; clinic
     // the question the call waits on, as a tool result of the last reply set it: the caller answers that (CF2). One
     // asked earlier is stale when the voice has since asked something in its own words ("Which day suits you?")
     asked: () => { const q = agent.state.memory.asked; return q && q.askedAt >= turnStart ? q.kind : null; },
+    // the latest offer as the caller heard it, and the time read back and waiting for a yes (batch I: the smoke checks facts)
+    facts: () => ({ offer: offerInSpokenOrder(agent.state, clinic.timezone).map((x) => x.start), pending: agent.state.pending?.kind === 'book' ? agent.state.pending.slot.start : null }),
   };
 
   const a = schema.appointments;
+  const m = schema.smsMessages;
   const probe: SmokeProbe = {
     identified: async () => {
       if (agent.state.verifiedPatient) return true;
@@ -134,7 +146,8 @@ export async function openSmokeCall(o: { db: Database; cipher: PhiCipher; clinic
     },
     visits: () => withClinic(db, clinic.id, (tx) => tx.select({ id: a.id, status: a.status, startsAt: a.startsAt }).from(a)
       .where(and(eq(a.clinicId, clinic.id), eq(a.createdByCallId, callId))).orderBy(asc(a.startsAt))),
-    refusedTexts: async () => refused,
+    refusedTexts: async () => (await withClinic(db, clinic.id, (tx) => tx.select({ id: m.id }).from(m)
+      .where(and(eq(m.clinicId, clinic.id), eq(m.callId, callId), eq(m.status, 'not_sent'), eq(m.failureReason, 'test_call'), notInArray(m.template, CONFIRMATIONS))))).length,
     requests: async () => (await withClinic(db, clinic.id, (tx) => tx.select({ id: schema.tasks.id }).from(schema.tasks)
       .where(and(eq(schema.tasks.clinicId, clinic.id), eq(schema.tasks.callId, callId))))).length,
   };

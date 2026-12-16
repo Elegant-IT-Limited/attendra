@@ -20,6 +20,7 @@
     "@attendra/knowledge": "workspace:*",
     "@attendra/observability": "workspace:*",
     "@attendra/scheduling": "workspace:*",
+    "@attendra/telephony": "workspace:*",
     "@attendra/voice": "workspace:*",
     "@attendra/voice-engine": "workspace:*",
     "@electric-sql/pglite": "0.5.10",
