@@ -180,16 +180,29 @@ async function fakeBrowserCall(page: Page, maxSeconds: number, engine: 'gpt-live
   await page.route('**/api/v1/clinics/*/test-calls/*/end', (r) => r.fulfill({ status: 202, json: { ending: true } }));
 }
 
-test('End on a Realtime call asks our API to end it while the line is open, then closes the line, and never sends session.close', async ({ browser }) => {
+test('FLK-7: End on a Realtime call asks our API to end it while the line is open, then closes the line, and never sends session.close', async ({ browser }) => {
   test.slow();
   const page = await openAs(browser, 'frontdesk', async (p) => { await testCallsOn(p); await fakeBrowserCall(p, 600, 'realtime'); });
   const clinic = new URL(page.url()).pathname.split('/')[2]!;
   // the end request is answered a moment later; the line must still be open when it is asked (2026-11-11: the page closed
   // the line first, and our hang-up found no session)
-  const ends: boolean[] = [];
+  // the line's state is read in the page as the end request is sent, not by a round trip from the test once it has
+  // arrived: under a loaded full run that round trip came after the line had closed (FLK-7)
+  const atSend = () => {
+    const w = window as unknown as { __peerClosed: boolean; __endsAtSend?: boolean[]; __fetchWrapped?: boolean };
+    if (w.__fetchWrapped) return;
+    w.__fetchWrapped = true;
+    w.__endsAtSend = [];
+    const send = window.fetch.bind(window);
+    window.fetch = (input, init) => {
+      if (/\/test-calls\/[^/]+\/end$/.test(String(input instanceof Request ? input.url : input))) w.__endsAtSend!.push(w.__peerClosed);
+      return send(input, init);
+    };
+  };
+  await page.addInitScript(atSend);
+  await page.evaluate(atSend);
   await page.unroute('**/api/v1/clinics/*/test-calls/*/end');
   await page.route('**/api/v1/clinics/*/test-calls/*/end', async (r) => {
-    ends.push(await page.evaluate(() => (window as unknown as { __peerClosed: boolean }).__peerClosed));
     await new Promise((done) => setTimeout(done, 300));
     await r.fulfill({ status: 202, json: { ending: true } });
   });
@@ -199,7 +212,7 @@ test('End on a Realtime call asks our API to end it while the line is open, then
   // the call is over: the page offers another
   await expect(page.getByRole('button', { name: 'Call again' })).toBeVisible();
   // one end request, made while the line was open; the line closed after it; no session.close on a Realtime call
-  expect(ends).toEqual([false]);
+  expect(await page.evaluate(() => (window as unknown as { __endsAtSend: boolean[] }).__endsAtSend)).toEqual([false]);
   expect(await page.evaluate(() => (window as unknown as { __peerClosed: boolean }).__peerClosed)).toBe(true);
   expect(await page.evaluate(() => (window as unknown as { __sent: string[] }).__sent.filter((m) => m.includes('session.close')))).toEqual([]);
 });
