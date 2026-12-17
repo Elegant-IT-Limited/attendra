@@ -35,7 +35,9 @@ describe('CF2: every write refuses without a clear yes to its own read-back', ()
     c.readBack('Shall I book it?');
     c.caller('Yes.');
     const without = await c.delegate([{ tool: 'commit_pending', args: {} }]);
-    expect(without.errors).toEqual(['no_clear_yes']);
+    // nothing is booked, and the voice is told to pass the answer it heard, not to ask again (PAID-1218-2)
+    expect(without.errors).toEqual(['caller_answer_missing']);
+    expect(without.results[0]!.data.say).toBeUndefined();
     expect(c.state.outcome).not.toBe('booked');
     c.caller('Yes.');
     const yes = await c.delegate([{ tool: 'commit_pending', args: { caller_answer: 'yes' } }]);
@@ -55,9 +57,8 @@ describe('CF2: every write refuses without a clear yes to its own read-back', ()
     c.assistant(said(first));
     c.caller('Yes.');
     const without = await c.delegate([{ tool: 'register_patient', args: pixel }]);
-    expect(without.errors).toEqual(['no_clear_yes']);
+    expect(without.errors).toEqual(['caller_answer_missing']);
     expect(await count('patients')).toBe(before);
-    c.assistant(said(without));
     c.caller('Yes, that\'s right.');
     const added = await c.delegate([{ tool: 'register_patient', args: { ...pixel, caller_answer: 'yes' } }]);
     expect(added.errors).toEqual([null]);
@@ -114,6 +115,41 @@ describe('CF2: every write refuses without a clear yes to its own read-back', ()
     const task = (await w.t.owner.execute(sql`select id from tasks where id = ${String(done.results[0]!.data.task_id)}`)).rows[0];
     expect(task).toBeDefined();
     expect([...c.state.refillRequests.values()][0]!.details.texts).toBe('no');
+  });
+
+  it('PAID-1218-3: a yes to a visit read back is never searched again; commit_pending books it; another day asked for still searches', async () => {
+    const friday = { tool: 'find_slots', args: { visit_type_id: 'vt_wellness', provider_id: null, from_date: '2026-10-02', part_of_day: 'any' } } as const;
+    const c = await w.call('+17205550172', { clinic: noTexts });
+    c.caller('Hi, Linh Nguyen. Can Biscuit come in Friday for a wellness exam?');
+    await c.delegate([{ tool: 'verify_caller', args: { owner_name: 'Linh Nguyen', pet_name: 'Biscuit' } }, friday]);
+    c.assistant('I have three times on Friday.');
+    c.caller('The first one.');
+    await c.delegate([{ tool: 'propose_booking', args: () => ({ slot_id: [...c.state.offered.keys()][0]!, replaces_appointment_id: null }) }]);
+    c.readBack('Shall I book it?');
+    c.caller('Yeah, you should book it and send me the text.');
+    const again = await c.delegate([friday]);
+    expect(again.errors).toEqual(['readback_answered']);
+    const yes = await c.delegate([{ tool: 'commit_pending', args: { caller_answer: 'yes' } }]);
+    expect(yes.errors).toEqual([null]);
+    expect(c.state.outcome).toBe('booked');
+    c.caller('Anything on Thursday too?');
+    expect((await c.delegate([{ tool: 'find_slots', args: { ...friday.args, from_date: '2026-10-01' } }])).errors).toEqual([null]);
+  });
+
+  it('PAID-1218-2: a refill read back, then "Yes." with no caller_answer: nothing sent, nothing asked again; passed, it is made', async () => {
+    const c = await w.call('+17205550172', { clinic });
+    c.caller('Hi, Linh Nguyen. My dog Biscuit needs a refill of his carprofen.');
+    await c.delegate([{ tool: 'verify_caller', args: { owner_name: 'Linh Nguyen', pet_name: 'Biscuit' } }]);
+    const args = { medication: 'carprofen', pharmacy: 'pick up at the clinic', callback_number: null, text_updates: null };
+    const first = await c.delegate([{ tool: 'create_refill_request', args }]);
+    c.assistant(said(first));
+    c.caller('Yes.');
+    const without = await c.delegate([{ tool: 'create_refill_request', args }]);
+    expect(without.errors).toEqual(['caller_answer_missing']);
+    expect(c.state.refillRequests.size).toBe(0);
+    const done = await c.delegate([{ tool: 'create_refill_request', args: { ...args, caller_answer: 'yes' } }]);
+    expect(done.errors).toEqual([null]);
+    expect(c.state.refillRequests.size).toBe(1);
   });
 
   it('CF2: send_text after its offer: "Yes." with no caller_answer sends nothing; caller_answer yes sends it', async () => {

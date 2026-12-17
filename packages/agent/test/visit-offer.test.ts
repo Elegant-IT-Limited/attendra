@@ -2,7 +2,7 @@
 import { ClinicConfig, PACKS, RIVERBEND_CLINIC } from '@attendra/core';
 import { seedRiverbend } from '@attendra/db';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { asksWhatVisits, closestVisits, NOT_OFFERED_VISIT, systemPrompt, VISIT_TYPES_RULE, voiceToolDefinitions } from '../src';
+import { asksIfOffered, asksWhatVisits, closestVisits, NOT_OFFERED_VISIT, systemPrompt, VISIT_TYPES_RULE, voiceToolDefinitions } from '../src';
 import { world } from './support';
 
 // 2026-11-16: a caller who asks for a visit the clinic does not offer (grooming, a boarding stay, laser therapy), or
@@ -17,6 +17,14 @@ const clinic = ClinicConfig.parse({ ...RIVERBEND_CLINIC, afterHours: 'book', faq
 const NAMES_EN = ['wellness exam', 'sick visit', 'vaccine appointment', 'new patient exam'];
 
 describe('a visit the clinic does not offer', () => {
+  it('PAID-1218-1: "does Riverbend Animal Hospital offer laser thread therapy?" is the not-offered line too, the clinic named by its own name', async () => {
+    const c = await w.call('+17205550172', { clinic, channel: 'web' });
+    c.caller('Hi, Linh Nguyen, about Biscuit. Do you do laser thread therapy?');
+    const out = await c.delegate([{ tool: 'get_clinic_info', args: { question: 'Does Riverbend Animal Hospital offer laser thread therapy?', date: null } }]);
+    expect(out.results[0]!.data).toMatchObject({ spoken: PACKS.en.spoken.visitNotOffered({ visits: NAMES_EN }) });
+    expect(asksIfOffered('Does the dog need a booster?')).toBe(false);
+  });
+
   it('is said plainly, with the clinic\'s visits and a request offered, the same words on the planner path and the tools path', async () => {
     const planner = await w.call(null, { clinic, channel: 'web' });
     planner.caller('Can I book laser therapy for my dog?');

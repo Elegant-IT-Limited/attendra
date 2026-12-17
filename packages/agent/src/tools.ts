@@ -265,6 +265,9 @@ function writeGate(
   const w = state.confirmWrite!;
   if (at.step === 'ask_again') { w.askedAtMs = state.lastMs(); return { go: false, result: refuse('ask_readback_again', w.readback) }; }
   if (at.answer === 'yes') { state.confirmWrite = null; state.answerUsedMs = state.lastMs(); return { go: true, words: at.words }; }
+  // a plain "yes" with no caller_answer: the voice left it out, it was not unclear. It passes what it heard (owner's confirm
+  // rule: no answer from the voice is never a yes); the read-back is not asked again (paid run 2026-12-18, replay 1205)
+  if (missingAnswer(claimed, at.words)) return { go: false, result: refuse('caller_answer_missing', null) };
   state.confirmWrite = at.answer === 'unclear' ? w : null;
   if (at.answer === 'no') return { go: false, result: onNo() };
   if (at.answer === 'change') return { go: false, result: refuse('wants_change', pack.whatToChange) };
@@ -272,6 +275,8 @@ function writeGate(
   w.askedAtMs = state.lastMs();
   return { go: false, result: refuse('no_clear_yes', w.short, at.words.includes('?') || at.words.includes('¿') ? { answer_first: true } : {}) };
 }
+/** The caller said a plain yes and the voice passed no caller_answer: it is told to pass it, nothing is asked again. */
+const missingAnswer = (claimed: unknown, words: string) => (claimed === null || claimed === undefined) && bareYes(words, LANGUAGES);
 /** The last four digits alone, once the pet's name is known (CB11). */
 const lastFourOnly = (lang: CallState['language'], pet: string) => (lang === 'es'
   ? `¿Cuáles son los últimos cuatro dígitos del número de teléfono de la ficha de ${pet}?`
@@ -1267,6 +1272,15 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
         const line = PACKS[lang].teamBooks({ visit: localName(visitType, lang), notice: visitType.noticeHours ? noticeWords(visitType.noticeHours) : null, related: related ? localName(related, lang) : null });
         return refuse('staff_books', line);
       }
+      // a yes to the visit read back is not a new search: the next step is commit_pending. The model searched again after
+      // "Yeah, you should book it and send me the text", which staged it over and asked again (paid run 2026-12-18, 1202)
+      const read = state.pending;
+      if (read && read.readbackAtMs !== null && state.memory.asked?.kind === 'readback') {
+        const said = state.latestCallerWordsAfter(read.readbackAtMs);
+        if (isClearYes(said, LANGUAGES) && !/\d/.test(said) && !(args.from_date && saysVisitDay(said, zonedInstant(String(args.from_date), '12:00', clinic.timezone), clinic.timezone, ctx.now()))) {
+          return refuse('readback_answered', null);
+        }
+      }
       // a pick from the offer waiting is not a new search: the offer stays. "The first time you said" after "anything
       // Friday?" was searched again for Thursday, the first day asked, which became the offer and was booked (PAID-1217-2)
       const waiting = state.memory.asked;
@@ -1733,6 +1747,7 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
         return { ok: true, data: { changed: false, spoken: pack.keptAsIs } };
       }
       if (judged === 'change') return refuse('wants_change', pack.whatToChange);
+      if (judged !== 'yes' && missingAnswer(args.caller_answer, words)) return refuse('caller_answer_missing', null);
       if (judged !== 'yes') {
         // the medical line came after the read-back and no yes came before the medical question: whatever the caller said
         // since answered the medical offer. The read-back is asked again, and only a yes after it counts (send-back)
@@ -1999,6 +2014,7 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
         const answer = state.answerToTextOffer();
         // the caller's answer as the voice heard it, vetoed by their words; none is no yes (CF2: the same judgement as every write)
         const heard = heardAnswer(args.caller_answer, answer);
+        if (heard !== 'yes' && missingAnswer(args.caller_answer, answer)) return refuse('caller_answer_missing', null);
         // the medical line came after the text offer: a yes since answered it, so the text is asked again first (send-back)
         if (heard !== 'yes' && state.medicalTurnAfter(offer.askedAtMs)) {
           offer.offeredAtMs = state.lastMs();
