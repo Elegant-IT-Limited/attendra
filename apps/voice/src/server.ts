@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { type ActionRecorder, type Backend, CallAgent, CallCache, cachedBackend, CallState, type Planner, warmPatient } from '@attendra/agent';
+import { type ActionRecorder, type Backend, CallAgent, CallCache, cachedBackend, CallState, type Planner, warmNumber, warmPatient } from '@attendra/agent';
 import { type CallEventSink, callPath, ClinicConfig, clinicDay, DEMO_LIMITS, DEMO_TIME_UP, DEMO_WRAP_UP, type DemoLimitCode, demoLimitHit, isDemoClinic, openAiEngineOf, resolveTransfer, VOICE_ENGINES, type VoiceEngineName, type VoiceFlow, vipRoute } from '@attendra/core';
 import { type Alerter, isOpenAiQuotaError, type Logger } from '@attendra/observability';
 import { callerNumber, dialledCandidates, maskedHeaders, type PhoneCallRef, type PhoneLine, SPEND_ALERT_PATH, spendAlertText, trimEnd, twilioCallSid, twilioSignatureValid, twiml } from '@attendra/telephony';
@@ -585,6 +585,7 @@ export function buildServer(deps: VoiceDeps): FastifyInstance {
         // a yes is read across the caller's pieces ("Yes." "Hello, are you there?"), and the pet's visits are read ahead
         agent.state.answersAcrossPieces = true;
         agent.onPatientFound = (patientId) => warmPatient(backend, clinic.id, patientId, now());
+        agent.onNumberReadBack = (phone) => warmNumber(backend, clinic.id, phone, callId);
         // the household on the caller ID, read while the greeting plays: the first identity lookup answers from memory
         void agent.preloadHousehold();
       }

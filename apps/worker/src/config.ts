@@ -11,6 +11,8 @@ const Env = z.object({
   // security. Unset, they run on DATABASE_URL, the owner's, as before. pg-boss stays on DATABASE_URL.
   ATTENDRA_SERVICE_DATABASE_URL: optional(z.string().url()),
   ATTENDRA_DATA_KEY: z.string().min(40, 'ATTENDRA_DATA_KEY must be 32 random bytes, base64'),
+  /** Optional data keys with ids, "kid:base64,...": the first encrypts new values (key rotation, FND-1216-8). */
+  ATTENDRA_DATA_KEYRING: z.string().optional(),
   OPENAI_API_KEY: optional(z.string().min(1)),
   ATTENDRA_SUMMARY_MODEL: z.preprocess(blank, z.string().default('gpt-6-luna')),
   ATTENDRA_EMBEDDING_MODEL: z.preprocess(blank, z.string().default('text-embedding-3-small')),

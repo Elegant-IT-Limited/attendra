@@ -918,7 +918,12 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
   const confirmByText = async (template: 'booking_confirmed' | 'change_confirmed' | 'cancel_confirmed', start: Date, appointmentId: string, visitFacts: { providerId?: string; visitTypeId?: string } = {}, declined = false, from: Date | null = null): Promise<'calling' | 'file' | null> => {
     const patient = state.verifiedPatient;
     const target = confirmationTarget(template);
-    if (declined || !patient?.phone || !target) return null;
+    // a confirmation not sent before it reached the messenger leaves its reason on the call's record (FND-1216-5: "a
+    // text was promised, nothing sent" looked like a bug, with no row and no reason)
+    const skipped = declined ? 'declined' : !patient?.phone ? 'no_number' : !textingOf(clinic).enabled ? 'texting_off'
+      : !target ? 'not_textable' : null;
+    if (skipped) { state.textSkipped = `${template}:${skipped}`; return null; }
+    if (!patient?.phone || !target) return null;
     try {
       const text = await backend.messenger.sendTemplate(clinic.id, {
         to: patient.phone, template, idempotencyKey: key(ctx.callId, template === 'booking_confirmed' ? 'sms' : template, appointmentId), language: lang,
@@ -926,6 +931,7 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
         kind: 'auto', about: { callId: ctx.callId, patientId: patient.id, appointmentId },
       });
       if (text.status === 'not_sent') ctx.log?.info({ call_id: ctx.callId, reason: text.reason }, 'confirmation text not sent; the change stands');
+      if (text.status === 'not_sent') state.textSkipped = `${template}:${text.reason ?? 'not_sent'}`;
       return text.status !== 'not_sent' ? target : null;
     } catch (err) {
       ctx.log?.warn({ call_id: ctx.callId, err }, 'confirmation text failed; the change stands');

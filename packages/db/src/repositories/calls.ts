@@ -292,7 +292,7 @@ export async function callsForDigest(db: Database, since: Date, cipher?: PhiCiph
       const rows = await tx.select({
         id: calls.id, engine: calls.engine, voiceFlow: calls.voiceFlow,
         clinicId: calls.clinicId, channel: calls.channel, outcome: calls.outcome, closeReason: calls.closeReason,
-        firstAudioMs: calls.firstAudioMs, stalls: calls.stalls, answerTimeouts: calls.answerTimeouts, endedAt: calls.endedAt, maxGapMs: calls.maxGapMs,
+        firstAudioMs: calls.firstAudioMs, stalls: calls.stalls, answerTimeouts: calls.answerTimeouts, endedAt: calls.endedAt, maxGapMs: calls.maxGapMs, number: calls.number,
       }).from(calls).where(and(eq(calls.clinicId, clinicId), gte(calls.startedAt, since))).orderBy(asc(calls.startedAt), asc(calls.id)).limit(DAY_CALLS_MAX);
       if (!rows.length) return [];
       const ids = rows.map((r) => r.id);
@@ -307,8 +307,8 @@ export async function callsForDigest(db: Database, since: Date, cipher?: PhiCiph
         for (const s of segs) lines.set(s.callId, [...(lines.get(s.callId) ?? []), cipher.decrypt(s.textEnc, ctx)]);
         if (segs.length) await tx.insert(auditLogs).values({ clinicId, actor: 'worker', action: 'digest.lines.read', entity: 'clinic', entityId: clinicId, counts: { calls: lines.size, lines: segs.length } });
       }
-      return rows.map(({ id, engine, voiceFlow, endedAt, ...r }): DigestCall => ({
-        ...r, ended: endedAt !== null, path: callPath(engine, voiceFlow), events: events.get(id) ?? [], refusals: refusals.get(id) ?? [],
+      return rows.map(({ id, engine, voiceFlow, endedAt, number, ...r }): DigestCall => ({
+        ...r, ended: endedAt !== null, numbered: number !== null, path: callPath(engine, voiceFlow), events: events.get(id) ?? [], refusals: refusals.get(id) ?? [],
         // a call with no assistant line left reads as gone (retention), as the QA export reads it
         agentLines: lines ? (lines.get(id) ?? null) : null,
       }));

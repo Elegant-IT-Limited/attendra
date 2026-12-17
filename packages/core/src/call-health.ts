@@ -73,6 +73,8 @@ export interface DigestCall {
   agentLines?: string[] | null;
   /** The longest wait after the caller spoke, counting a turn held open past its words (calls.max_gap_ms); null when not recorded. */
   maxGapMs?: number | null;
+  /** Whether the call got its readable number (C-12, v65); false when the counter was busy and it was written without one. */
+  numbered?: boolean;
 }
 
 /** One event of a call's log as the digest reads it: its type, when, how many were folded into it, and an error's code. */
@@ -123,6 +125,9 @@ export function dailyDigest(calls: DigestCall[], hours = 24, names: ReadonlyMap<
   ];
   for (const [text, list] of trouble) lines.push(list.length ? `${text} (${where(list)}).` : `${text}.`);
   if (!noAudio.length && !stalled.length && !timedOut.length && !dropped.length) lines.push('No empty lines, stalls, timeouts or drops.');
+  // a call written without its readable number (the counter was busy past 150 ms): rare, never hidden (FND-1216-9)
+  const numberless = calls.filter((c) => c.numbered === false);
+  if (numberless.length) lines.push(`Calls saved without a number (C-…): ${numberless.length} (${where(numberless)}).`);
   lines.push(...eventLines(ended));
   return lines.join('\n');
 }

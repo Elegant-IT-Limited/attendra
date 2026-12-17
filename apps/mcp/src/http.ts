@@ -19,7 +19,7 @@ boss.on('error', (err: Error & { code?: string }) => log.error({ code: err.code 
 await boss.start();
 const events = eventSink(bossQueue(boss));
 const handle = mcpHttpHandler({
-  db, cipher: createPhiCipher(env.ATTENDRA_DATA_KEY), log,
+  db, cipher: createPhiCipher(env.ATTENDRA_DATA_KEY, env.ATTENDRA_DATA_KEYRING), log,
   // behind a proxy, every request comes from the proxy's address: count failures by the client's
   ...(env.TRUST_PROXY ? { addressOf: forwardedAddress } : {}),
   onRequestDone: (clinicId, facts) => events.emit(clinicId, { type: 'request.done', key: String(facts.requestId), data: facts }),

@@ -12,6 +12,8 @@ const Env = z.object({
   PORT: z.preprocess(blank, z.coerce.number().int().min(1).max(65535).default(8080)),
   DATABASE_URL: z.string().url(),
   ATTENDRA_DATA_KEY: z.string().min(40, 'ATTENDRA_DATA_KEY must be 32 random bytes, base64'),
+  /** Optional data keys with ids, "kid:base64,...": the first encrypts new values (key rotation, FND-1216-8). */
+  ATTENDRA_DATA_KEYRING: z.string().optional(),
   OPENAI_API_KEY: z.string().min(1),
   // phone calls need the webhook secret, texts need Twilio; browser test calls need neither
   OPENAI_WEBHOOK_SECRET: optional(z.string().startsWith('whsec_').min(10)),

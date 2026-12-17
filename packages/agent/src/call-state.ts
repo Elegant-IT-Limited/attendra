@@ -138,6 +138,8 @@ export class CallState {
   readonly offered = new Map<string, Slot>();
   /** The latest offer: the slot ids of the last find_slots that offered times. A booking uses one of these only (batch I). */
   offerIds: string[] = [];
+  /** A confirmation text this tool call did not send, as `template:reason`, for the call's action record; taken once. */
+  textSkipped: string | null = null;
   pending: PendingChange | null = null;
   // A new pet or patient, or a request for the team, read back and waiting for the caller's yes (CF1, in confirm.ts).
   confirmWrite: ConfirmWrite | null = null;

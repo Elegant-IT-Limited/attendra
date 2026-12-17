@@ -5,10 +5,11 @@ import { type Database, type FrontDeskRepository, PostgresAuditLog, type Schedul
 import { and, eq } from 'drizzle-orm';
 import { Body, ConflictException, Controller, Get, Headers, HttpCode, Inject, NotFoundException, Param, Post, Put, Query, Res, UnprocessableEntityException } from '@nestjs/common';
 import { ApiBody, ApiConflictResponse, ApiCookieAuth, ApiOkResponse, ApiOperation, ApiParam, ApiQuery, ApiTags, ApiUnprocessableEntityResponse } from '@nestjs/swagger';
+import type { Logger } from '@attendra/observability';
 import type { FastifyReply } from 'fastify';
 import { schemaOf } from '../http/openapi';
 import { CurrentStaff, Requires, type Staff } from '../http/staff.guard';
-import { API_OPTIONS, type ApiOptions, CLOCK, DB, FRONT_DESK, SCHEDULE } from '../http/tokens';
+import { API_OPTIONS, type ApiOptions, CLOCK, DB, FRONT_DESK, LOGGER, SCHEDULE } from '../http/tokens';
 import { issuesOf, ZodPipe } from '../http/zod.pipe';
 import { AssistantChoices, AssistantChoicesQuery, FieldsChange, KeepStrandedQuery, ListChange } from '../contracts';
 import { keeps, strandedBy, strandedConflict } from '../schedule/stranded';
@@ -33,6 +34,7 @@ export class SettingsController {
   constructor(
     @Inject(FRONT_DESK) private readonly desk: FrontDeskRepository, @Inject(API_OPTIONS) private readonly options: ApiOptions, @Inject(DB) private readonly db: Database, @Inject(CLOCK) private readonly now: () => Date,
     @Inject(SCHEDULE) private readonly schedule: ScheduleRepository,
+    @Inject(LOGGER) private readonly log: Logger,
   ) {}
 
   @Get()
@@ -214,6 +216,8 @@ export class SettingsController {
     if (!parsed.success) throw new UnprocessableEntityException({ error: 'invalid_settings', issues: issuesOf(parsed.error) });
     const stored = await this.desk.settingsVersioned(clinicId);
     if (!stored) throw new NotFoundException({ error: 'not_found' });
+    // still saved without If-Match (scripts, older clients), but never unseen: it could overwrite a newer copy (FND-1216-7)
+    if (!ifMatch) this.log.warn({ clinic_id: clinicId, user_id: staff.userId }, 'settings saved without If-Match: a stale copy could overwrite a newer one');
     // a stale copy is a conflict before anything else: its problems may already be fixed in the newer one
     if (expectedVersion !== undefined && stored.version !== expectedVersion) await this.conflict(clinicId, staff.userId);
     const current = ClinicConfig.parse(stored.config);

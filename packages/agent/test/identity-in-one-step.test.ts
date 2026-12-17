@@ -104,3 +104,18 @@ describe('a spoken number misheard, then said again', () => {
     });
   }
 });
+
+// Foundation 2026-12-16 1.4 (speed): the household on a number the caller said is read while its read-back waits for their
+// yes, not after it. The voice service is told the number; nothing from the read is said before the yes.
+describe('FND-1216-4: the number read back starts the household read', () => {
+  it('FND-1216-4: tells the voice service the number at the read-back, and says nothing from the record', async () => {
+    const c = await w.call(OTHER_PHONE, { clinic });
+    const told: string[] = [];
+    c.agent.onNumberReadBack = (phone) => told.push(phone);
+    c.caller('It\'s Carmen Ortiz, my number is 720 555 0174, for Luna.');
+    const out = await c.delegate([verify({ owner: 'Carmen Ortiz', pet: 'Luna', phone: '720 555 0174' })]);
+    expect(out.errors).toEqual(['confirm_number']);
+    expect(told.map((d) => d.slice(-10))).toEqual(['7205550174']);
+    expect(said(out)).not.toMatch(/carmen|ortiz/i);
+  });
+});

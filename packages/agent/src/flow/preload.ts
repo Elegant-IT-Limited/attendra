@@ -99,3 +99,9 @@ export function warmPatient(backend: Backend, clinicId: string, patientId: strin
   void backend.scheduler.upcoming(clinicId, patientId, now).catch(() => undefined);
   void backend.scheduler.history?.(clinicId, patientId, now).catch(() => undefined);
 }
+
+/** While a number the caller said is read back: its pets and household read into the call's cache, never said. */
+export function warmNumber(backend: Backend, clinicId: string, phone: string, callId: string) {
+  void backend.patients.petsOnNumber?.(clinicId, phone, callId).catch(() => undefined);
+  void backend.patients.householdOnNumber?.(clinicId, phone, callId).catch(() => undefined);
+}
