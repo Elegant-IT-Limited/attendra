@@ -20,7 +20,7 @@ import type { CallState } from './call-state';
 import { answerForAsked, answersFromFaqs, asksIfOffered } from './knowledge';
 import { askedVisitWords, asksWhatVisits, bookableVisits, closestVisits, visitChoicesIn, visitSharesTopic } from './visit-offer';
 import { namedIn, asksAboutTraining, asksAboutVets, asksEmergencyHandling, asksWhichVet, offersCallback, requestHeldForPrivacy, saysTextsNotArriving, textsNotArrivingNote, withoutMeaningAsk } from './flow/guards';
-import { pickFromOffer } from './flow/offer-pick';
+import { offerInSpokenOrder, pickedByWords, pickFromOffer } from './flow/offer-pick';
 import { ordinalIn, type UpcomingVisit, visitChangedLine, visitMeant, vetsNamedIn, whichVisitLine, whichVisitShort } from './flow/visit-pick';
 import { outOfScopeLine } from '@attendra/knowledge/scope';
 
@@ -1266,6 +1266,19 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
         const related = relatedBookable(clinic, visitType);
         const line = PACKS[lang].teamBooks({ visit: localName(visitType, lang), notice: visitType.noticeHours ? noticeWords(visitType.noticeHours) : null, related: related ? localName(related, lang) : null });
         return refuse('staff_books', line);
+      }
+      // a pick from the offer waiting is not a new search: the offer stays. "The first time you said" after "anything
+      // Friday?" was searched again for Thursday, the first day asked, which became the offer and was booked (PAID-1217-2)
+      const waiting = state.memory.asked;
+      if (waiting?.kind === 'slot_offer') {
+        const words = state.latestCallerWordsAfter(waiting.askedAt);
+        const offer = offerInSpokenOrder(state, clinic.timezone);
+        const picked = pickedByWords(words, offer, clinic.timezone);
+        const date = args.from_date ? String(args.from_date) : null;
+        const wantsOther = /\b(?:other|another|else|different|instead|later|earlier|next|otr[oa]s?|diferente|en vez|mas tarde|mas temprano|proxim[oa])\b/.test(normalise(words));
+        if (picked && !wantsOther && !(date && (saysVisitDay(words, zonedInstant(date, '12:00', clinic.timezone), clinic.timezone, ctx.now()) || saysDate(words, date)))) {
+          return { ok: true, data: { slots: offer.map((x) => ({ slot_id: x.id, when: when(x.start), provider: nameOf(x.providerId) })), reason: 'picked_from_offer', picked_slot_id: picked.id } };
+        }
       }
       const patient = state.verifiedPatient;
       // a caller who said they (or the pet) are new is looked for with a new patient's visit from the start, so a time they pick still fits once they are added

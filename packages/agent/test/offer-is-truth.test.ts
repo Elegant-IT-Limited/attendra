@@ -44,6 +44,28 @@ describe('batch I: the offer is the truth', () => {
     expect(c.state.pending!.readback).not.toMatch(/October 1\b/);
   });
 
+  it('PAID-1217-2: a search again for the first day, after a pick from the latest offer, keeps the offer and books from it', async () => {
+    const c = await w.call('+17205550172', { clinic });
+    await twoOffers(c, 'Hi, Linh Nguyen, from the number on file. Biscuit needs a sick visit, Thursday if you can.');
+    c.assistant('On Friday, October 2, I have a few times. Which would you like?');
+    c.caller('The first time you said works.');
+    const before = [...latest(c)];
+    // the paid run's model searched Thursday again, then proposed its first time
+    const out = await c.delegate([search('2026-10-01'), { tool: 'find_slots', args: { visit_type_id: 'vt_sick', provider_id: null, from_date: null, part_of_day: 'any' } }, { tool: 'propose_booking', args: () => ({ slot_id: stale(c)[0]!, replaces_appointment_id: null }) }]);
+    expect(out.errors).toEqual([null, null, null]);
+    expect(latest(c)).toEqual(before);
+    expect(day(c)).toBe('2026-10-02');
+    // other times asked for are a new search, as before
+    c.caller('Is there another time at 8:00?');
+    await c.delegate([search('2026-10-05')]);
+    expect(latest(c)).not.toEqual(before);
+    // a day the caller names is a new search, as before
+    c.assistant('I have Friday, October 2, at 8:00 AM. Shall I book it?');
+    c.caller('Actually, the first one on Thursday.');
+    await c.delegate([search('2026-10-01')]);
+    expect(latest(c).every((id) => localDateOf(c.state.offered.get(id)!.start, clinic.timezone) === '2026-10-01')).toBe(true);
+  });
+
   it('QA-1202-1 (ES): "la segunda" picks the second time of the latest offer, whatever id the model hands', async () => {
     const c = await w.call('+17205550172', { clinic });
     await twoOffers(c, 'Hola, Linh Nguyen, desde el número de la ficha. Biscuit necesita una consulta por enfermedad.');

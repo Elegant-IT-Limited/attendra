@@ -131,6 +131,8 @@ export function noteAsked(name: string, before: AskedBefore, result: { ok: boole
     m.asked = ask(state, 'which_pet', name, (data.pets_on_number as unknown[]).map(String));
     return;
   }
+  // the offer kept for a pick from it (PAID-1217-2): the question and the caller's answer to it stay as they were
+  if (name === 'find_slots' && result.ok && data.reason === 'picked_from_offer') return;
   // the times on offer: the caller picks one of these
   if (name === 'find_slots' && result.ok && Array.isArray(data.slots) && data.slots.length) {
     m.asked = ask(state, 'slot_offer', name, (data.slots as { slot_id?: unknown }[]).map((s) => String(s.slot_id)));
