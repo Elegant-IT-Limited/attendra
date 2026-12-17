@@ -25,6 +25,7 @@
     "db:test-call-limit": "pnpm --filter @attendra/db run test-call-limit",
     "db:rehash-lookups": "pnpm --filter @attendra/db run rehash-lookups",
     "db:households": "pnpm --filter @attendra/db run households",
+    "db:batch-f-check": "pnpm --filter @attendra/db run batch-f-check",
     "db:animal-lists": "pnpm --filter @attendra/db run animal-lists",
     "db:normalise-phones": "pnpm --filter @attendra/db run normalise-phones",
     "db:vet-titles": "pnpm --filter @attendra/db run vet-titles",

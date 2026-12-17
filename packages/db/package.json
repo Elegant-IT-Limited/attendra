@@ -27,7 +27,8 @@
     "call-speed": "tsx scripts/call-speed.ts",
     "call-numbers": "tsx scripts/call-numbers.ts",
     "seed-bakeoff": "tsx scripts/seed-bakeoff.ts",
-    "emergency-settings": "tsx scripts/emergency-settings.ts"
+    "emergency-settings": "tsx scripts/emergency-settings.ts",
+    "batch-f-check": "tsx scripts/batch-f-check.ts"
   },
   "dependencies": {
     "@attendra/core": "workspace:*",
