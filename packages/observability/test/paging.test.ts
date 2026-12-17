@@ -63,7 +63,7 @@ describe('paging the P0 alert kinds', () => {
     const warn = vi.fn();
     const quiet = createAlerter({ service: 'api', log: { warn }, pager: null });
     quiet.alert('change_notices_down', 'x');
-    expect(warn).toHaveBeenCalledWith({ alert: `[api] :rotating_light: change_notices_down: x${DO('change_notices_down')} [P0]` }, 'alert (no Slack webhook set)');
+    expect(warn).toHaveBeenCalledWith({ alert: '[api] :rotating_light: change_notices_down: x' }, 'alert (no Slack webhook set)');
     const failing: Pager = { channel: 'test', page: async () => { throw new Error('pager answered 502'); } };
     createAlerter({ service: 'api', log: { warn }, pager: failing }).alert('change_notices_down', 'x');
     await new Promise((r) => setTimeout(r, 0));

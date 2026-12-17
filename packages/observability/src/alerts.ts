@@ -94,6 +94,8 @@ export function createAlerter(o: AlerterOptions): Alerter {
   let appUrl = o.appUrl?.trim();
   while (appUrl?.endsWith('/')) appUrl = appUrl.slice(0, -1);
   if (appUrl && !/^https?:\/\//.test(appUrl)) appUrl = undefined;
+  // a link never carries a sign-in: a PUBLIC_URL with user:password@ is dropped from alerts, not sent on (FND-1216-10)
+  if (appUrl && /^https?:\/\/[^/]*@/.test(appUrl)) appUrl = undefined;
   // per kind: when its window started, repeats counted in it, how many in this window, and the last text and place
   const open = new Map<string, { since: number; more: number; seen: number; last: string; where?: AlertWhere; timer: NodeJS.Timeout | null }>();
   // per P0 kind: when it last paged
@@ -134,9 +136,12 @@ export function createAlerter(o: AlerterOptions): Alerter {
     return link ? ` [P0, runbook: ${link}]` : ' [P0]';
   };
   // `body` is cut to the last 4 digits of any number; `after` (clinic, link, step, tag) is sent as it is
+  // With no webhook, the log gets the alert's own words only, never `after`: its call link is built from PUBLIC_URL, and
+  // a value from the environment is never written to a log (CodeQL #28, js/clear-text-logging; FND-1216-10)
   const send = (body: string, after = '', mention = false) => {
-    const line = `${mention ? `${SLACK_MENTION} ` : ''}${maskNumbers(`[${o.service}] ${body}`)}${after}`;
-    if (!o.webhookUrl) { o.log?.warn({ alert: line }, 'alert (no Slack webhook set)'); return Promise.resolve(); }
+    const own = maskNumbers(`[${o.service}] ${body}`);
+    if (!o.webhookUrl) { o.log?.warn({ alert: own }, 'alert (no Slack webhook set)'); return Promise.resolve(); }
+    const line = `${mention ? `${SLACK_MENTION} ` : ''}${own}${after}`;
     return post(o.webhookUrl, { text: line }).catch((err: unknown) => o.log?.warn({ err: { message: (err as Error).message } }, 'alert not sent'));
   };
   // whether this alert pages: the kind's P0 count reached within the window, and not paged within the cooldown

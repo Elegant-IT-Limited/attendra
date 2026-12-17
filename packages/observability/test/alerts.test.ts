@@ -26,11 +26,29 @@ describe('alerts for the people who run Attendra', () => {
   it('only logs without a webhook, never throws when Slack is down, and cuts every phone number to its last 4 digits', async () => {
     const warn = vi.fn();
     createAlerter({ service: 'worker', log: { warn } }).alert('job_failed', 'x');
-    expect(warn).toHaveBeenCalledWith({ alert: `[worker] :rotating_light: job_failed: x${DO('job_failed')}` }, 'alert (no Slack webhook set)');
+    expect(warn).toHaveBeenCalledWith({ alert: '[worker] :rotating_light: job_failed: x' }, 'alert (no Slack webhook set)');
     const down = createAlerter({ webhookUrl: 'https://hooks.slack.com/services/T/B/x', service: 'worker', log: { warn }, post: async () => { throw new Error('slack answered 500'); } });
     down.note('started');
     await new Promise((r) => setTimeout(r, 0));
     expect(warn).toHaveBeenLastCalledWith({ err: { message: 'slack answered 500' } }, 'alert not sent');
     expect(maskNumbers('from +1 (720) 555-0164 to 7205550160, clinic_6a2b')).toBe('from …0164 to …0160, clinic_6a2b');
+  });
+});
+
+// FND-1216-10 (CodeQL #28, js/clear-text-logging): with no Slack webhook an alert was logged with its call link, built
+// from PUBLIC_URL, a value from the environment. The log now has the alert's own words only, and a link with a sign-in
+// in it is never built at all.
+describe('FND-1216-10: no value from the environment reaches a log through an alert', () => {
+  it('FND-1216-10: logs no call link and no app URL without a webhook, and drops a PUBLIC_URL that carries user:password', async () => {
+    const warn = vi.fn();
+    createAlerter({ service: 'voice', log: { warn }, appUrl: 'https://app.example.com' }).alert('call_dropped', 'gone', { clinicId: 'clinic_a', callId: 'call_1' });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(JSON.stringify(warn.mock.calls)).not.toContain('app.example.com');
+    const sent: string[] = [];
+    createAlerter({ webhookUrl: 'https://hooks.slack.com/services/T/B/x', service: 'voice', appUrl: 'https://ops:secret@app.example.com', post: async (_u, b) => { sent.push(b.text); } })
+      .alert('call_dropped', 'gone', { clinicId: 'clinic_a', callId: 'call_1' });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(sent[0]).not.toContain('secret');
+    expect(sent[0]).not.toContain('app.example.com');
   });
 });
