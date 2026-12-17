@@ -26,6 +26,7 @@ const app = createVoiceApp({
   webhookSecret: env.OPENAI_WEBHOOK_SECRET,
   log,
   alerts,
+  capacityCalls: env.ATTENDRA_CAPACITY_CALLS,
   liveModel: env.GPT_LIVE_MODEL,
   realtimeModel: env.ATTENDRA_REALTIME_MODEL,
   defaultEngine: env.ATTENDRA_VOICE_ENGINE,

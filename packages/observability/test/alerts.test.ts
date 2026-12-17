@@ -45,7 +45,7 @@ describe('FND-1216-10: no value from the environment reaches a log through an al
     await new Promise((r) => setTimeout(r, 0));
     expect(JSON.stringify(warn.mock.calls)).not.toContain('app.example.com');
     const sent: string[] = [];
-    createAlerter({ webhookUrl: 'https://hooks.slack.com/services/T/B/x', service: 'voice', appUrl: 'https://ops:secret@app.example.com', post: async (_u, b) => { sent.push(b.text); } })
+    createAlerter({ webhookUrl: 'https://hooks.slack.com/services/T/B/x', service: 'voice', appUrl: 'https://ops:secret@app.example.com', post: async (_u, b) => { sent.push((b as { text: string }).text); } })
       .alert('call_dropped', 'gone', { clinicId: 'clinic_a', callId: 'call_1' });
     await new Promise((r) => setTimeout(r, 0));
     expect(sent[0]).not.toContain('secret');

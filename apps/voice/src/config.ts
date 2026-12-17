@@ -14,6 +14,8 @@ const Env = z.object({
   ATTENDRA_DATA_KEY: z.string().min(40, 'ATTENDRA_DATA_KEY must be 32 random bytes, base64'),
   /** Optional data keys with ids, "kid:base64,...": the first encrypts new values (key rotation, FND-1216-8). */
   ATTENDRA_DATA_KEYRING: z.string().optional(),
+  /** The calls at once this box held in its load test: at 70% of it the team hears capacity_high (batch J). Unset: not watched. */
+  ATTENDRA_CAPACITY_CALLS: z.coerce.number().int().positive().optional(),
   OPENAI_API_KEY: z.string().min(1),
   // phone calls need the webhook secret, texts need Twilio; browser test calls need neither
   OPENAI_WEBHOOK_SECRET: optional(z.string().startsWith('whsec_').min(10)),

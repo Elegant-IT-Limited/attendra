@@ -107,3 +107,29 @@ test('a stream that dropped catches up on what it missed when it is back', async
   await expect(desk.getByText('Juniper Vale').first()).toBeVisible({ timeout: 5000 });
   expect(await stillHere(desk)).toBe(true);
 });
+
+test('FND-1216-11: an open patient record says it may be out of date when the clinic changes, and reads again only on the click', async ({ browser }) => {
+  test.slow();
+  const desk = await openAs(browser, 'frontdesk');
+  const clinicId = new URL(desk.url()).pathname.split('/')[2]!;
+  const list = await desk.request.get(`/api/v1/clinics/${clinicId}/patients`);
+  const pet = ((await list.json()) as { patients: { id: string }[] }).patients[0]!;
+  await desk.goto(`/c/${clinicId}/patients/${pet.id}`);
+  await expect(desk.getByRole('tab', { name: 'Details' })).toBeVisible();
+  await expect(desk.getByTestId('record-updated')).toHaveCount(0);
+  await mark(desk);
+  const reads: string[] = [];
+  desk.on('request', (r) => { if (/\/patients\/[^/?]+$/.test(new URL(r.url()).pathname) && r.method() === 'GET') reads.push(r.url()); });
+  const priya = await openAs(browser, 'manager');
+  const res = await priya.request.post(`/api/v1/clinics/${clinicId}/tasks`, {
+    headers: { origin: new URL(priya.url()).origin }, data: { type: 'callback', topic: null, name: 'Juniper Vale', patientId: null, reason: 'record banner test', callbackNumber: null, urgent: false, dueOn: null },
+  });
+  expect(res.ok()).toBe(true);
+  await expect(desk.getByTestId('record-updated')).toBeVisible({ timeout: 10_000 });
+  // told, not read: an audited read happens only on the click
+  expect(reads).toEqual([]);
+  await desk.getByRole('button', { name: 'Show the latest' }).click();
+  await expect(desk.getByTestId('record-updated')).toHaveCount(0);
+  await expect.poll(() => reads.length).toBeGreaterThan(0);
+  expect(await stillHere(desk)).toBe(true);
+});

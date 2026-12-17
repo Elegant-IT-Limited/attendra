@@ -9,6 +9,7 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 import { type ActionResult, LiveRegistry, type Numbered } from './live';
+import { watchCapacity } from './capacity';
 import { Drain, DRAIN_CUT_GOODBYE_MS, DRAIN_CUT_TEXT, DRAINING_ERROR, type DrainResult } from './drain';
 import { mintToolToken, readToolToken, TOOL_TOKEN_MAX_MS } from './tool-tokens';
 import { registerVapi, type VapiOptions } from './vapi';
@@ -78,6 +79,8 @@ export interface VoiceDeps {
   lookupAhead?: boolean;
   /** Browser test calls one clinic may have open at once. Defaults to 2. */
   browserCallsPerClinic?: number;
+  /** The calls at once this box held in its load test (ATTENDRA_CAPACITY_CALLS): at 70% of it the team hears capacity_high. */
+  capacityCalls?: number;
   /** A restart's drain (drain.ts): how often it looks at the live calls, and how long a cut call's goodbye may take. Tests shorten them. */
   drainTiming?: { pollMs?: number; goodbyeMs?: number };
   /** Open calls and their events, for staff watching live. One is created when none is passed. */
@@ -209,6 +212,7 @@ export function buildServer(deps: VoiceDeps): FastifyInstance {
   const refusedKeys = new Set<string>();
   let vapiLive = () => 0;
   const liveCalls = () => running.size + starting + vapiLive();
+  const capacity = watchCapacity({ capacity: deps.capacityCalls, liveCalls, alerts: deps.alerts });
   const goodbyeMs = deps.drainTiming?.goodbyeMs ?? DRAIN_CUT_GOODBYE_MS;
   const drain = new Drain({
     liveCalls,
@@ -831,6 +835,7 @@ export function buildServer(deps: VoiceDeps): FastifyInstance {
     force: () => drain.force(),
   });
   app.addHook('onClose', async () => {
+    capacity.stop();
     for (const s of streams) s.end();
     await Promise.allSettled(running);
   });
