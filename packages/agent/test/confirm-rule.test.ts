@@ -129,6 +129,8 @@ describe('CF2: every write refuses without a clear yes to its own read-back', ()
     c.caller('Yeah, you should book it and send me the text.');
     const again = await c.delegate([friday]);
     expect(again.errors).toEqual(['readback_answered']);
+    // no "do you still want…?" with it: the caller already answered (paid run: the voice asked again)
+    expect(again.results[0]!.data.then_ask).toBeUndefined();
     const yes = await c.delegate([{ tool: 'commit_pending', args: { caller_answer: 'yes' } }]);
     expect(yes.errors).toEqual([null]);
     expect(c.state.outcome).toBe('booked');
@@ -168,6 +170,21 @@ describe('CF2: every write refuses without a clear yes to its own read-back', ()
       c.assistant("Just to be sure: shall I text it to the number you're calling from?");
       c.caller('Yes.');
       const sent = await c.delegate([{ tool: 'send_text', args: { kind: 'directions', ref: null, to: null, caller_answer: 'yes' } }]);
+      expect(sent.errors).toEqual([null]);
+      expect(m.sms).toHaveLength(1);
+    } finally { await m.t.close(); }
+  }, 60_000);
+
+  it('PAID-1218-4: "send me the text" after the vets answer (no source of its own): the clinic\'s details go, never "I can\'t text that"', async () => {
+    const m = await world();
+    try {
+      const TEXTING = ClinicConfig.parse({ ...DEMO_CLINIC, address: '214 Maple Street, Denver', texting: { enabled: true } });
+      const c = await m.call('+13035550147', { clinic: TEXTING });
+      c.caller('Which veterinarians are available?');
+      await c.delegate([{ tool: 'get_clinic_info', args: { question: 'which veterinarians are available' } }]);
+      c.assistant('Our vets are Dr. Elena Ruiz and Dr. Marcus Bell.');
+      c.caller('¿Quiero send me the text?');
+      const sent = await c.delegate([{ tool: 'send_text', args: { kind: 'answer', ref: null, to: null } }]);
       expect(sent.errors).toEqual([null]);
       expect(m.sms).toHaveLength(1);
     } finally { await m.t.close(); }

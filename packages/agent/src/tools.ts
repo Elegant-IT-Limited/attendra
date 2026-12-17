@@ -394,6 +394,8 @@ function settlePending(name: ToolName, result: ToolResult, state: CallState): To
   // a read-back the caller already answered with a clear no ("No, leave it with Biscuit"), though no tool was called on
   // it: settled, never asked about again, and never a request for the team at the end of the call (live check, CF1)
   dropDeclined(state);
+  // told to pass the answer it heard: nothing is asked, the read-back's answer is the next step (PAID-1218-2, -3)
+  if (result.data.error === 'readback_answered' || result.data.error === 'caller_answer_missing') return result;
   const p = state.pending;
   const w = state.confirmWrite;
   const settleVisit = !!p && p.readbackAtMs !== null && !p.stillAsked && !SETTLES.has(name) && !state.emergencyLocked;
@@ -1962,7 +1964,10 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
         booked: state.outcome === 'booked' || state.outcome === 'rescheduled',
       });
       // (a clinic that does not text its address keeps sending its "where are you" answer as the answer it is)
-      const where = picked === 'answer' && (state.emergencyLocked || texting.kinds.directions) && asksWhere(clinic.faqs.find((f) => f.id === ref)?.question ?? state.lastTurn('caller', 3));
+      // and "send me the text" after an answer with no source of its own (the vets): the clinic's details, never "I can't
+      // text that" to a caller who asked (paid run 2026-12-18, replay 1208)
+      const where = picked === 'answer' && (state.emergencyLocked || texting.kinds.directions) && (asksWhere(clinic.faqs.find((f) => f.id === ref)?.question ?? state.lastTurn('caller', 3))
+        || (!ref && !state.emergencyLocked && asksForText(state.lastTurn('caller'))));
       const route = textRoute(situation, textAskOf(picked, where));
       if ('refuse' in route) {
         const words = route.refuse === 'not_an_emergency' ? PACKS[lang].tool.hospitalNotEmergency : route.refuse === 'no_hospital' ? PACKS[lang].tool.noHospitalToText : null;
