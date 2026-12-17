@@ -72,7 +72,42 @@ export const patients = pgTable('patients', {
   /** A record staff deleted (migration 0054): no name, number, date of birth or details left, kept so its past visits still count. */
   deletedAt: timestamp('deleted_at', { withTimezone: true }),
   deletedBy: text('deleted_by'),
+  /** The pet's owner, by its number (migration 0066): set by the database on every write of phone_hash. */
+  ownerId: uuid('owner_id'),
 });
+
+/** The people behind pets, one per clinic and number (migration 0066, batch F). Written by the database only. */
+export const owners = pgTable('owners', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  clinicId: text('clinic_id').notNull(),
+  externalRef: text('external_ref'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+/** An owner's numbers, by keyed hash, unique per clinic (migration 0066). */
+export const ownerPhones = pgTable('owner_phones', {
+  clinicId: text('clinic_id').notNull(),
+  phoneHash: text('phone_hash').notNull(),
+  ownerId: uuid('owner_id').notNull(),
+}, (t) => [primaryKey({ columns: [t.clinicId, t.phoneHash] })]);
+/** The clinic's vets and rooms as rows (migration 0066): kept in line with clinics.config by the database; removed ones kept. */
+export const providers = pgTable('providers', {
+  clinicId: text('clinic_id').notNull(),
+  id: text('id').notNull(),
+  name: text('name').notNull(),
+  kind: text('kind', { enum: ['person', 'room'] }).notNull().default('person'),
+  removedAt: timestamp('removed_at', { withTimezone: true }),
+  externalRef: text('external_ref'),
+}, (t) => [primaryKey({ columns: [t.clinicId, t.id] })]);
+/** The clinic's visit types as rows (migration 0066), with the buffer the database keeps after each visit. */
+export const visitTypes = pgTable('visit_types', {
+  clinicId: text('clinic_id').notNull(),
+  id: text('id').notNull(),
+  name: text('name').notNull(),
+  minutes: integer('minutes'),
+  bufferMinutes: integer('buffer_minutes').notNull().default(0),
+  removedAt: timestamp('removed_at', { withTimezone: true }),
+  externalRef: text('external_ref'),
+}, (t) => [primaryKey({ columns: [t.clinicId, t.id] })]);
 
 /** A patient's search keys (migration 0049): shortened keyed hashes, looked up by equality so the index serves them under Row Level Security. */
 export const patientSearchKeys = pgTable('patient_search_keys', {
@@ -138,6 +173,8 @@ export const appointments = pgTable('appointments', {
    * double-booking exclusion covers [starts_at, blocks_until). Never written by the application.
    */
   blocksUntil: timestamp('blocks_until', { withTimezone: true }),
+  /** A practice-management system's own id for the visit (migration 0066). */
+  externalRef: text('external_ref'),
   /** When it was cancelled: set by the cancel (and by the database when a cancel did not say). */
   cancelledAt: timestamp('cancelled_at', { withTimezone: true }),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
