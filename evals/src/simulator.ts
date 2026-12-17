@@ -98,11 +98,15 @@ function resolve(args: Record<string, unknown>, state: CallState, results: ToolR
   const appointments = results.flatMap((r) => (Array.isArray(r.data.appointments) ? (r.data.appointments as { appointment_id: string }[]) : []));
   return Object.fromEntries(Object.entries(args).map(([k, v]) => {
     if (typeof v !== 'string') return [k, v];
+    // the Nth time of the latest offer, as the caller heard it (batch I: an earlier offer's time is stale, never "offered")
     const offered = v.match(/^\$offered\[(\d+)\]$/);
-    if (offered) return [k, [...state.offered.keys()][Number(offered[1])] ?? v];
+    if (offered) return [k, state.offerIds[Number(offered[1])] ?? v];
+    // the Nth time offered earlier on the call and no longer on offer: for scenarios where the model hands a stale id
+    const stale = v.match(/^\$stale\[(\d+)\]$/);
+    if (stale) return [k, [...state.offered.keys()].filter((id) => !state.offerIds.includes(id))[Number(stale[1])] ?? v];
     const appt = v.match(/^\$appointments\[(\d+)\]$/);
     if (appt) return [k, appointments[Number(appt[1])]?.appointment_id ?? v];
-    // the Nth time of the latest search (state.offered keeps every time offered on the call, in order)
+    // the Nth time of the latest search's result as returned
     const found = v.match(/^\$found\[(\d+)\]$/);
     if (found) {
       const latest = [...results].reverse().find((r) => Array.isArray(r.data.slots) && (r.data.slots as unknown[]).length);

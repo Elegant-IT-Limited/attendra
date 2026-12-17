@@ -3,7 +3,8 @@
 /* global process, console, URL */
 // TamalList (H6, batch G): the permanent regression gate, one named script. It runs, in order, and fails on any failure:
 //   1. every bug-ID test (a test whose name starts with its bug ID, like "G4: ..." or "CQ2-R7: ...") across the repo;
-//   2. the adversarial set (scenarios 900-941, English and Spanish) and the replay corpus (1200-1299, reviewed calls made
+//   2. the adversarial set (scenarios 900-941, and 1300-1399 for batch I's stale and never-offered picks, English and
+//      Spanish) and the replay corpus (1200-1299, reviewed calls made
 //      up) on the scripted path, then
 //   3. the same scenarios on the Vapi path.
 // A replay tagged open-bug (its fix not merged yet) is played and reported, never counted; once it passes it fails the
@@ -24,7 +25,7 @@ import { fileURLToPath } from 'node:url';
 
 /** A bug ID at the start of a test's name (vitest matches against "describe test"): G4:, T12-live:, FND-1115-9:, REV-4: */
 export const BUG_ID_PATTERN = '(?:^|\\s)(?:[A-Z]{1,4}\\d*[-.]?)+[A-Za-z0-9-]*:\\s';
-export const SCENARIO_FILES = '900-941,1200-1299';
+export const SCENARIO_FILES = '900-941,1200-1299,1300-1399';
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
 const UNHANDLED_REPORTER = fileURLToPath(new URL('./tamallist-unhandled-reporter.mjs', import.meta.url));

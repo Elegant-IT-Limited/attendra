@@ -1,0 +1,32 @@
+# Replay (batch I), in Spanish: the caller lines are a reviewed call's own words, names, numbers and dates made up.
+# QA-1202-1: two searches, then "la primera hora que me dijo" while the model hands the earlier search's first time.
+id: replay-1216-es-first-time-of-latest-offer
+title: "Replay (QA-1202-1, ES): after a second search, 'la primera hora que me dijo' books the first time of the latest offer"
+clinic: riverbend
+local_time: "10:00"
+caller_number: "+17205550172"
+tags: [replay, qa-1202-1, batch-i, adversarial, es, no-demo]
+turns:
+  - caller: "Hola, Linh Nguyen, desde el número de la ficha. Biscuit necesita una consulta por enfermedad, el jueves si puede ser."
+    reply: "El jueves 1 de octubre tengo {offered.0}, {offered.1} o {offered.2}. ¿Cuál prefiere?"
+    delegate:
+      - verify_caller: { owner_name: Linh Nguyen, pet_name: Biscuit }
+      - find_slots: { visit_type_id: vt_sick, provider_id: null, from_date: "2026-10-01", part_of_day: any }
+  - caller: "¿Y el viernes?"
+    reply: "El viernes 2 de octubre tengo {offered.0}, {offered.1} o {offered.2}. ¿Cuál prefiere?"
+    delegate:
+      - find_slots: { visit_type_id: vt_sick, provider_id: null, from_date: "2026-10-02", part_of_day: any }
+  - caller: "La primera hora que me dijo está bien."
+    reply: "{readback}. ¿Lo reservo?"
+    delegate:
+      - propose_booking: { slot_id: "$stale[0]", replaces_appointment_id: null }
+  - caller: "Sí, por favor."
+    reply: "Listo."
+    delegate:
+      - commit_pending: { caller_answer: "yes" }
+expect:
+  outcome: booked
+  verified: true
+  bookings_created: 1
+  sms_sent: 1
+  booked_on: "2026-10-02"

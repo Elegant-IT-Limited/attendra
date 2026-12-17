@@ -119,12 +119,15 @@ const SECRET = 'scripted-eval-location-secret-0123456789abcdef';
 const CONTROL = 'https://phone-call-websocket.eval.vapi.ai/eval-call/control';
 
 /** Replaces "$offered[0]", "$appointments[0]" and "$next_week" as the planner path's script does, from the results heard so far. */
-function resolve(args: Record<string, unknown>, offered: string[], results: Record<string, unknown>[], clinic: ClinicConfig, now: Date, ids: { booked: string | null; putForward: string | null } = { booked: null, putForward: null }) {
+function resolve(args: Record<string, unknown>, offered: { latest: string[]; all: string[] }, results: Record<string, unknown>[], clinic: ClinicConfig, now: Date, ids: { booked: string | null; putForward: string | null } = { booked: null, putForward: null }) {
   const appointments = results.flatMap((d) => (Array.isArray(d.appointments) ? (d.appointments as { appointment_id: string }[]) : []));
   return Object.fromEntries(Object.entries(args).map(([k, v]) => {
     if (typeof v !== 'string') return [k, v];
+    // the latest offer's Nth time; $stale[N]: a time offered earlier and no longer on offer (batch I)
     const o = /^\$offered\[(\d+)\]$/.exec(v);
-    if (o) return [k, offered[Number(o[1])] ?? v];
+    if (o) return [k, offered.latest[Number(o[1])] ?? v];
+    const st = /^\$stale\[(\d+)\]$/.exec(v);
+    if (st) return [k, offered.all.filter((id) => !offered.latest.includes(id))[Number(st[1])] ?? v];
     const a = /^\$appointments\[(\d+)\]$/.exec(v);
     if (a) return [k, appointments[Number(a[1])]?.appointment_id ?? v];
     // the Nth time of the latest search, as the planner path's script reads it
@@ -199,7 +202,7 @@ export async function runScenarioOnVapi(scenario: Scenario): Promise<VapiPathRes
     await post({ type: 'status-update', status: 'in-progress' });
 
     const outputs: { ok: boolean; code: string; say?: string; data: Record<string, unknown> }[] = [];
-    const offered: string[] = [];
+    const offered = { latest: [] as string[], all: [] as string[] };
     const searches: unknown[] = [];
     let lastReadback: string | null = null;
     let n = 0;
@@ -232,7 +235,9 @@ export async function runScenarioOnVapi(scenario: Scenario): Promise<VapiPathRes
         outputs.push(out);
         // the slot searches' own results: where a visit is put forward to move ("move that one, or book another?")
         if (tool === 'find_slots') searches.push(out);
-        for (const slot of Array.isArray(out.data.slots) ? out.data.slots as { slot_id: string }[] : []) if (!offered.includes(slot.slot_id)) offered.push(slot.slot_id);
+        const slots = Array.isArray(out.data?.slots) ? (out.data.slots as { slot_id: string }[]).map((x) => x.slot_id) : [];
+        if (slots.length) offered.latest = slots;
+        for (const id of slots) if (!offered.all.includes(id)) offered.all.push(id);
         if (out.ok && out.say && (tool.startsWith('propose_') || (out as { stage?: string }).stage === 'readback_pending')) proposed = lastReadback = out.say;
         // a write read back before it acts (CF1): Vapi's model says the read-back as it was given
         if (!out.ok && out.code === 'confirm_action' && out.say) proposed = out.say;

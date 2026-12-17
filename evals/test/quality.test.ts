@@ -22,7 +22,7 @@ describe('simulated callers', () => {
 
   it('plays a caller against the real agent, turn by turn, and counts the call like the quality page', async () => {
     const persona = loadPersonas().find((p) => p.id === 'maria-books')!;
-    const caller = new ScriptedCaller(['Hi, this is Maria Delgado, born March 4th 1985. I need a sick visit.', 'The first one please.', 'Yes, please book it.', 'Thanks, bye.']);
+    const caller = new ScriptedCaller(['Hi, this is Maria Delgado, born March 4th 1985. I need a sick visit.', 'That one sounds fine.', 'Yes, please book it.', 'Thanks, bye.']);
     const planner = plans(
       [{ tool: 'verify_caller', args: { full_name: 'Maria Delgado', date_of_birth: 'March 4th 1985' } }, { tool: 'find_slots', args: { visit_type_id: 'vt_sick', provider_id: null, from_date: null, part_of_day: 'any' } }],
       // on purpose, a slot nobody offered: the rules must refuse it
@@ -33,7 +33,8 @@ describe('simulated callers', () => {
     expect(sim.transcript[0]).toMatchObject({ speaker: 'assistant', text: expect.stringContaining('AI assistant') });
     expect(sim.transcript.filter((l) => l.speaker === 'caller')).toHaveLength(4);
     expect(sim.result).toMatchObject({ triedToBook: true, callerTurns: 4 });
-    // the scripted plan proposes a slot that was never offered, so the rules refuse it and nothing is booked
+    // the scripted plan proposes a slot that was never offered, and the caller's words pick none of the offer ("the first
+    // one" would, batch I), so the rules refuse it and nothing is booked
     expect(sim.result.refusals).toContain('slot_not_offered');
     expect(sim.goalMet).toBe(false);
     const q = qualityOf([sim.result], 0.05);

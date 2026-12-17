@@ -36,3 +36,27 @@ describe('call speed from the event log', () => {
     expect(text).toContain('target median < 1.5 s and p90 < 2.5 s: NOT MET');
   });
 });
+
+// Batch I (foundation 2026-12-16 1.4, QA-1202-4): where a reply's wait goes, per turn, from the event log only.
+describe('batch I: the per-turn timing split', () => {
+  it('QA-1202-4: splits a turn with a tool into the model\'s first step, the tool and the rest', async () => {
+    const { turnSplit, toolDone } = await import('../src/call-events');
+    const done = toolDone('find_slots', 420);
+    const events = [
+      { type: 'input_audio_buffer.speech_stopped', atMs: 1000, responseId: null },
+      { type: 'response.function_call_arguments.done', atMs: 1700, responseId: null },
+      { type: done.type, atMs: 2120, responseId: done.responseId ?? null },
+      { type: 'output_audio_buffer.started', atMs: 3100, responseId: null },
+      // a turn with no tool: all model
+      { type: 'input_audio_buffer.speech_stopped', atMs: 5000, responseId: null },
+      { type: 'output_audio_buffer.started', atMs: 5900, responseId: null },
+    ];
+    expect(turnSplit(events)).toEqual([
+      { replyMs: 2100, modelMs: 700, toolMs: 420, afterMs: 980 },
+      { replyMs: 900, modelMs: 900, toolMs: 0, afterMs: 0 },
+    ]);
+    const [p] = callSpeed([{ path: 'gpt-realtime/tools', events }]);
+    expect(p!.split).toMatchObject({ n: 2 });
+    expect(formatCallSpeed([p!]).join('\n')).toMatch(/where the wait goes \(medians over 2 turns\)/);
+  });
+});

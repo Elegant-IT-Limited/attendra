@@ -95,7 +95,7 @@ export const en: LanguagePack = {
       ? `move ${pet ? `${pet}'s` : 'your'} ${visit.toLowerCase()} from ${replacing} to ${w} ${where}${shift ? `, ${shift}` : ''}`
       : `${w} ${where} for ${/^[aeiou]/i.test(visit) ? 'an' : 'a'} ${visit}`;
   },
-  readbackCancel: ({ when: w }) => `cancel the appointment on ${w}`,
+  readbackCancel: ({ when: w, pet, visit, provider }) => `cancel ${pet ? `${pet}'s` : 'the'} ${visit ?? 'appointment'} on ${w}${provider ? ` with ${provider}` : ''}`,
   sms: {
     booking_confirmed: (v) => `${v.clinic}: ${hi(v, `${visitOf(v)} is booked for ${v.when}.`)} To change or cancel, call ${v.clinicPhone}. Reply STOP to opt out.`,
     request_ready: (v) => `${v.clinic}: ${hi(v, `${whose(v)} request${ref(v)} is ready to pick up.`)} Questions? Call ${v.clinicPhone}. Reply STOP to opt out.`,
@@ -161,6 +161,8 @@ export const en: LanguagePack = {
     pm: /p\.?m|afternoon|evening/,
     am: /a\.?m|morning/,
   },
+  slotNotInOffer: ({ offer }) => `Sorry, that time isn't one I have for you. ${offer} Which one would you like?`,
+  slotNotOffered: 'Let me look up the open times first.',
   whichTime: ({ times }) => `Which time works best: ${times.length > 1 ? `${times.slice(0, -1).join(', ')} or ${times.at(-1)}` : times[0]}?`,
   tool: {
     notFound: "I couldn't find a match with those details.",
@@ -187,6 +189,12 @@ export const en: LanguagePack = {
     noCallerNumber: "I can't see the number you're calling from. Shall I send it to the number on your file?",
     notTextable: "This number can't get texts, so here it is now instead.",
     textLimit: "I can't send more texts on this call, so here it is now instead.",
+    textDeclined: "Okay, I won't send it.",
+    textLeft: "I'll leave the text for now.",
+    hospitalNotEmergency: "The emergency hospital's details are only texted in an emergency. Is there something urgent going on with your pet?",
+    noHospitalToText: "I don't have an emergency hospital's details to text you, sorry.",
+    hospitalAlreadySent: "I've already texted you the hospital's details on this call.",
+    cantTextShort: "Sorry, I can't text that one.",
     cantTextThat: "I can't text that one, so here it is now instead.",
     textNotSent: "The text didn't go through, so here it is now instead.",
     petNameQuestion: "What's your pet's name?",
@@ -324,8 +332,10 @@ export const en: LanguagePack = {
       const n = Math.abs(days);
       const phrase = days === 1 ? 'the next day' : days === -1 ? 'the day before'
         : n % 7 === 0 && n <= 28 ? `${n === 7 ? 'one week' : `${NUMBER_WORDS[n / 7]} weeks`} ${days > 0 ? 'later' : 'earlier'}`
-          : n < 7 ? `${NUMBER_WORDS[n]} days ${days > 0 ? 'later' : 'earlier'}` : 'a different day';
-      return `that's ${phrase}, ${day}`;
+          : `${n < 7 ? NUMBER_WORDS[n] : n} days ${days > 0 ? 'later' : 'earlier'}`;
+      // the read-back already says the new day in full: the shift is said once, without it again (QA-1202-6)
+      void day;
+      return `that's ${phrase}`;
     },
   },
   petEmergencyNext: ({ pet, transfer }) => `I can't book a routine visit for ${pet ?? 'your pet'} while this is going on. ${transfer

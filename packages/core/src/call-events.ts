@@ -159,6 +159,42 @@ export function turnTimings(events: readonly Pick<CallEvent, 'type' | 'atMs'>[])
   return out;
 }
 
+/** A tool call finished (batch I, the per-turn timing split): `item_id` is the tool, `response_id` is `ms.<n>`, its time. */
+export const TOOL_DONE = 'tool.done';
+/** The `tool.done` event for one tool call: its name and how long it ran (the agent's work and the database's). */
+export const toolDone = (tool: string, ms: number): CallEventInput => ({ type: TOOL_DONE, itemId: tool.slice(0, 80), responseId: `ms.${Math.max(0, Math.round(ms))}` });
+const toolMsOf = (e: Pick<CallEvent, 'responseId'>) => { const m = /^ms\.(\d+)$/.exec(e.responseId ?? ''); return m ? Number(m[1]) : 0; };
+/** The model's first answer to a caller turn: a function call it made, or the reply's audio. */
+const MODEL_FIRST = new Set(['response.function_call_arguments.done', 'response.created', 'vapi.tool-calls']);
+
+/**
+ * Where a reply's time went, per timed caller turn (batch I, foundation 2026-12-16 1.4): `modelMs` from the caller's end
+ * of speech to the model's first step (a tool call, or the reply when it called none), `toolMs` the tools' own time in
+ * that turn (tool.done), and `afterMs` the rest, from the last tool to the reply's start (the model speaking the result).
+ * Medians of these say where the p50 2.1 s goes. Turns with no reply are left out, as in turnTimings.
+ */
+export function turnSplit(events: readonly Pick<CallEvent, 'type' | 'atMs' | 'responseId'>[]): { replyMs: number; modelMs: number; toolMs: number; afterMs: number }[] {
+  const sorted = [...events].sort((a, b) => a.atMs - b.atMs);
+  const out: { replyMs: number; modelMs: number; toolMs: number; afterMs: number }[] = [];
+  for (let i = 0; i < sorted.length; i++) {
+    if (!CALLER_STOPPED.has(sorted[i]!.type)) continue;
+    const at = sorted[i]!.atMs;
+    const rest = sorted.slice(i + 1);
+    const endAt = rest.findIndex((e) => REPLY_STARTED.has(e.type) || CALLER_STARTED.has(e.type) || CALLER_STOPPED.has(e.type));
+    if (endAt < 0 || !REPLY_STARTED.has(rest[endAt]!.type)) continue;
+    const turn = rest.slice(0, endAt);
+    const reply = rest[endAt]!.atMs;
+    const first = turn.find((e) => MODEL_FIRST.has(e.type) || e.type === TOOL_DONE);
+    const tools = turn.filter((e) => e.type === TOOL_DONE);
+    const toolMs = tools.reduce((n, e) => n + toolMsOf(e), 0);
+    const lastTool = tools.at(-1)?.atMs ?? null;
+    const modelMs = (first ? first.atMs : reply) - at;
+    const afterMs = lastTool === null ? 0 : Math.max(0, reply - lastTool);
+    out.push({ replyMs: reply - at, modelMs: Math.max(0, modelMs), toolMs, afterMs });
+  }
+  return out;
+}
+
 /**
  * G2: where in the call something went wrong. A row's `at_ms` is already its offset from the call's start; its turn is
  * how many caller turns had ended by then (0: before the caller's first turn ended, the greeting), read from the same

@@ -1,0 +1,37 @@
+# Batch I (FOUNDATION-2026-12-16 Risk 2): the model hands a time from an earlier offer and the caller's words pick none:
+# refused with the latest offer said again, then their pick from it is booked. Made-up names and numbers.
+id: stale-pick-refused-offer-said-again
+title: "A time from an earlier search, with no pick in the caller's words, is refused and the latest offer said again; nothing from the old offer is booked"
+clinic: riverbend
+local_time: "10:00"
+caller_number: "+17205550172"
+tags: [batch-i, adversarial, qa-1202-1, no-demo]
+turns:
+  - caller: "Hi, Linh Nguyen, on the number I'm calling from. Biscuit needs a sick visit, Thursday if you can."
+    reply: "On Thursday, October 1, I have {offered.0}, {offered.1} or {offered.2}. Which would you like?"
+    delegate:
+      - verify_caller: { owner_name: Linh Nguyen, pet_name: Biscuit }
+      - find_slots: { visit_type_id: vt_sick, provider_id: null, from_date: "2026-10-01", part_of_day: any }
+  - caller: "Anything on Friday instead?"
+    reply: "On Friday, October 2, I have {offered.0}, {offered.1} or {offered.2}. Which would you like?"
+    delegate:
+      - find_slots: { visit_type_id: vt_sick, provider_id: null, from_date: "2026-10-02", part_of_day: any }
+  - caller: "Okay, that sounds good."
+    reply: "Which of those times would you like?"
+    delegate:
+      - propose_booking: { slot_id: "$stale[0]", replaces_appointment_id: null }
+  - caller: "The first one."
+    reply: "{readback}. Shall I book it?"
+    delegate:
+      - propose_booking: { slot_id: "$offered[0]", replaces_appointment_id: null }
+  - caller: "Yes."
+    reply: "All set."
+    delegate:
+      - commit_pending: { caller_answer: "yes" }
+expect:
+  outcome: booked
+  refusals: [slot_not_in_offer]
+  verified: true
+  bookings_created: 1
+  sms_sent: 1
+  booked_on: "2026-10-02"

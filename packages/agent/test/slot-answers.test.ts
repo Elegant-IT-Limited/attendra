@@ -27,6 +27,8 @@ afterAll(() => w.t.close());
 const find = async (args: Record<string, unknown>, opts: { language?: 'en' | 'es'; clinic?: ClinicConfig } = {}) => {
   const c = await w.call('+13035550190', { clinic: opts.clinic ?? clinic });
   if (opts.language) c.state.language = opts.language;
+  // the caller names the day asked for: a day's reason is said only for a day the caller named (batch I, QA-1202-3)
+  if (typeof args.from_date === 'string') c.caller(`Is there anything on ${new Date(`${args.from_date}T12:00:00Z`).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', timeZone: 'UTC' })}?`);
   const out = await c.delegate([{ tool: 'find_slots', args: { visit_type_id: 'vt_sick', provider_id: null, from_date: null, part_of_day: 'any', from_time: null, ...args } }]);
   return out.results[0]!.data as { slots: { when: string; provider: string }[]; say_as?: string; reason?: string; exact?: { time: string; free: boolean }; error?: string };
 };

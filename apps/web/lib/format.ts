@@ -142,6 +142,7 @@ export const REFUSALS: Record<string, string> = {
   not_read_back: 'not read back yet',
   nothing_pending: 'nothing to confirm',
   slot_not_offered: 'time was never offered',
+  slot_not_in_offer: 'time from an earlier offer',
   closed: 'office closed',
   medical_question: 'medical question, not answered',
   patient_busy: 'patient already booked then',

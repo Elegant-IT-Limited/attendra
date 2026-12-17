@@ -48,7 +48,8 @@ export interface LanguagePack {
    */
   readbackBooking: (v: { when: string; provider: string; providerKind: 'person' | 'room'; visit: string; replacing: string | null; pet?: string | null; shift?: string | null }) => string;
   /** The read-back before a cancellation. */
-  readbackCancel: (v: { when: string }) => string;
+  /** A cancel names what is cancelled, like a booking or a move does (QA-1202-7): the pet, the visit, the vet, the day and time. */
+  readbackCancel: (v: { when: string; pet?: string | null; visit?: string | null; provider?: string | null }) => string;
 
   /** Text messages: when and where, never why. */
   sms: {
@@ -134,6 +135,10 @@ export interface LanguagePack {
   whatToChange: string;
   whichPet: (v: { names: string[]; more: boolean }) => string;
   /** Several times were offered and the caller's answer picked none of them (a bare yes): which one (G5). */
+  /** A time that is not in the latest offer was picked (batch I): the offer said again, the caller picks from it. */
+  slotNotInOffer: (v: { offer: string }) => string;
+  /** A booking before any time was offered on the call (batch I). */
+  slotNotOffered: string;
   whichTime: (v: { times: string[] }) => string;
   /**
    * A pet's last visit, said as the last one Attendra can see: it knows only the visits booked or recorded in
@@ -292,8 +297,8 @@ export interface LanguagePack {
      */
     offerTimes: (v: { days: OfferDay[]; provider: string | null }) => string;
     /**
-     * How a move shifts the day, said after the read-back when the dates differ: "that's one week later, Wednesday,
-     * November 11". `days` is the new date minus the old (never 0); `day` the new day's words (fullDay).
+     * How a move shifts the day, said after the read-back when the dates differ: "that's one week later". The read-back
+     * already says the new day in full, so `day` (fullDay) is not said again (QA-1202-6). `days` is new minus old (never 0).
      */
     dayShift: (v: { days: number; day: string }) => string;
   };
@@ -368,6 +373,17 @@ export interface ToolLines {
   noCallerNumber: string;
   notTextable: string;
   textLimit: string;
+    /** Batch I (refusals always say why): the caller turned the text down, or never gave a clear yes after it was asked twice. */
+    textDeclined: string;
+    textLeft: string;
+    /** The hospital's text asked for when nothing is an emergency. */
+    hospitalNotEmergency: string;
+    /** No hospital to text after a transfer nobody took, and no backup. */
+    noHospitalToText: string;
+    /** The hospital's details were already texted on this call. */
+    hospitalAlreadySent: string;
+    /** The clinic does not text this kind, said again in a few words after the full line was said once. */
+    cantTextShort: string;
   cantTextThat: string;
   textNotSent: string;
   petNameQuestion: string;

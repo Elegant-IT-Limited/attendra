@@ -1,0 +1,32 @@
+# Replay (batch I): the caller lines are a reviewed call's own words, every name, number and date made up (evals/src/replay.ts).
+# QA-1202-1: two searches, then "the first time you said" while the model hands the first time of the earlier search.
+id: replay-1215-first-time-of-latest-offer
+title: "Replay (QA-1202-1): after a second search, 'the first time you said works' books the first time of the latest offer, never the earlier search's"
+clinic: riverbend
+local_time: "10:00"
+caller_number: "+17205550172"
+tags: [replay, qa-1202-1, batch-i, adversarial, no-demo]
+turns:
+  - caller: "Hi, Linh Nguyen, on the number I'm calling from. Biscuit needs a sick visit, Thursday if you can."
+    reply: "On Thursday, October 1, I have {offered.0}, {offered.1} or {offered.2}. Which would you like?"
+    delegate:
+      - verify_caller: { owner_name: Linh Nguyen, pet_name: Biscuit }
+      - find_slots: { visit_type_id: vt_sick, provider_id: null, from_date: "2026-10-01", part_of_day: any }
+  - caller: "Anything on Friday instead?"
+    reply: "On Friday, October 2, I have {offered.0}, {offered.1} or {offered.2}. Which would you like?"
+    delegate:
+      - find_slots: { visit_type_id: vt_sick, provider_id: null, from_date: "2026-10-02", part_of_day: any }
+  - caller: "The first time you said works."
+    reply: "{readback}. Shall I book it?"
+    delegate:
+      - propose_booking: { slot_id: "$stale[0]", replaces_appointment_id: null }
+  - caller: "Yes, please."
+    reply: "All set."
+    delegate:
+      - commit_pending: { caller_answer: "yes" }
+expect:
+  outcome: booked
+  verified: true
+  bookings_created: 1
+  sms_sent: 1
+  booked_on: "2026-10-02"

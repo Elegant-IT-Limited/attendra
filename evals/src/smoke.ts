@@ -45,6 +45,12 @@ export interface SmokeProbe {
 export interface SmokeDriver {
   reply(callerText: string): Promise<string | null>;
   asked?(): AskKind | null;
+  /**
+   * Batch I: the latest offer's times as the caller heard them, and the time read back and waiting for a yes, from the
+   * call state. With these the smoke checks facts, not only the end state: the visit booked is the time the caller picked
+   * ("the first time you said") and the time read back (QA-1202-1 passed 10/10 while booking a day never offered).
+   */
+  facts?(): { offer: Date[]; pending: Date | null };
 }
 
 /**
@@ -143,6 +149,16 @@ const GOODBYE: Record<SmokeLang, string> = { en: "That's all, thank you. Bye.", 
  */
 export const SMOKE_LINES_PER_STEP = 6;
 
+/** The visit now booked against the time picked and the time read back; null when they agree (or were not seen). */
+async function factCheck(probe: SmokeProbe, picked: Date | null, readBack: Date | null): Promise<string | null> {
+  const booked = (await probe.visits()).filter((v) => v.status === 'booked').at(-1);
+  if (!booked) return null;
+  const at = booked.startsAt.getTime();
+  if (readBack && at !== readBack.getTime()) return `booked ${booked.startsAt.toISOString()}, but read back ${readBack.toISOString()}`;
+  if (picked && at !== picked.getTime()) return `booked ${booked.startsAt.toISOString()}, but the caller picked ${picked.toISOString()} (the first time offered)`;
+  return null;
+}
+
 /**
  * Plays the steps in order. A step passes when the database shows it done (a verified patient, a visit booked, the same
  * visit moved, it cancelled, a text refused as a test call); a step whose visit was never made is failed without being
@@ -161,6 +177,8 @@ export async function playSmoke(lang: SmokeLang, caller: SmokeCaller, driver: Sm
     // moved: still one visit booked, a new one, and the first one no longer booked
     move: async () => { const a = await active(); return a.length === 1 && a[0]!.id !== booked; },
     cancel: async () => (await probe.visits()).length > 0 && (await active()).length === 0,
+    // a text asked for: its own row, refused as a test call (batch I, QA-1202-2/5: the row is the real messenger's, so a
+    // request answered only with "anything else?" leaves none and fails; a booking's confirmation text does not count)
     text: async () => (await probe.refusedTexts()) > 0,
   };
   let bookedOk = false;
@@ -178,10 +196,17 @@ export async function playSmoke(lang: SmokeLang, caller: SmokeCaller, driver: Sm
     let pass = false;
     let last: string | null = null;
     let early: string | null = null;
+    // the time the caller picked from the offer, and the time read back to their yes, for the fact check
+    let picked: Date | null = null;
+    let readBack: Date | null = null;
+    let wrongFact: string | null = null;
     const transcript: string[] = [];
     try {
       while (said < linesPerStep) {
         const line = said === 0 ? s.opening : smokeAnswer(s, driver.asked?.() ?? null, last);
+        const facts = driver.facts?.();
+        if (facts && line === s.pick && facts.offer.length) picked = facts.offer[0]!;
+        if (facts && line === s.yes && facts.pending) readBack = facts.pending;
         transcript.push(`caller: ${line}`);
         last = await driver.reply(line);
         transcript.push(`assistant: ${last ?? '(nothing)'}`);
@@ -189,7 +214,9 @@ export async function playSmoke(lang: SmokeLang, caller: SmokeCaller, driver: Sm
         if (await done[step]()) {
           // a change only ever on the caller's yes: written on any other line, it was made without one (G4 review)
           if (CHANGES.has(step) && line !== s.yes) { early = line; break; }
-          pass = true;
+          // the facts (batch I): the visit made is at the time read back, and that is the time the caller picked
+          if (step === 'book' || step === 'move') wrongFact = await factCheck(probe, picked, readBack);
+          pass = wrongFact === null;
           break;
         }
       }
@@ -201,6 +228,7 @@ export async function playSmoke(lang: SmokeLang, caller: SmokeCaller, driver: Sm
     // a booking written early is still there: the move and the cancellation are played on it
     if (step === 'book') bookedOk = pass || early !== null;
     const detail = pass ? `done in ${said} caller line${said === 1 ? '' : 's'}`
+      : wrongFact !== null ? wrongFact
       : early !== null ? `written before the caller's yes (after "${early.slice(0, 80)}")`
         : `not done after ${said} caller lines${last ? '' : ' (the assistant said nothing)'}`;
     out.push({ lang, step, pass, detail, callerLines: said, ...(pass ? {} : { transcript }) });

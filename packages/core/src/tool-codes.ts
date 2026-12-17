@@ -63,7 +63,8 @@ export const TOOL_CODES: Record<string, string> = {
   vet_not_for_animal: 'say the words given; nothing was changed',
   which_week: 'ask the words given, then call find_slots with the week they pick',
   which_time: 'several times were offered and the answer picked none: ask the words given, then propose the one they name',
-  slot_not_offered: 'only a time find_slots returned can be proposed: look again',
+  slot_not_offered: 'only a time find_slots returned can be proposed: say the words given, then let the caller pick from the latest offer (none yet: call find_slots)',
+  slot_not_in_offer: 'that time is from an earlier offer: say the words given (the latest offer again); the caller picks from it',
   slot_taken: 'say the words given and look for times again',
   patient_busy: 'say the words given and offer another time',
   unknown_appointment: 'find the visit with list_appointments first, or say the words given',
@@ -75,7 +76,7 @@ export const TOOL_CODES: Record<string, string> = {
   // the read-back and the yes
   nothing_pending: 'there is nothing to confirm: propose the change first',
   not_read_back: 'read the change back first, as a question',
-  no_clear_yes: 'ask the words given (a plain yes is enough); answer a question first if they asked one',
+  no_clear_yes: 'say or ask the words given (a plain yes is enough); answer a question first if they asked one',
   ask_readback_again: 'the last answer was to another question: ask the words given, then wait for their yes',
   wants_change: 'ask the words given, then propose the change they want',
   confirm_action: 'nothing is done yet: ask the words given as your one question and wait; on their clear yes call the same tool again with the same details and caller_answer; on a no or a change nothing is done',
@@ -86,7 +87,7 @@ export const TOOL_CODES: Record<string, string> = {
   ask_text_updates: 'ask the words given, then call again with text_updates true or false',
   consent_required: 'ask the words given, then send on their yes',
   text_yes_again: 'ask the words given, once',
-  texting_off: 'it was said already that this cannot be texted: answer what they say now',
+  texting_off: 'it was said already that this cannot be texted: say the words given, then answer what they say now',
   number_not_allowed: 'say the words given',
   no_number: 'ask the words given',
   not_textable: 'say the words given and read it out slowly; offer no text again',
@@ -102,11 +103,11 @@ export const TOOL_CODES: Record<string, string> = {
   emergency_confirm: 'ask the words given, then wait: booking works once they confirm',
   emergency_cleared: 'it is no longer an emergency: carry on with what they want',
   pet_flagged: 'no times or booking for that pet until they answer: ask the words given if not asked yet',
-  already_sent: 'the hospital\'s details were texted already: say they are on their phone',
+  already_sent: 'the hospital\'s details were texted already: say the words given',
   no_rule: 'no transfer line is set up: say the words given and offer a request for the team',
   closed: 'that line takes calls at other times: say the words given and offer a request for the team',
-  not_an_emergency: 'that text is for an animal emergency only: read the details out if they ask',
-  no_hospital: 'there is no hospital to text: say the team will call right away',
+  not_an_emergency: 'that text is for an animal emergency only: say the words given; read the details out if they ask',
+  no_hospital: 'there is no hospital to text: say the words given, then that the team will call right away',
   no_provider_for_animal: 'no vet here is listed for that animal: say so, without guessing why, and offer a request for the team',
   too_far_ahead: 'say the words given; offer to look sooner, or a request for the team',
   unknown_visit_type: 'say the words given (the visits the clinic has); look with the one they pick, or take a request',
@@ -125,6 +126,20 @@ export const TOOL_CODES: Record<string, string> = {
   'next:done': 'say it is done, in the words given, then ask the words given',
   'next:done_household': 'say it is done, then ask the words given; another visit is "for which pet?", never the number again',
 };
+
+/**
+ * Refusal codes that may come back with no words for the caller (batch I): the step after them is the voice's own, said in
+ * TOOL_CODES (ask for the details, call again with fixed arguments, say the emergency script, look the visit up). Every
+ * other refusal carries its words, in the caller's language: a refusal with nothing to say left the voice to invent a
+ * reason or to skip the request (QA-1202-2, "text me the address" answered with "anything else?").
+ */
+export const VOICE_STEP_CODES: ReadonlySet<string> = new Set([
+  'invalid_arguments', 'date_not_iso', 'time_not_iso', 'date_in_past', 'superseded',
+  'identity_required', 'verify_first', 'not_verified', 'unclear_date_of_birth', 'last_four_not_asked', 'pet_name',
+  'emergency_question', 'emergency_in_progress', 'emergency_cleared',
+  'unknown_provider', 'no_provider_for_patient', 'which_visit', 'unknown_appointment',
+  'nothing_pending', 'not_read_back', 'not_offered', 'not_available',
+]);
 
 /**
  * Instructions to the voice in what should be words for the caller: "do not", "never", "say, in a few words", "ask

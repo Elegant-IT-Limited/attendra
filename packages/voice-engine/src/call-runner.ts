@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { type CallAgent, callStateNote, type Outbound } from '@attendra/agent';
-import { addTokens, askedToHangUp, type CallEventInput, type CallQuality, EMPTY_CALL_MIN_MS, lateTurnEnds, longestWaitMs, type ModelTokens, recordedOutcome, repeatedQuestions, endsTheSession, PROVIDER_END_WINDOW_MS, PROVIDER_ENDED, saidGoodbye, STALL_MS, toolRefused } from '@attendra/core';
+import { addTokens, askedToHangUp, type CallEventInput, type CallQuality, EMPTY_CALL_MIN_MS, lateTurnEnds, longestWaitMs, type ModelTokens, recordedOutcome, repeatedQuestions, endsTheSession, PROVIDER_END_WINDOW_MS, PROVIDER_ENDED, saidGoodbye, STALL_MS, toolDone, toolRefused } from '@attendra/core';
 import { isOpenAiQuotaError, type Logger } from '@attendra/observability';
 import { randomUUID } from 'node:crypto';
 import type { Sideband, SidebandConnection, SidebandEvent, VoiceEngine } from './engine';
@@ -508,11 +508,14 @@ export class CallRunner {
     let args: unknown;
     try { args = JSON.parse(argsText || '{}'); } catch { args = null; }
     this.pending++;
+    const t0 = Date.now();
     try {
       const { output, controls } = args === null
         ? { output: { ok: false, code: 'invalid_arguments', data: {} }, controls: [] }
         : await this.agent.onToolCall(name, args);
       // a refusal is on the call's event log, with its tool and code, so its turn and time can be read (G2)
+      // its time, for the per-turn split of a reply's wait (batch I): model, tools, and the model speaking the result
+      this.traced(toolDone(name, Date.now() - t0));
       if (!output.ok) this.traced(toolRefused(name, typeof output.code === 'string' ? output.code : 'refused'));
       this.answerDue = true;
       this.syncManual();

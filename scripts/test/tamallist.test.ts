@@ -19,8 +19,8 @@ describe('H6: pnpm tamallist', () => {
     const steps = plan.trim().split('\n').filter((l) => l.startsWith('STEP '));
     expect(steps).toHaveLength(3);
     expect(steps[0]).toMatch(/^STEP bug-id tests: .*vitest\.mjs run --maxWorkers=\d+ .*-t /);
-    expect(steps[1]).toMatch(/^STEP scripted path: .*src\/run\.ts --files=900-941,1200-1299$/);
-    expect(steps[2]).toMatch(/^STEP vapi path: .*src\/run\.ts --vapi --files=900-941,1200-1299$/);
+    expect(steps[1]).toMatch(/^STEP scripted path: .*src\/run\.ts --files=900-941,1200-1299,1300-1399$/);
+    expect(steps[2]).toMatch(/^STEP vapi path: .*src\/run\.ts --vapi --files=900-941,1200-1299,1300-1399$/);
   });
 
   it('H6: the bug-ID pattern takes an ID at the start of a test name and nothing else', async () => {

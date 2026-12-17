@@ -516,6 +516,9 @@ importers:
       '@attendra/scheduling':
         specifier: workspace:*
         version: link:../packages/scheduling
+      '@attendra/telephony':
+        specifier: workspace:*
+        version: link:../packages/telephony
       '@attendra/voice':
         specifier: workspace:*
         version: link:../apps/voice

@@ -9,6 +9,7 @@ export * from './testing';
 export * from './tools';
 export * from './flow/booking';
 export * from './flow/preload';
+export { offerInSpokenOrder, pickedByWords, pickFromOffer, type OfferPick } from './flow/offer-pick';
 export * from './flow/voice-tools';
 export * from './flow/speculate';
 export * from './visit-offer';

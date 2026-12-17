@@ -136,6 +136,8 @@ export class CallState {
   callerNotTextable = false;
   /** Slots the caller has actually been offered. A booking can only use one of these. */
   readonly offered = new Map<string, Slot>();
+  /** The latest offer: the slot ids of the last find_slots that offered times. A booking uses one of these only (batch I). */
+  offerIds: string[] = [];
   pending: PendingChange | null = null;
   // A new pet or patient, or a request for the team, read back and waiting for the caller's yes (CF1, in confirm.ts).
   confirmWrite: ConfirmWrite | null = null;

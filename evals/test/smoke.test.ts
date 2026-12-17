@@ -343,3 +343,50 @@ describe('G4 under CF2: the smoke caller follows the confirm flow (final paid ru
     expect(smokeAnswer(s, null, 'Happy to help.')).toBe(s.restate);
   });
 });
+
+// Batch I (QA-1202-1): the smoke checks facts, not only the end state. A booking at a time the caller never picked passed
+// 10/10: the visit was there, so the step passed.
+describe('batch I: the smoke call checks the facts of a booking', () => {
+  const dec = (d: number, h: number, m = 0) => new Date(Date.UTC(2026, 11, d, h + 7, m));
+  function offerCall(bookAt: Date, readBackAt: Date) {
+    const visits: { id: string; status: string; startsAt: Date }[] = [];
+    const offer = [dec(11, 10), dec(11, 10, 30), dec(11, 11)];
+    let pending: Date | null = null;
+    let step = '';
+    const openings = new Map(Object.entries(smokeScript('en', CALLER)).map(([k, v]) => [v.opening, k]));
+    const driver: SmokeDriver = {
+      async reply(text) {
+        if (openings.has(text)) step = openings.get(text)!;
+        if (step === 'identify') return 'Thanks, I found Biscuit.';
+        if (step !== 'book') return 'Okay.';
+        if (text === smokeScript('en', CALLER).book.opening) return 'On Friday, December 11, I have 10:00, 10:30 or 11:00 AM.';
+        if (text === smokeScript('en', CALLER).book.pick) { pending = readBackAt; return 'So that is Friday at 10:00 AM. Shall I book it?'; }
+        if (text === smokeScript('en', CALLER).book.yes && pending) { visits.push({ id: 'v1', status: 'booked', startsAt: bookAt }); pending = null; return 'Done.'; }
+        return 'Sorry?';
+      },
+      facts: () => ({ offer, pending }),
+    };
+    const probe: SmokeProbe = { identified: async () => true, visits: async () => visits, refusedTexts: async () => 0, requests: async () => 0 };
+    return { driver, probe };
+  }
+
+  it('QA-1202-1: a visit booked on a day never offered fails the booking, with what was picked', async () => {
+    const c = offerCall(dec(4, 10), dec(4, 10));
+    const book = (await playSmoke('en', CALLER, c.driver, c.probe)).find((l) => l.step === 'book')!;
+    expect(book.pass).toBe(false);
+    expect(book.detail).toMatch(/picked 2026-12-11T17:00/);
+  });
+
+  it('QA-1202-1: a visit booked at another time than the one read back fails the booking', async () => {
+    const c = offerCall(dec(11, 10, 30), dec(11, 10));
+    const book = (await playSmoke('en', CALLER, c.driver, c.probe)).find((l) => l.step === 'book')!;
+    expect(book.pass).toBe(false);
+    expect(book.detail).toMatch(/read back/);
+  });
+
+  it('QA-1202-1: the time picked, read back and booked, all the same, passes', async () => {
+    const c = offerCall(dec(11, 10), dec(11, 10));
+    const book = (await playSmoke('en', CALLER, c.driver, c.probe)).find((l) => l.step === 'book')!;
+    expect(book).toMatchObject({ pass: true });
+  });
+});

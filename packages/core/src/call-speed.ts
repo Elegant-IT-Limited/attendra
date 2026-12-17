@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import type { CallEvent } from './call-events';
+import { type CallEvent, turnSplit } from './call-events';
 import { percentileOf } from './call-numbers';
 
 /**
@@ -17,7 +17,7 @@ const STARTED = new Set(['input_audio_buffer.speech_started', 'vapi.caller.start
 const REPLY = new Set(['output_audio_buffer.started', 'vapi.assistant.started']);
 const LOOKUP = (type: string) => type === 'response.function_call_arguments.done' || type === 'vapi.tool_calls' || type.startsWith('lookahead.');
 
-export interface SpeedCall { path: string; events: readonly Pick<CallEvent, 'type' | 'atMs'>[] }
+export interface SpeedCall { path: string; events: readonly (Pick<CallEvent, 'type' | 'atMs'> & Partial<Pick<CallEvent, 'responseId'>>)[] }
 
 export interface PathSpeed {
   path: string;
@@ -28,6 +28,8 @@ export interface PathSpeed {
   /** Turns answered with a lookup run ahead of the reply, and acknowledgements said while one ran (path A). */
   lookahead: number;
   acks: number;
+  /** Batch I: where a reply's wait goes, as medians over the turns timed (turnSplit): the model's first step, the tools, the rest. */
+  split: { n: number; modelP50: number | null; toolP50: number | null; afterP50: number | null };
   met: boolean;
 }
 
@@ -67,6 +69,10 @@ export function callSpeed(calls: readonly SpeedCall[]): PathSpeed[] {
       reply: { n: reply.length, p50, p90, under1500: reply.filter((r) => r < SPEED_TARGET.p50Ms).length },
       answer: { n: answer.length, p50: percentileOf(answer, 0.5), p90: percentileOf(answer, 0.9) },
       lookahead: t.reduce((n, x) => n + x.lookahead, 0), acks: t.reduce((n, x) => n + x.acks, 0),
+      split: (() => {
+        const turns = byPath.get(path)!.flatMap((c) => turnSplit(c.events.map((e) => ({ ...e, responseId: e.responseId ?? null }))));
+        return { n: turns.length, modelP50: percentileOf(turns.map((x) => x.modelMs), 0.5), toolP50: percentileOf(turns.map((x) => x.toolMs), 0.5), afterP50: percentileOf(turns.map((x) => x.afterMs), 0.5) };
+      })(),
       met: p50 !== null && p90 !== null && p50 < SPEED_TARGET.p50Ms && p90 < SPEED_TARGET.p90Ms,
     };
   });
@@ -79,5 +85,6 @@ export function formatCallSpeed(paths: readonly PathSpeed[]): string[] {
     `${p.path}: ${p.calls} calls, ${p.turns} replies timed`,
     `  reply start: median ${s(p.reply.p50)}, p90 ${s(p.reply.p90)}, under 1.5 s ${p.reply.under1500}/${p.reply.n}; target median < 1.5 s and p90 < 2.5 s: ${p.met ? 'MET' : 'NOT MET'}`,
     `  answer after a lookup: median ${s(p.answer.p50)}, p90 ${s(p.answer.p90)} over ${p.answer.n} turns; lookups run ahead ${p.lookahead}, acknowledgements ${p.acks}`,
+    `  where the wait goes (medians over ${p.split.n} turns): model's first step ${s(p.split.modelP50)}, tools ${s(p.split.toolP50)}, after the tools ${s(p.split.afterP50)}`,
   ]);
 }

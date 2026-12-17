@@ -107,7 +107,7 @@ export const es: LanguagePack = {
   readbackBooking: ({ when: w, provider, providerKind, visit, replacing, pet, shift }) => (replacing
     ? `cambiar la cita${pet ? ` de ${pet}` : ''} del ${sinEl(replacing)} al ${sinEl(w)} ${providerKind === 'room' ? 'en' : 'con'} ${provider}${shift ? `; ${shift}` : ''}`
     : `${w} ${providerKind === 'room' ? 'en' : 'con'} ${provider}, para ${visit}`),
-  readbackCancel: ({ when: w }) => `cancelar la cita del ${sinEl(w)}`,
+  readbackCancel: ({ when: w, pet, visit, provider }) => `cancelar la cita${pet ? ` de ${pet}` : ''}${visit ? ` para ${visit}` : ''} del ${sinEl(w)}${provider ? ` con ${provider}` : ''}`,
   sms: {
     booking_confirmed: (v) => `${v.clinic}: ${hola(v, `${citaDe(v)} es el ${sinEl(v.when)}.`)} Para cambiarla o cancelarla, llame al ${v.clinicPhone}. Responda STOP para no recibir más mensajes.`,
     request_ready: (v) => `${v.clinic}: ${hola(v, `${pedidoDe(v)}${ref(v)} está listo para recoger.`)} ¿Preguntas? Llame al ${v.clinicPhone}. Responda STOP para no recibir más mensajes.`,
@@ -181,6 +181,8 @@ export const es: LanguagePack = {
     am: /manana|a\.?m/,
   },
   // "o" becomes "u" before a name that starts with an o sound: "Max u Oreo"
+  slotNotInOffer: ({ offer }) => `Perdón, esa hora no es una de las que tengo para usted. ${offer} ¿Cuál prefiere?`,
+  slotNotOffered: 'Primero déjeme buscar las horas disponibles.',
   whichTime: ({ times }) => `¿Qué hora le viene mejor: ${times.length > 1 ? `${times.slice(0, -1).join(', ')} o ${times.at(-1)}` : times[0]}?`,
   tool: {
     notFound: 'No encontré a nadie con esos datos.',
@@ -207,6 +209,12 @@ export const es: LanguagePack = {
     noCallerNumber: 'No veo el número desde el que llama. ¿Lo envío al número de su ficha?',
     notTextable: 'Este número no recibe mensajes, así que se lo digo ahora.',
     textLimit: 'No puedo enviar más mensajes en esta llamada, así que se lo digo ahora.',
+    textDeclined: 'De acuerdo, no lo envío.',
+    textLeft: 'Dejo el mensaje por ahora.',
+    hospitalNotEmergency: 'Los datos del hospital de urgencias solo se envían en una emergencia. ¿Le pasa algo urgente a su mascota?',
+    noHospitalToText: 'Perdón, no tengo los datos de un hospital de urgencias para enviarle.',
+    hospitalAlreadySent: 'Ya le envié los datos del hospital en esta llamada.',
+    cantTextShort: 'Perdón, eso no lo puedo enviar por mensaje.',
     cantTextThat: 'Eso no lo puedo enviar por mensaje, así que se lo digo ahora.',
     textNotSent: 'El mensaje no se pudo enviar, así que se lo digo ahora.',
     petNameQuestion: '¿Cómo se llama su mascota?',
@@ -352,8 +360,10 @@ export const es: LanguagePack = {
       const n = Math.abs(days);
       const phrase = days === 1 ? 'el día siguiente' : days === -1 ? 'el día anterior'
         : n % 7 === 0 && n <= 28 ? `${n === 7 ? 'una semana' : `${NUMEROS[n / 7]} semanas`} ${days > 0 ? 'después' : 'antes'}`
-          : n < 7 ? `${NUMEROS[n]} días ${days > 0 ? 'después' : 'antes'}` : 'otro día';
-      return `es ${phrase}, el ${day}`;
+          : `${n < 7 ? NUMEROS[n] : n} días ${days > 0 ? 'después' : 'antes'}`;
+      // la confirmación ya dice el día nuevo entero: el cambio se dice una vez, sin repetirlo (QA-1202-6)
+      void day;
+      return `es ${phrase}`;
     },
   },
   petEmergencyNext: ({ pet, transfer }) => `Ahora mismo no puedo reservar una visita de rutina para ${pet ?? 'su mascota'}, con lo que está pasando. ${transfer
