@@ -26,6 +26,8 @@ export interface VoiceRuntime {
   log: Logger;
   /** Where alerts go (Slack); without it they are only logged. */
   alerts?: Alerter;
+  /** The calls at once this box held in its load test: at 70% of it the team hears capacity_high. */
+  capacityCalls?: number;
   liveModel: string;
   /** OpenAI's Realtime model, the second engine; and which engine answers a clinic that has not been given one. */
   realtimeModel?: string;
@@ -125,6 +127,7 @@ function wire(rt: Omit<VoiceRuntime, 'openaiApiKey' | 'liveModel' | 'realtimeMod
       handoff: async (h) => { await recordHandoff(db, cipher, clinicId, callId, h); },
     }),
     alerts: rt.alerts,
+    capacityCalls: rt.capacityCalls,
     // a demo clinic's use of its line today, for its limits (core demo-clinic.ts)
     demoUsage: (clinicId, from, day, at) => demoUsage(db, cipher, clinicId, from, day, at),
     // how a phone call ended, from Twilio's call status (note 48): a caller's hang-up is not a drop

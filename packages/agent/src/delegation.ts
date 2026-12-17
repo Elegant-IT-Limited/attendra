@@ -163,6 +163,11 @@ export class CallAgent {
   private doing: string | null = null;
   /** Told when a pet or patient is found or added on the tools path: the voice service reads their visits ahead (the preload). */
   onPatientFound: ((patientId: string) => void) | null = null;
+  /**
+   * Told when a number the caller said is read back and waits for their yes: the voice service reads the household on
+   * it into the call's cache meanwhile (foundation 2026-12-16 1.4: the read waited for the yes). Nothing read is said.
+   */
+  onNumberReadBack: ((phone: string) => void) | null = null;
   /** Where a visit stands on the tools path, beside the call state (flow/booking.ts). */
   readonly flow: FlowMemory = { committedAt: null };
   /** When the clinic's settings were last read on the tools path: at most every CLINIC_FRESH_MS, not before every tool. */
@@ -1189,6 +1194,11 @@ export class CallAgent {
     this.log.info({ call_id: this.ctx.callId, tool: name, ms: Date.now() - toolStarted }, 'tool done');
     const code = typeof result.data.error === 'string' ? result.data.error : null;
     this.emit({ type: 'tool', tool: name, status: code ? 'refused' : 'ok', code });
+    const textSkipped = this.state.textSkipped;
+    this.state.textSkipped = null;
+    if (code === 'confirm_number' && this.state.phoneReadback) {
+      try { this.onNumberReadBack?.(this.state.phoneReadback.digits); } catch { /* a speed-up, never a reason to fail */ }
+    }
     // the patient this call is about, as staff watching it see them: it changes when a parent moves on to the next child
     if ((name === 'create_callback' || name === 'create_refill_request') && result.ok && result.data.created !== false) this.state.requestMade = true;
     if ((name === 'verify_caller' || name === 'register_patient') && result.data.verified !== false && (result.data.verified === true || result.data.registered === true)) {
@@ -1204,7 +1214,7 @@ export class CallAgent {
       await this.actions?.record({
         tool: name,
         argsRedacted: Object.keys((args ?? {}) as object), // argument names only; values can be PHI
-        result: { ok: result.ok, ...pick(result.data, ['error', 'verified', 'booked', 'cancelled', 'transferring', 'texted', 'template', 'consent_at_ms', 'filled_from_memory', 'source', 'invalid_fields']) },
+        result: { ok: result.ok, ...pick(result.data, ['error', 'verified', 'booked', 'cancelled', 'transferring', 'texted', 'template', 'consent_at_ms', 'filled_from_memory', 'source', 'invalid_fields']), ...(textSkipped ? { text_skipped: textSkipped } : {}) },
         revision,
         patientId: this.state.verifiedPatient?.id ?? null,
       });

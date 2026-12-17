@@ -21,11 +21,12 @@ boss.on('error', (err) => log.error({ err: { message: err.message } }, 'job queu
 await boss.start();
 const app = createVoiceApp({
   db,
-  cipher: createPhiCipher(env.ATTENDRA_DATA_KEY),
+  cipher: createPhiCipher(env.ATTENDRA_DATA_KEY, env.ATTENDRA_DATA_KEYRING),
   openaiApiKey: env.OPENAI_API_KEY,
   webhookSecret: env.OPENAI_WEBHOOK_SECRET,
   log,
   alerts,
+  capacityCalls: env.ATTENDRA_CAPACITY_CALLS,
   liveModel: env.GPT_LIVE_MODEL,
   realtimeModel: env.ATTENDRA_REALTIME_MODEL,
   defaultEngine: env.ATTENDRA_VOICE_ENGINE,

@@ -150,5 +150,6 @@ describe('the veterinary demo clinic\'s calls', () => {
     } finally {
       await fresh.close();
     }
-  }, 60_000);
+    // every Riverbend scenario in one database: 18 s alone, over 60 s with the whole suite on a busy machine (FLK-4)
+  }, 180_000);
 });

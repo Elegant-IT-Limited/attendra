@@ -83,3 +83,7 @@ The staging box itself is extra, and is not in this sum.
 `apps/web/scripts/load-test/audio/lines.json` holds each caller's lines (made up: a check-up for a dog called Biscuit, a question about Saturday hours). The WAVs beside it are those lines as 16 kHz mono files, made with Piper and its LJSpeech voice (`make.sh` says how; run it again when the lines change). For each caller the script joins its lines into one file, with `--gap` seconds of silence after each, and gives it to Chromium's fake microphone (`--use-file-for-fake-audio-capture`). Chromium plays it in a loop for the whole browser, so each caller has a browser of its own and every call in it hears the same lines.
 
 The caller does not wait for the assistant: it speaks on a fixed clock. That is load, not a conversation. Some lines will land while the assistant is still talking (counted as interruptions by `db:call-stats`, not in the turn times). To judge what a caller hears, use the real-audio evals instead.
+
+## The capacity line
+
+The most calls at once a box held in its load test with every check passing is its capacity. Set it on the voice service as `ATTENDRA_CAPACITY_CALLS`. At 70% of it the team hears `capacity_high` (once, until the count falls back under the line, and then that it is back). Without it nothing is watched: there is no measured number to compare with. Measure it again after a change of box size, and after a release that changes how much work a call does.

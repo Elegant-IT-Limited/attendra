@@ -35,7 +35,7 @@ const voiceSamples = openai ? openAiVoiceSampler(openai, env.ATTENDRA_TTS_MODEL)
 const mail = env.ATTENDRA_MAIL_HOOK_URL && env.ATTENDRA_PROVISIONING_TOKEN ? mailHook(env.ATTENDRA_MAIL_HOOK_URL, env.ATTENDRA_PROVISIONING_TOKEN, log) : null;
 const app = await createApi({
   db,
-  cipher: createPhiCipher(env.ATTENDRA_DATA_KEY),
+  cipher: createPhiCipher(env.ATTENDRA_DATA_KEY, env.ATTENDRA_DATA_KEYRING),
   auth: createAuth(db, { publicUrl: env.PUBLIC_URL, secret: env.BETTER_AUTH_SECRET, log, passwordReset: mail ?? undefined }),
   log,
   options: { publicUrl: env.PUBLIC_URL, demoMode: env.ATTENDRA_DEMO_MODE, accountLinks: env.ATTENDRA_ACCOUNT_LINKS, mcpUrl: env.ATTENDRA_MCP_URL, twoFactor: env.ATTENDRA_TWO_FACTOR, idleMinutes: env.ATTENDRA_IDLE_MINUTES, searchScan: env.ATTENDRA_SEARCH_SCAN, provisioningToken: env.ATTENDRA_PROVISIONING_TOKEN, provisioningSignatures: env.ATTENDRA_PROVISIONING_SIGNATURES, passwordReset: !!mail },

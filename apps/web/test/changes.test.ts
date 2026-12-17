@@ -2,7 +2,7 @@ import { QueryClient } from '@tanstack/react-query';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { matcher, SAFETY_POLL_MS, SAFETY_POLL_WORDS, STALE, staleKeys } from '../lib/changes';
+import { matcher, SAFETY_POLL_MS, SAFETY_POLL_WORDS, STALE, staleKeys, touchesRecord } from '../lib/changes';
 import { patchAppointment, patchRequestElsewhere } from '../lib/optimistic';
 
 /**
@@ -37,6 +37,16 @@ describe('what a notice makes stale', () => {
     expect(all).toEqual(new Set(Object.values(STALE).flat()));
     for (const audited of ['patient', 'patient-search', 'request-search', 'call-search']) expect(all.has(audited), audited).toBe(false);
     expect(staleKeys('*')).toEqual(all);
+  });
+
+  it('FND-1216-11: the Audit log and Quality are on the feed; an open record is told, never read again by itself', () => {
+    for (const topic of ['requests', 'schedule', 'patients', 'calls', 'settings', 'team']) expect(staleKeys([topic]).has('audit'), topic).toBe(true);
+    expect(staleKeys(['calls']).has('quality')).toBe(true);
+    expect(matcher('clinic_a', staleKeys(['schedule']))(key('audit', 'clinic_a', ''))).toBe(true);
+    expect(staleKeys(['*']).has('patient')).toBe(false);
+    expect(touchesRecord(['schedule'])).toBe(true);
+    expect(touchesRecord(['knowledge'])).toBe(false);
+    expect(touchesRecord('*')).toBe(true);
   });
 
   it('says its safety poll in words from the same number', () => {

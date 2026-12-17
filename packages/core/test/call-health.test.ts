@@ -31,6 +31,12 @@ describe('the daily digest', () => {
     expect(text).toContain('No empty lines, stalls, timeouts or drops.');
   });
 
+  it('FND-1216-9: counts the calls saved without their readable number, by clinic, and says nothing when every call has one', () => {
+    const text = dailyDigest([call({ numbered: true }), call({ numbered: false }), call({ numbered: false, clinicId: 'clinic_b' })], 24, new Map([['clinic_a', 'Maple Street Vet']]));
+    expect(text).toContain('Calls saved without a number (C-…): 2 (Maple Street Vet: 1, clinic_b: 1).');
+    expect(dailyDigest([call({ numbered: true }), call()])).not.toContain('without a number');
+  });
+
   it('counts each kind of trouble with the clinics it happened at, most first, and names no caller', () => {
     // clinic_a has a name, clinic_b has none: its id stands in
     const text = dailyDigest([

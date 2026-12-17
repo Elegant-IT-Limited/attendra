@@ -9,13 +9,15 @@ import { useEffect } from 'react';
  * again writes an audit row for a view nobody made, so they refresh when used.
  */
 export const STALE: Record<string, string[]> = {
-  requests: ['tasks', 'overview'],
-  schedule: ['schedule', 'appointment', 'slots', 'overview', 'cancelled', 'schedule-conflicts'],
-  patients: ['patients', 'tasks'],
-  calls: ['calls', 'call', 'overview', 'live'],
-  settings: ['settings', 'doctors', 'slots'],
+  // 'audit': every write leaves an audit row, so the open Audit log reads again (batch J; reading it audits nothing)
+  requests: ['tasks', 'overview', 'audit'],
+  schedule: ['schedule', 'appointment', 'slots', 'overview', 'cancelled', 'schedule-conflicts', 'audit'],
+  patients: ['patients', 'tasks', 'audit'],
+  // a call's end changes the Quality numbers too (batch J)
+  calls: ['calls', 'call', 'overview', 'live', 'quality', 'audit'],
+  settings: ['settings', 'doctors', 'slots', 'audit'],
   // a role changed here: who you are (the menu and every button), the team list and "Assign to"
-  team: ['me', 'members', 'assignees'],
+  team: ['me', 'members', 'assignees', 'audit'],
   // a document queued, indexed or failed
   knowledge: ['knowledge'],
   // a text sent, delivered or failed: its line on the call and the record
@@ -25,6 +27,14 @@ export const STALE: Record<string, string[]> = {
   // this person's own invitations and roles, at any location: the banner, the start page, the switcher
   me: ['me'],
 };
+
+/**
+ * The topics an open patient record shows: it is never read again by itself (a read is audited), so a change to one of
+ * these says "updated" on the record with a button to read it again (batch J, foundation 2026-12-16 §5).
+ */
+export const RECORD_TOPICS = new Set(['patients', 'schedule', 'requests', 'texts']);
+/** The window event a record listens for: `detail` is the topics that changed, or '*'. */
+export const CHANGED_EVENT = 'attendra:changed';
 /** Keys about the person, not a clinic: ['me'], ['me', 'invitations']. Every other key's second part is its clinic. */
 const PERSON = new Set(['me']);
 
@@ -91,6 +101,8 @@ export function useChanges(clinicId: string | null, enabled = true) {
       invalidate(queries, clinicId, keys);
     };
     const take = (topics: readonly string[] | '*') => {
+      // an open record hears it too, and offers to read again (it never reads by itself: a read is audited)
+      window.dispatchEvent(new CustomEvent(CHANGED_EVENT, { detail: topics }));
       for (const k of staleKeys(topics)) pending.add(k);
       if (!pending.size || timer) return;
       timer = setTimeout(apply, Math.max(0, last + COALESCE_MS - Date.now()));
@@ -117,3 +129,6 @@ function invalidate(queries: QueryClient, clinicId: string | null, keys: Set<str
   // in a hidden tab, marked stale only: the dashboard reads stale screens when the tab is shown again (refetchOnWindowFocus)
   void queries.invalidateQueries({ predicate: matcher(clinicId, keys), refetchType: document.hidden ? 'none' : 'active' });
 }
+
+/** Whether a notice's topics touch what an open record shows. */
+export const touchesRecord = (topics: readonly string[] | '*') => topics === '*' || topics.some((t) => t === '*' || RECORD_TOPICS.has(t));

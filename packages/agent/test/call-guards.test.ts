@@ -34,6 +34,13 @@ describe('the guards on the caller\'s words', () => {
     expect(instructions(c.caller('Eso no es cierto, me dijeron que abren a las 7.'))).toContain('never take back advice about an emergency');
   });
 
+  it('PAID-1217-1: "the first time you said" picks from the offer; it is not a dispute', async () => {
+    const c = await w.call('+17205550172', { clinic: open });
+    expect(instructions(c.caller('The first time you said works.'))).not.toContain('Check again with the tool');
+    expect(instructions(c.caller('La primera hora que dijo está bien.'))).not.toContain('Check again with the tool');
+    expect(instructions(c.caller('But you said you were open on Saturdays.'))).toContain('Check again with the tool');
+  });
+
   it('answers "are you recording?" from the clinic\'s setting, and "are you a real person?" honestly', async () => {
     const off = await w.call('+17205550172', { clinic: { ...open, recording: { enabled: false } } });
     expect(instructions(off.caller('Are you recording this call?'))).toContain("This call isn't recorded as audio. A written summary is kept for the clinic.");

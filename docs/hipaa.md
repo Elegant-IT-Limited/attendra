@@ -9,7 +9,7 @@
    - **Twilio.** Confirm that the products you use (Programmable Voice, Elastic SIP Trunking, Messaging) are covered under your agreement.
    - **Your hosting provider.** Database, backups, logs and object storage.
    - **Every webhook receiver and every MCP client.** A webhook's ids and times are PHI once they can be tied to a patient: a patient id with an appointment's times says who is seen when. Endpoints leave patient ids out by default, and even then a receiver learns that the clinic booked someone at a given time. An MCP client (and the model behind it) reads the schedule and the request queue, with patient names. Whoever runs the receiver, the automation service (n8n cloud, Zapier, Make) or the AI agent needs a BAA before the endpoint or the key is used with real patients.
-2. **Encryption key management.** `ATTENDRA_DATA_KEY` encrypts PHI columns. Keep it in a secret manager or KMS, rotate it on a schedule, and never store it next to the database or its backups.
+2. **Encryption key management.** `ATTENDRA_DATA_KEY` encrypts PHI columns. Keep it in a secret manager or KMS, rotate it on a schedule, and never store it next to the database or its backups. To rotate, set `ATTENDRA_DATA_KEYRING="<new id>:<new key>"` (32 random bytes, base64) on every service: new values are written with the new key and carry its id, and existing values keep reading. Keep `ATTENDRA_DATA_KEY` (it also keys the lookup hashes) and every key that still has values in the keyring, newest first.
 3. **Access.** Restrict database and server access to people who need it, with individual accounts and MFA.
 
 Self-hosters are responsible for their own BAAs and operations.

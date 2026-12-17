@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { type ActionRecorder, type Backend, CallAgent, CallCache, cachedBackend, CallState, type Planner, warmPatient } from '@attendra/agent';
+import { type ActionRecorder, type Backend, CallAgent, CallCache, cachedBackend, CallState, type Planner, warmNumber, warmPatient } from '@attendra/agent';
 import { type CallEventSink, callPath, ClinicConfig, clinicDay, DEMO_LIMITS, DEMO_TIME_UP, DEMO_WRAP_UP, type DemoLimitCode, demoLimitHit, isDemoClinic, openAiEngineOf, resolveTransfer, VOICE_ENGINES, type VoiceEngineName, type VoiceFlow, vipRoute } from '@attendra/core';
 import { type Alerter, isOpenAiQuotaError, type Logger } from '@attendra/observability';
 import { callerNumber, dialledCandidates, maskedHeaders, type PhoneCallRef, type PhoneLine, SPEND_ALERT_PATH, spendAlertText, trimEnd, twilioCallSid, twilioSignatureValid, twiml } from '@attendra/telephony';
@@ -9,6 +9,7 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 import { type ActionResult, LiveRegistry, type Numbered } from './live';
+import { watchCapacity } from './capacity';
 import { Drain, DRAIN_CUT_GOODBYE_MS, DRAIN_CUT_TEXT, DRAINING_ERROR, type DrainResult } from './drain';
 import { mintToolToken, readToolToken, TOOL_TOKEN_MAX_MS } from './tool-tokens';
 import { registerVapi, type VapiOptions } from './vapi';
@@ -78,6 +79,8 @@ export interface VoiceDeps {
   lookupAhead?: boolean;
   /** Browser test calls one clinic may have open at once. Defaults to 2. */
   browserCallsPerClinic?: number;
+  /** The calls at once this box held in its load test (ATTENDRA_CAPACITY_CALLS): at 70% of it the team hears capacity_high. */
+  capacityCalls?: number;
   /** A restart's drain (drain.ts): how often it looks at the live calls, and how long a cut call's goodbye may take. Tests shorten them. */
   drainTiming?: { pollMs?: number; goodbyeMs?: number };
   /** Open calls and their events, for staff watching live. One is created when none is passed. */
@@ -209,6 +212,7 @@ export function buildServer(deps: VoiceDeps): FastifyInstance {
   const refusedKeys = new Set<string>();
   let vapiLive = () => 0;
   const liveCalls = () => running.size + starting + vapiLive();
+  const capacity = watchCapacity({ capacity: deps.capacityCalls, liveCalls, alerts: deps.alerts });
   const goodbyeMs = deps.drainTiming?.goodbyeMs ?? DRAIN_CUT_GOODBYE_MS;
   const drain = new Drain({
     liveCalls,
@@ -585,6 +589,7 @@ export function buildServer(deps: VoiceDeps): FastifyInstance {
         // a yes is read across the caller's pieces ("Yes." "Hello, are you there?"), and the pet's visits are read ahead
         agent.state.answersAcrossPieces = true;
         agent.onPatientFound = (patientId) => warmPatient(backend, clinic.id, patientId, now());
+        agent.onNumberReadBack = (phone) => warmNumber(backend, clinic.id, phone, callId);
         // the household on the caller ID, read while the greeting plays: the first identity lookup answers from memory
         void agent.preloadHousehold();
       }
@@ -830,6 +835,7 @@ export function buildServer(deps: VoiceDeps): FastifyInstance {
     force: () => drain.force(),
   });
   app.addHook('onClose', async () => {
+    capacity.stop();
     for (const s of streams) s.end();
     await Promise.allSettled(running);
   });

@@ -7,7 +7,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, Bot, CalendarPlus, CheckCircle2, Phone, User, Users } from 'lucide-react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { CHANGED_EVENT, touchesRecord } from '@/lib/changes';
 import { Outcome } from '@/components/calls/outcome';
 import { CustomFieldsForm } from '@/components/patients/custom-fields';
 import { PatientForm } from '@/components/patients/patient-form';
@@ -55,6 +56,14 @@ export default function PatientPage() {
     queryFn: () => api<PatientProfile>(`/clinics/${clinicId}/patients/${patientId}`),
     enabled: can('patients:read'),
   });
+  // a change elsewhere (a booking, a request, a text) says so here, with a button: the record is never read again by
+  // itself, because each read is audited as a view (batch J, foundation 2026-12-16 §5)
+  const [changed, setChanged] = useState(false);
+  useEffect(() => {
+    const heard = (e: Event) => { if (touchesRecord((e as CustomEvent<string[] | '*'>).detail)) setChanged(true); };
+    window.addEventListener(CHANGED_EVENT, heard);
+    return () => window.removeEventListener(CHANGED_EVENT, heard);
+  }, []);
 
   const back = (
     <Link href={`/c/${clinicId}/patients`} className="mb-4 inline-flex items-center gap-1 text-sm text-text-muted hover:text-text">
@@ -82,6 +91,12 @@ export default function PatientPage() {
   return (
     <>
       {back}
+      {changed && (
+        <div role="status" data-testid="record-updated" className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-surface-sunken px-3 py-2 text-sm">
+          <span>Something on this clinic changed since this record was opened.</span>
+          <Button size="sm" variant="outline" onClick={() => { setChanged(false); void patient.refetch(); }}>Show the latest</Button>
+        </div>
+      )}
       <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
         <div className="space-y-1">
           <h1 className="flex flex-wrap items-center gap-2 text-xl font-semibold tracking-tight">{p.name}{p.status === 'new' && <Badge tone="warn">New, added by the assistant</Badge>}</h1>

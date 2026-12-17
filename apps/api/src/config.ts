@@ -17,6 +17,8 @@ const Env = z.object({
   // security. Unset, they run on DATABASE_URL, the owner's, as before. pg-boss stays on DATABASE_URL.
   ATTENDRA_SERVICE_DATABASE_URL: optional(z.string().url()),
   ATTENDRA_DATA_KEY: z.string().min(40, 'ATTENDRA_DATA_KEY must be 32 random bytes, base64'),
+  /** Optional data keys with ids, "kid:base64,...": the first encrypts new values (key rotation, FND-1216-8). */
+  ATTENDRA_DATA_KEYRING: z.string().optional(),
   BETTER_AUTH_SECRET: z.string().min(32, 'BETTER_AUTH_SECRET must be at least 32 characters: openssl rand -base64 32'),
   // The address people open in the browser. The web app proxies /api to this service,
   // so cookies stay first-party and this is also the only origin allowed to write.

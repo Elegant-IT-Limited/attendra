@@ -104,8 +104,9 @@ export const CLAIMS: Record<'booked' | 'moved' | 'cancelled' | 'not_found' | 've
 /** Which claims the assistant's words make. */
 export const claimsIn = (said: string) => (Object.keys(CLAIMS) as (keyof typeof CLAIMS)[]).filter((k) => CLAIMS[k].test(normalise(said)));
 
-/** The caller disagrees with a fact: "that's not right", "but you're open until 8", "I was told...", "¿está seguro?". */
-const DISPUTE = /\b(?:that'?s (?:not (?:right|true|correct)|wrong|incorrect)|you'?re wrong|you are wrong|that can'?t be right|(?:but|no,?) (?:you'?re|you are) open|you'?re open until|you said|i was told|the website says|google says|it says online|are you sure|eso no es (?:cierto|verdad|correcto)|no es (?:cierto|verdad)|esta equivocad[oa]|pero (?:ustedes )?(?:estan abiertos|abren)|me dijeron|esta segur[oa])\b/;
+/** The caller disagrees with a fact: "that's not right", "but you're open until 8", "I was told...", "¿está seguro?". A bare "you said" is
+ * not one: "the first time you said" picks from the offer (PAID-1217-1). */
+const DISPUTE = /\b(?:that'?s (?:not (?:right|true|correct)|wrong|incorrect)|you'?re wrong|you are wrong|that can'?t be right|(?:but|no,?) (?:you'?re|you are) open|you'?re open until|(?:but|no,?|earlier|before) you said|you said\b[^.?!]{0,40}\bbut\b|i was told|the website says|google says|it says online|are you sure|eso no es (?:cierto|verdad|correcto)|no es (?:cierto|verdad)|esta equivocad[oa]|pero (?:ustedes )?(?:estan abiertos|abren)|me dijeron|esta segur[oa])\b/;
 export const disputes = (said: string) => DISPUTE.test(normalise(said));
 export const DISPUTE_NOTE = 'The caller disagrees with what you said. Check again with the tool that gave it (clinic_now, get_clinic_info or find_slots) before you answer. If the facts stand, say them kindly and firmly, starting with "I checked again:". Never agree with something no tool said, and never take back advice about an emergency.';
 
