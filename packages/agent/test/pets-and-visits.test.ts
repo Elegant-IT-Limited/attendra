@@ -21,6 +21,18 @@ const audited = async (action: string, callId: string) => Number((await w.t.owne
 const directory = () => new PostgresPatientDirectory(w.t.db, createPhiCipher(TEST_DATA_KEY), 'seed');
 
 describe('an owner caller ID knows picks from their pets', () => {
+  it('PAID-1218-5: a pet the caller already named ("Biscuit is sick") is that pet, never "Biscuit or Mochi?"', async () => {
+    const c = await w.call(LINH, { clinic });
+    c.caller('Hi, Linh Nguyen. Do you have any tomorrow time for Dr. Ruiz? Biscuit is sick.');
+    const out = await c.delegate([{ tool: 'verify_caller', args: { owner_name: null, pet_name: null } }]);
+    expect(out.results[0]!.data).toMatchObject({ verified: true, pet_name: 'Biscuit' });
+    expect(c.state.verifiedPatient?.firstName).toBe('Biscuit');
+    // no pet named: still the pick question
+    const d = await w.call(LINH, { clinic });
+    d.caller('Hi, I need an appointment.');
+    expect((await d.delegate([{ tool: 'verify_caller', args: { owner_name: null, pet_name: null } }])).results[0]!.data).toMatchObject({ pets_on_number: ['Biscuit', 'Mochi'] });
+  });
+
   it('names the owner\'s pets on this number, with real caller ID and the owner\'s name on file, and audits it', async () => {
     const c = await w.call(LINH, { clinic });
     const out = await c.delegate([{ tool: 'verify_caller', args: { owner_name: 'Linh', pet_name: null } }]);

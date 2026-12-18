@@ -117,7 +117,7 @@ describe('CF2: every write refuses without a clear yes to its own read-back', ()
     expect([...c.state.refillRequests.values()][0]!.details.texts).toBe('no');
   });
 
-  it('PAID-1218-3: a yes to a visit read back is never searched again; commit_pending books it; another day asked for still searches', async () => {
+  it('PAID-1218-3: a search after a yes to a visit read back keeps the read-back answered; commit_pending books it; another day asked for still searches', async () => {
     const friday = { tool: 'find_slots', args: { visit_type_id: 'vt_wellness', provider_id: null, from_date: '2026-10-02', part_of_day: 'any' } } as const;
     const c = await w.call('+17205550172', { clinic: noTexts });
     c.caller('Hi, Linh Nguyen. Can Biscuit come in Friday for a wellness exam?');
@@ -128,9 +128,11 @@ describe('CF2: every write refuses without a clear yes to its own read-back', ()
     c.readBack('Shall I book it?');
     c.caller('Yeah, you should book it and send me the text.');
     const again = await c.delegate([friday]);
-    expect(again.errors).toEqual(['readback_answered']);
-    // no "do you still want…?" with it: the caller already answered (paid run: the voice asked again)
+    expect(again.errors).toEqual([null]);
+    expect(again.results[0]!.data.readback_answered).toBe(true);
+    // no "do you still want…?" with it, and the read-back is still the question answered (paid run: asked again)
     expect(again.results[0]!.data.then_ask).toBeUndefined();
+    expect(c.state.memory.asked?.kind).toBe('readback');
     const yes = await c.delegate([{ tool: 'commit_pending', args: { caller_answer: 'yes' } }]);
     expect(yes.errors).toEqual([null]);
     expect(c.state.outcome).toBe('booked');

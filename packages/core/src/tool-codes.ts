@@ -76,7 +76,7 @@ export const TOOL_CODES: Record<string, string> = {
   // the read-back and the yes
   nothing_pending: 'there is nothing to confirm: propose the change first',
   not_read_back: 'read the change back first, as a question',
-  readback_answered: 'the caller answered the visit read back to them: call commit_pending with caller_answer as you heard it; no new search',
+  readback_answered: 'in a find_slots result: the caller already answered the visit read back to them; call commit_pending with caller_answer as you heard it, and offer none of these times',
   caller_answer_missing: 'the caller answered and you passed no caller_answer: call the same tool again at once with the same details and caller_answer as you heard them; say nothing first',
   no_clear_yes: 'say or ask the words given (a plain yes is enough); answer a question first if they asked one',
   ask_readback_again: 'the last answer was to another question: ask the words given, then wait for their yes',
@@ -140,7 +140,7 @@ export const VOICE_STEP_CODES: ReadonlySet<string> = new Set([
   'identity_required', 'verify_first', 'not_verified', 'unclear_date_of_birth', 'last_four_not_asked', 'pet_name',
   'emergency_question', 'emergency_in_progress', 'emergency_cleared',
   'unknown_provider', 'no_provider_for_patient', 'which_visit', 'unknown_appointment',
-  'nothing_pending', 'not_read_back', 'not_offered', 'not_available', 'caller_answer_missing', 'readback_answered',
+  'nothing_pending', 'not_read_back', 'not_offered', 'not_available', 'caller_answer_missing',
 ]);
 
 /**

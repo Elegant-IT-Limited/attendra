@@ -275,6 +275,15 @@ function writeGate(
   w.askedAtMs = state.lastMs();
   return { go: false, result: refuse('no_clear_yes', w.short, at.words.includes('?') || at.words.includes('¿') ? { answer_first: true } : {}) };
 }
+/** The caller said yes to the visit read back (no other day or time in it), and nothing else was asked since. */
+function yesToReadback(state: CallState, args: Record<string, unknown> | null, ctx: CallContext): boolean {
+  const read = state.pending;
+  if (!read || read.readbackAtMs === null || state.memory.asked?.kind !== 'readback') return false;
+  const said = state.latestCallerWordsAfter(read.readbackAtMs);
+  const day = args?.from_date ? String(args.from_date) : null;
+  return isClearYes(said, LANGUAGES) && !/\d/.test(said)
+    && !(day && saysVisitDay(said, zonedInstant(day, '12:00', ctx.clinic.timezone), ctx.clinic.timezone, ctx.now()));
+}
 /** The caller said a plain yes and the voice passed no caller_answer: it is told to pass it, nothing is asked again. */
 const missingAnswer = (claimed: unknown, words: string) => (claimed === null || claimed === undefined) && bareYes(words, LANGUAGES);
 /** The last four digits alone, once the pet's name is known (CB11). */
@@ -394,8 +403,8 @@ function settlePending(name: ToolName, result: ToolResult, state: CallState): To
   // a read-back the caller already answered with a clear no ("No, leave it with Biscuit"), though no tool was called on
   // it: settled, never asked about again, and never a request for the team at the end of the call (live check, CF1)
   dropDeclined(state);
-  // told to pass the answer it heard: nothing is asked, the read-back's answer is the next step (PAID-1218-2, -3)
-  if (result.data.error === 'readback_answered' || result.data.error === 'caller_answer_missing') return result;
+  // told to pass the answer it heard: nothing is asked, the read-back's answer is the next step (PAID-1218-2)
+  if (result.data.error === 'caller_answer_missing') return result;
   const p = state.pending;
   const w = state.confirmWrite;
   const settleVisit = !!p && p.readbackAtMs !== null && !p.stillAsked && !SETTLES.has(name) && !state.emergencyLocked;
@@ -707,7 +716,15 @@ export async function runTool(
   if (filled.length) ctx.log?.info({ call_id: ctx.callId, tool: name, filled_from_memory: filled }, 'arguments filled from the call memory');
   if (args && typeof args === 'object') state.memory.fromToolArgs(name, args as Record<string, unknown>, ctx.clinic, ctx.callerNumber, state.turns.length);
   const before = askedBefore(state);
+  const answered = name === 'find_slots' && yesToReadback(state, args as Record<string, unknown>, ctx);
   const done0 = await toolCall(name, args, state, ctx, backend, revision);
+  // a search after a yes to the visit read back: the read-back stays the question answered, so commit_pending books it
+  // (paid run 2026-12-18, 1202: "Yeah, you should book it and send me the text", a search, then the read-back asked again)
+  if (answered && done0.ok) {
+    const r = { ...done0, data: { ...done0.data, readback_answered: true } };
+    state.toolLog.push({ name, ok: true, error: null });
+    return r;
+  }
   const settled = settlePending(name, done0, state);
   // the change left waiting for another pet, asked about first (REV-3)
   // (one question at a time: a result that asks its own question leaves it for the next result, S1)
@@ -1273,15 +1290,6 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
         const related = relatedBookable(clinic, visitType);
         const line = PACKS[lang].teamBooks({ visit: localName(visitType, lang), notice: visitType.noticeHours ? noticeWords(visitType.noticeHours) : null, related: related ? localName(related, lang) : null });
         return refuse('staff_books', line);
-      }
-      // a yes to the visit read back is not a new search: the next step is commit_pending. The model searched again after
-      // "Yeah, you should book it and send me the text", which staged it over and asked again (paid run 2026-12-18, 1202)
-      const read = state.pending;
-      if (read && read.readbackAtMs !== null && state.memory.asked?.kind === 'readback') {
-        const said = state.latestCallerWordsAfter(read.readbackAtMs);
-        if (isClearYes(said, LANGUAGES) && !/\d/.test(said) && !(args.from_date && saysVisitDay(said, zonedInstant(String(args.from_date), '12:00', clinic.timezone), clinic.timezone, ctx.now()))) {
-          return refuse('readback_answered', null);
-        }
       }
       // a pick from the offer waiting is not a new search: the offer stays. "The first time you said" after "anything
       // Friday?" was searched again for Thursday, the first day asked, which became the offer and was booked (PAID-1217-2)
@@ -2159,7 +2167,7 @@ async function verifyPet(given: Record<string, unknown>, state: CallState, ctx: 
     return { ok: true, data: { pets_on_number: names, spoken: PACKS[lang].forWhichPet({ names })} };
   }
   // no pet named yet: the number's pets, to pick from
-  if (!(args.pet_name as string | null)?.trim()) return whichPet(phone, state, ctx, backend, lang, args.phone);
+  if (!(args.pet_name as string | null)?.trim()) return whichPet(phone, state, ctx, backend, lang, args.phone, args);
   // the pet described as a new client does (its age, its sex) and nothing said about being new: asked first, once, never looked up blind.
   // Not after "Is this for Biscuit or Max, or a new pet?": that question already covered "new", and a call asks only one of the two
   if (!state.askedIfNew && !state.askedWhichPet && state.saidNew() === null && !state.askedWhetherNew() && describesPet(state.callerWordsSinceFound())) {
@@ -2271,7 +2279,7 @@ async function byLastFour(said: string, args: Record<string, unknown>, state: Ca
  * the number is the household, and the confirmation text to the number on file is the safety net. A number
  * with no pets gets the plain question, with no name from the records.
  */
-async function whichPet(phone: string, state: CallState, ctx: CallContext, backend: Backend, lang: CallState['language'], said: unknown): Promise<ToolResult> {
+async function whichPet(phone: string, state: CallState, ctx: CallContext, backend: Backend, lang: CallState['language'], said: unknown, given: Record<string, unknown> = {}): Promise<ToolResult> {
   const ask = refuse('pet_name', PACKS[lang].tool.whichPetOrNew);
   // "Is it new to us?" already asked this call: one question about "new" per call, so no pick question after it
   if (!backend.patients.petsOnNumber || state.askedIfNew) return ask;
@@ -2297,6 +2305,11 @@ async function whichPet(phone: string, state: CallState, ctx: CallContext, backe
     }
     return refuse('no_pets_on_number', joinSaid(PACKS[lang].noPetsOnNumber, PACKS[lang].tool.whichPetOrNew));
   }
+  // one of them named in the caller's own words already ("Biscuit is sick"): that pet, never "Biscuit or Mochi?" (paid
+  // run 2026-12-18, replay 1202: the caller who named Biscuit was asked which pet three times and nothing got booked)
+  const words = normalise(state.callerWordsSinceFound());
+  const named = pets.names.filter((n) => new RegExp(`\\b${normalise(n).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`).test(words));
+  if (named.length === 1 && !pets.more) return verifyPet({ ...given, pet_name: named[0] }, state, ctx, backend, lang);
   state.askedWhichPet = true;
   state.memory.pets = pets.names;
   // a caller the number knows is thanked by name, and never asked for it: "Thanks, Jordan. Is this for Biscuit or Pepper?"
