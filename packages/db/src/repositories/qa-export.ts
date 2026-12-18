@@ -21,7 +21,7 @@ export interface QaCall {
   testCall: boolean;
   requests: { number: number; kind: string; status: string; urgent: boolean; origin: string | null; outcome: string | null }[];
   bookings: { change: 'booked' | 'cancelled'; status: string; visitTypeId: string; startsAt: string }[];
-  texts: { template: string; kind: string; status: string; errorCode: string | null }[];
+  texts: { template: string; kind: string; status: string; reason: string | null; errorCode: string | null }[];
   events: {
     count: number; callerTurns: number; stalls: number; replyMs: number[];
     /** The turn gate's decisions and the provider's errors, by type or code: how often each happened. */
@@ -64,7 +64,7 @@ export async function qaExport(db: Database, cipher: PhiCipher, clinicId: string
       .from(tasks).where(and(eq(tasks.clinicId, clinicId), inArray(tasks.callId, ids))).orderBy(asc(tasks.number)) : [];
     const visits = ids.length ? await tx.select({ createdBy: appointments.createdByCallId, cancelledBy: appointments.cancelledByCallId, status: appointments.status, visitTypeId: appointments.visitTypeId, startsAt: appointments.startsAt })
       .from(appointments).where(and(eq(appointments.clinicId, clinicId), or(inArray(appointments.createdByCallId, ids), inArray(appointments.cancelledByCallId, ids)))).orderBy(asc(appointments.startsAt)) : [];
-    const texts = ids.length ? await tx.select({ callId: smsMessages.callId, template: smsMessages.template, kind: smsMessages.kind, status: smsMessages.status, errorCode: smsMessages.errorCode })
+    const texts = ids.length ? await tx.select({ callId: smsMessages.callId, template: smsMessages.template, kind: smsMessages.kind, status: smsMessages.status, reason: smsMessages.failureReason, errorCode: smsMessages.errorCode })
       .from(smsMessages).where(and(eq(smsMessages.clinicId, clinicId), inArray(smsMessages.callId, ids))).orderBy(asc(smsMessages.createdAt)) : [];
     const out: QaCall[] = list.map((c) => ({
       id: c.id, path: callPath(c.engine, c.voiceFlow), startedAt: c.startedAt.toISOString(), endedAt: c.endedAt?.toISOString() ?? null,

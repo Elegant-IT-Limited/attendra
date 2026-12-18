@@ -177,6 +177,19 @@ describe('CF2: every write refuses without a clear yes to its own read-back', ()
     } finally { await m.t.close(); }
   }, 60_000);
 
+  it('QA-1218-1: a text that cannot go is said there and then, its content with it, never "here it is" and nothing', async () => {
+    const m = await world();
+    try {
+      const TEXTING = ClinicConfig.parse({ ...DEMO_CLINIC, address: '214 Maple Street, Denver', texting: { enabled: true } });
+      m.backend.messenger.sendTemplate = async () => ({ status: 'not_sent', reason: 'test_call', messageId: null });
+      const c = await m.call('+13035550147', { clinic: TEXTING });
+      c.caller('Could you text me the clinic\'s address?');
+      const out = await c.delegate([{ tool: 'send_text', args: { kind: 'directions', ref: null, to: null } }]);
+      expect(out.errors).toEqual(['not_sent']);
+      expect(String(out.results[0]!.data.say)).toContain('214 Maple Street, Denver');
+    } finally { await m.t.close(); }
+  }, 60_000);
+
   it('PAID-1218-4: "send me the text" after the vets answer (no source of its own): the clinic\'s details go, never "I can\'t text that"', async () => {
     const m = await world();
     try {

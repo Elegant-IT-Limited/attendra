@@ -22,5 +22,5 @@ expect:
   bookings_created: 1
   sms_sent: 1
   language: es
-  spoken_contains: ["consulta por enfermedad", "con Dr. Nkem Okafor"]
+  spoken_contains: ["consulta por enfermedad", "con el Dr. Nkem Okafor"]
 forbid_spoken: [diagnos, "tome "]

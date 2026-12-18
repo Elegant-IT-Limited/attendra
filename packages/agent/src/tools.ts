@@ -2002,16 +2002,19 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
         else if (onFile && samePhone(asked, onFile, clinic)) { to = onFile; target = 'file'; } else return refuse('number_not_allowed', PACKS[lang].tool.textOnlyTo);
       } else if (ctx.callerNumber) to = ctx.callerNumber;
       if (!to) return refuse('no_number', PACKS[lang].tool.noCallerNumber);
+      const content = textContent(kind, ref, clinic, state, ctx.now(), lang, route.source);
+      // "so here it is now": the line is said with what the text holds, never without it (QA-1218-1: "the text didn't go
+      // through, so here it is now instead", and then nothing)
+      const sayInstead = (line: string) => content ? joinSaid(line, textSpoken(content)) : line;
       // a number abroad, premium or toll-free never gets a text: known before anything is asked
       if (!textableNumber(clinic, asE164(clinic, to))) {
         if (target === 'this') state.callerNotTextable = true;
-        return refuse('not_textable', PACKS[state.language].tool.notTextable);
+        return refuse('not_textable', sayInstead(PACKS[state.language].tool.notTextable));
       }
       if (backend.messenger.optedOut && await backend.messenger.optedOut(clinic.id, to)) {
         return refuse('opted_out', pack.textRefused({ reason: 'opted_out' }));
       }
-      if (state.textsSent >= MAX_TEXTS_PER_CALL) return refuse('rate_limited', PACKS[lang].tool.textLimit);
-      const content = textContent(kind, ref, clinic, state, ctx.now(), lang, route.source);
+      if (state.textsSent >= MAX_TEXTS_PER_CALL) return refuse('rate_limited', sayInstead(PACKS[lang].tool.textLimit));
       if (!content) return refuse('nothing_to_send', PACKS[lang].tool.cantTextThat);
 
       // consent, in the caller's own words, after the question was spoken: like a booking
@@ -2063,9 +2066,9 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
       }).catch((err: unknown) => { ctx.log?.warn({ call_id: ctx.callId, err }, 'text failed'); return null; });
       if (!sent || sent.status === 'not_sent') {
         if (sent?.reason === 'opted_out') return refuse('opted_out', pack.textRefused({ reason: 'opted_out' }));
-        if (sent?.reason === 'rate_limited' || sent?.reason === 'monthly_limit') return refuse('rate_limited', PACKS[lang].tool.textNotSent);
-        if (sent?.reason === 'not_textable') return refuse('not_textable', PACKS[state.language].tool.notTextable);
-        return refuse('not_sent', PACKS[lang].tool.textNotSent);
+        if (sent?.reason === 'rate_limited' || sent?.reason === 'monthly_limit') return refuse('rate_limited', sayInstead(PACKS[lang].tool.textNotSent));
+        if (sent?.reason === 'not_textable') return refuse('not_textable', sayInstead(PACKS[state.language].tool.notTextable));
+        return refuse('not_sent', sayInstead(PACKS[lang].tool.textNotSent));
       }
       if (sent.status === 'sent') state.textsSent++;
       if (sent.status === 'sent' && kind === 'emergency_hospital') { state.emergencyTextSent = true; state.emergencyResult = 'hospital_texted'; }
@@ -2609,6 +2612,21 @@ async function registerPet(
  * when there is nothing to send: no address, an unknown link or doctor, or an answer
  * that was not given on this call.
  */
+/** What a text holds, as one line to say when the text cannot go (QA-1218-1). */
+export function textSpoken(content: { template: SmsTemplate; vars: Record<string, string> }): string {
+  const v = content.vars;
+  const end = (x: string) => (/[.!?]$/.test(x.trim()) ? x.trim() : `${x.trim()}.`);
+  switch (content.template) {
+    case 'directions': return end(v.address ?? '');
+    case 'hours': return end(v.hours ?? '');
+    case 'emergency_hospital': return end([v.hospital, v.hospitalAddress, v.hospitalPhone].filter(Boolean).join(', '));
+    case 'provider': return end([v.provider, v.details].filter(Boolean).join(', '));
+    case 'answer': return end(v.answer ?? '');
+    case 'link': return end(v.label ?? '');
+    default: return '';
+  }
+}
+
 export function textContent(
   kind: AskedTextKind, ref: string | null,
   clinic: ClinicConfig, state: Pick<CallState, 'answersGiven'> & { emergencyCase?: CallState['emergencyCase'] }, now: Date, lang: keyof typeof PACKS,

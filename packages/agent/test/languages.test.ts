@@ -21,10 +21,10 @@ describe('a Spanish call at Maple Street', () => {
       { tool: 'find_slots', args: { visit_type_id: 'vt_sick', provider_id: null, from_date: null, part_of_day: 'any' } },
     ]);
     expect(said(found)).toContain('el martes 29 de septiembre a las 8:00 de la mañana');
-    expect(said(found)).toContain('El martes 29 de septiembre tengo a las 8:00, 8:20 u 8:40 de la mañana, con Dr. Nkem Okafor.');
+    expect(said(found)).toContain('El martes 29 de septiembre tengo a las 8:00, 8:20 u 8:40 de la mañana, con el Dr. Nkem Okafor.');
     c.caller('La primera, por favor.');
     const proposed = await c.delegate([{ tool: 'propose_booking', args: { slot_id: [...c.state.offered.keys()][0]!, replaces_appointment_id: null } }]);
-    expect(c.state.pending?.readback).toBe('el martes 29 de septiembre a las 8:00 de la mañana con Dr. Nkem Okafor, para consulta por enfermedad');
+    expect(c.state.pending?.readback).toBe('el martes 29 de septiembre a las 8:00 de la mañana con el Dr. Nkem Okafor, para consulta por enfermedad');
     expect(said(proposed)).toContain('consulta por enfermedad');
     c.assistant('Para confirmar: martes a las 8 con la doctora Okafor. ¿Está bien?');
     c.caller('Sí, está bien.');
