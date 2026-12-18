@@ -7,7 +7,7 @@ import { forVapiVoice, fromVapiVoice } from '../src';
 describe('text for Vapi\'s voice', () => {
   it('says the title in full, with no period to pause on', () => {
     expect(forVapiVoice('On Thursday, October 1, I have 8:00, 8:30 or 9:00 AM with Dr. Maya Chen.')).toBe('On Thursday, October 1, I have 8, 8:30 or 9 AM with Doctor Maya Chen.');
-    expect(forVapiVoice('El jueves tengo a las 8:00, 8:40 o 9:00 de la mañana, con Dra. Ana Ruiz.')).toBe('El jueves tengo a las 8, 8:40 o 9 de la mañana, con Doctora Ana Ruiz.');
+    expect(forVapiVoice('El jueves tengo a las 8:00, 8:40 o 9:00 de la mañana, con la Dra. Ana Ruiz.')).toBe('El jueves tengo a las 8, 8:40 o 9 de la mañana, con la Doctora Ana Ruiz.');
     expect(forVapiVoice('at 4:00 PM with Dr. Lee, 5:00 PM with Dr. Kim')).toBe('at 4 PM with Doctor Lee, 5 PM with Doctor Kim');
     expect(forVapiVoice('I have 8:00, 8:30, or 9:00 AM')).toBe('I have 8, 8:30, or 9 AM');
   });

@@ -319,7 +319,8 @@ export const QaCall = z.object({
   endReason: z.string().nullable(), outcome: z.string().nullable(), testCall: z.boolean(),
   requests: z.array(z.object({ number: z.number().int(), kind: z.string(), status: z.string(), urgent: z.boolean(), origin: z.string().nullable(), outcome: z.string().nullable() })),
   bookings: z.array(z.object({ change: z.enum(['booked', 'cancelled']), status: z.string(), visitTypeId: z.string(), startsAt: z.iso.datetime() })),
-  texts: z.array(z.object({ template: z.string(), kind: z.string(), status: z.string(), errorCode: z.string().nullable() })),
+  // reason: why a text was not sent (test_call, opted_out, carrier…), so a test-call skip and a real failure differ (QA-1218 #6)
+  texts: z.array(z.object({ template: z.string(), kind: z.string(), status: z.string(), reason: z.string().nullable(), errorCode: z.string().nullable() })),
   /** The call's event log, summed up: null when it has none (calls before foundation A, or older than 7 days). */
   events: z.object({
     count: z.number().int(), callerTurns: z.number().int(), stalls: z.number().int(), replyMs: z.array(z.number().int()),

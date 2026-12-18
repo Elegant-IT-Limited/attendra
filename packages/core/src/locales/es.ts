@@ -4,6 +4,9 @@ import { clock12, dateParts, wallClock } from './dates';
 import { type Clock, type LanguagePack, type OfferDay, words } from './types';
 
 /** "a, b and c": a list as said, with its last word ("and", "or", "y", "o"). */
+/** "con el Dr. Ruiz", "con la Dra. Lee": the title takes its article in Spanish (QA-1218 #8); a name alone has none. */
+const con = (provider = '') => (/^Dra\. /.test(provider) ? `con la ${provider}` : /^Dr\. /.test(provider) ? `con el ${provider}` : `con ${provider}`);
+
 const joinAnd = (xs: string[], and: string) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} ${and} ${xs.at(-1)}`);
 
 const DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
@@ -32,7 +35,7 @@ const horas = (day: OfferDay) => {
     const h = hora(t.hour, t.minute);
     const part = partOfDay(t.hour, t.minute);
     const showPart = withVets || !next || partOfDay(next.hour, next.minute) !== part;
-    return `${withVets || i === 0 ? `${h.at} ` : ''}${h.time}${showPart ? ` ${part}` : ''}${t.provider ? ` con ${t.provider}` : ''}`;
+    return `${withVets || i === 0 ? `${h.at} ` : ''}${h.time}${showPart ? ` ${part}` : ''}${t.provider ? ` ${con(t.provider)}` : ''}`;
   });
   // "u" only when the time itself follows ("8:00 u 8:40"), not before "a las"
   return said.length > 1 ? `${said.slice(0, -1).join(', ')} ${withVets ? 'o' : oBefore(day.times.at(-1)!.hour)} ${said.at(-1)}` : said[0] ?? '';
@@ -82,7 +85,7 @@ const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 /** The same personal texts as in English: the names when the call gave them, never empty ones. The kind of visit is not named in Spanish (its article depends on the word). */
 const hola = (v: Record<string, string>, rest: string) => (v.name ? `Hola ${v.name}, ${rest}` : rest.charAt(0).toUpperCase() + rest.slice(1));
-const citaDe = (v: Record<string, string>) => `${v.pet ? `la cita de ${v.pet}` : 'su cita'}${v.provider ? ` con ${v.provider}` : ''}`;
+const citaDe = (v: Record<string, string>) => `${v.pet ? `la cita de ${v.pet}` : 'su cita'}${v.provider ? ` ${con(v.provider)}` : ''}`;
 const pedidoDe = (v: Record<string, string>) => (v.pet ? `el pedido de ${v.pet}` : 'su pedido');
 /** El número del pedido, para que quien llama y el equipo hablen del mismo: " (R-1042)". */
 const ref = (v: Record<string, string>) => (v.ref ? ` (${v.ref})` : '');
@@ -105,9 +108,9 @@ export const es: LanguagePack = {
   fullDay,
   speakPhone: (e164) => spokenPhone(e164),
   readbackBooking: ({ when: w, provider, providerKind, visit, replacing, pet, shift }) => (replacing
-    ? `cambiar la cita${pet ? ` de ${pet}` : ''} del ${sinEl(replacing)} al ${sinEl(w)} ${providerKind === 'room' ? 'en' : 'con'} ${provider}${shift ? `; ${shift}` : ''}`
-    : `${w} ${providerKind === 'room' ? 'en' : 'con'} ${provider}, para ${visit}`),
-  readbackCancel: ({ when: w, pet, visit, provider }) => `cancelar la cita${pet ? ` de ${pet}` : ''}${visit ? ` para ${visit}` : ''} del ${sinEl(w)}${provider ? ` con ${provider}` : ''}`,
+    ? `cambiar la cita${pet ? ` de ${pet}` : ''} del ${sinEl(replacing)} al ${sinEl(w)} ${providerKind === 'room' ? `en ${provider}` : con(provider)}${shift ? `; ${shift}` : ''}`
+    : `${w} ${providerKind === 'room' ? `en ${provider}` : con(provider)}, para ${visit}`),
+  readbackCancel: ({ when: w, pet, visit, provider }) => `cancelar la cita${pet ? ` de ${pet}` : ''}${visit ? ` para ${visit}` : ''} del ${sinEl(w)}${provider ? ` ${con(provider)}` : ''}`,
   sms: {
     booking_confirmed: (v) => `${v.clinic}: ${hola(v, `${citaDe(v)} es el ${sinEl(v.when)}.`)} Para cambiarla o cancelarla, llame al ${v.clinicPhone}. Responda STOP para no recibir más mensajes.`,
     request_ready: (v) => `${v.clinic}: ${hola(v, `${pedidoDe(v)}${ref(v)} está listo para recoger.`)} ¿Preguntas? Llame al ${v.clinicPhone}. Responda STOP para no recibir más mensajes.`,
@@ -115,7 +118,7 @@ export const es: LanguagePack = {
     refill_not_approved: (v) => `${v.clinic}: ${hola(v, `sobre ${v.pet ? `el pedido reciente de ${v.pet}` : 'su pedido reciente'}${ref(v)}, por favor llámenos al ${v.clinicPhone}.`)} Responda STOP para no recibir más mensajes.`,
     change_confirmed: (v) => `${v.clinic}: ${hola(v, `${citaDe(v)} se cambió ${v.from ? `del ${sinEl(v.from)} ` : ''}al ${sinEl(v.when)}.`)} Para cambiarla o cancelarla, llame al ${v.clinicPhone}. Responda STOP para no recibir más mensajes.`,
     cancel_confirmed: (v) => `${v.clinic}: ${hola(v, `${citaDe(v)} del ${sinEl(v.when)} quedó cancelada.`)} Para reservar otra, llame al ${v.clinicPhone}. Responda STOP para no recibir más mensajes.`,
-    vet_changed: (v) => `${v.clinic}: ${hola(v, `${v.pet ? `la cita de ${v.pet}` : 'su cita'} del ${sinEl(v.when)} ahora es con ${v.provider}, a la misma hora.`)} Para cambiarla o cancelarla, llame al ${v.clinicPhone}. Responda STOP para no recibir más mensajes.`,
+    vet_changed: (v) => `${v.clinic}: ${hola(v, `${v.pet ? `la cita de ${v.pet}` : 'su cita'} del ${sinEl(v.when)} ahora es ${con(v.provider)}, a la misma hora.`)} Para cambiarla o cancelarla, llame al ${v.clinicPhone}. Responda STOP para no recibir más mensajes.`,
     directions: (v) => `${v.clinic}: ${v.address}. Mapa: ${v.mapUrl}. Responda STOP para no recibir más mensajes.`,
     hours: (v) => `Horario de ${v.clinic}: ${v.hours}. Responda STOP para no recibir más mensajes.`,
     emergency_hospital: (v) => `${v.clinic}: urgencias veterinarias: ${v.hospital}, ${v.hospitalAddress}, tel. ${v.hospitalPhone}. Si una persona está herida o en peligro, llame al ${v.emergencyNumber}. Responda STOP para no recibir más mensajes.`,
@@ -247,7 +250,7 @@ export const es: LanguagePack = {
       ? `Veo a ${list.replace(/ [ou] ([^ ]+)$/, ' y $1')} con este número. ¿Para cuál es${more ? ', o es para otra mascota' : ', o es para una mascota nueva'}?`
       : `Veo a ${list} con este número. ¿Es para ${list}, ${more ? 'o para otra mascota' : 'o para una mascota nueva'}?`;
   },
-  lastVisitSeen: ({ pet, when: w, provider, visit }) => `La última visita que veo de ${pet} fue el ${sinEl(w)}${provider ? ` con ${provider}` : ''}${visit ? `, para ${visit.toLowerCase()}` : ''}.`,
+  lastVisitSeen: ({ pet, when: w, provider, visit }) => `La última visita que veo de ${pet} fue el ${sinEl(w)}${provider ? ` ${con(provider)}` : ''}${visit ? `, para ${visit.toLowerCase()}` : ''}.`,
   recordsOffer: 'No puedo dar detalles médicos por teléfono, pero puedo pedirle al equipo que le envíe el historial por escrito. ¿Le parece bien?',
   phoneAsGiven: ({ digits }) => `Tengo ${digits}. Lo anoto tal como me lo dio.`,
   petNewQuestion: ({ pet }) => `¿Es la primera vez que ${pet} viene con nosotros?`,
@@ -264,7 +267,7 @@ export const es: LanguagePack = {
   vetsOnDay: ({ day, vets, pets }) => (vets.length ? `El ${day} ${vets.length === 1 ? `atiende ${vets[0]}` : `atienden ${vets.slice(0, -1).join(', ')} y ${vets.at(-1)}`}.` : `El ${day} no atiende ninguno de nuestros ${pets ? 'veterinarios' : 'médicos'}.`),
   forWhichPet: ({ names }) => `¿Para ${names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} o ${names.at(-1)}`} o para otra mascota?`,
   confirmPetName: ({ name }) => `${name} es el nombre de la mascota, ¿verdad?`,
-  readbackSwap: ({ when: w, provider, visit, from, to }) => `pasar la cita de ${visit.toLowerCase()} del ${sinEl(w)} con ${provider} de ${from} a ${to}`,
+  readbackSwap: ({ when: w, provider, visit, from, to }) => `pasar la cita de ${visit.toLowerCase()} del ${sinEl(w)} ${con(provider)} de ${from} a ${to}`,
   askOwnerName: '¿Cuál es su nombre?',
   declineInternals: 'Eso no es algo con lo que pueda ayudarle. Puedo ayudarle con las citas de su mascota o con preguntas sobre la clínica.',
   medicalRefusal: 'No puedo dar consejo médico. ¿Quiere una cita con uno de nuestros veterinarios o que alguien del equipo le llame?',
@@ -296,12 +299,12 @@ export const es: LanguagePack = {
   takeOver: 'Le comunico con una persona de nuestro equipo ahora mismo.',
   returnedCallLine: ({ clinic }) => `Le habla el asistente telefónico de ${clinic}. La clínica no suele llamar desde esta línea, así que la llamada que recibió puede no haber sido nuestra. ¿Es usted cliente de ${clinic}, o quiere dejar un mensaje para el equipo?`,
   slots: {
-    exactFree: ({ date, time, provider }) => { const h = hora(time.hour, time.minute); return `Sí, el ${fullDay(date)} ${h.at} ${h.time} ${partOfDay(time.hour, time.minute)} está libre${provider ? ` con ${provider}` : ''}. ¿Se la reservo?`; },
+    exactFree: ({ date, time, provider }) => { const h = hora(time.hour, time.minute); return `Sí, el ${fullDay(date)} ${h.at} ${h.time} ${partOfDay(time.hour, time.minute)} está libre${provider ? ` ${con(provider)}` : ''}. ¿Se la reservo?`; },
     notAt: ({ time, day }) => { const h = hora(time.hour, time.minute); return `${mayuscula(h.at)} ${h.time} no, pero el ${fullDay(day.date)} tengo ${horas(day)}.`; },
     nearest: ({ day }) => `Lo más cercano es el ${fullDay(day.date)} ${horas(day)}.`,
     askedNotFree: ({ time }) => { const h = hora(time.hour, time.minute); return `${mayuscula(h.at)} ${h.time} no hay disponibilidad.`; },
     moveOrAdd: '¿Quiere cambiar esa cita o reservar otra además?',
-    alreadyBooked: ({ name, visit, when, provider, more }) => `${name} ya tiene una cita: ${visit}, ${when}${provider ? `, con ${provider}` : ''}${more ? `, y ${more === 1 ? 'una más' : `${more} más`} después` : ''}.`,
+    alreadyBooked: ({ name, visit, when, provider, more }) => `${name} ya tiene una cita: ${visit}, ${when}${provider ? `, ${con(provider)}` : ''}${more ? `, y ${more === 1 ? 'una más' : `${more} más`} después` : ''}.`,
     vetHours: ({ provider, weekday, starts, ends }) => (starts
       ? `${provider} empieza ${aLas(starts)} ${losDias(weekday)}.`
       : `${provider} termina ${aLas(ends!)} ${losDias(weekday)}.`),
@@ -316,7 +319,7 @@ export const es: LanguagePack = {
       + (others.length ? `${yList(others)} ${others.length > 1 ? 'hacen' : 'hace'} ${visit}. ¿Busco con ${others.length > 1 ? 'ellos' : others[0]}?` : `Ahora mismo nadie aquí hace ${visit}. ¿Dejo una solicitud para el equipo?`),
     notWorkingThatDay: ({ provider, weekday, days }) => `${provider} no trabaja ${losDias(weekday)}. ${days.length ? `Atiende ${diasPalabras(days)}.` : 'No tiene horario esta semana.'}`,
     fullyBooked: ({ provider, date }) => (provider ? `${provider} no tiene horas libres el ${fullDay(date)}.` : `No tenemos horas libres el ${fullDay(date)}.`),
-    nothingThrough: ({ provider, date }) => `No encuentro horas libres${provider ? ` con ${provider}` : ''} hasta el ${fullDay(date)}.`,
+    nothingThrough: ({ provider, date }) => `No encuentro horas libres${provider ? ` ${con(provider)}` : ''} hasta el ${fullDay(date)}.`,
     tooFarAhead: ({ visit, days, lastDate }) => `${mayuscula(visit)} se reserva con hasta ${days} días de anticipación, así que el último día que puedo reservarla es el ${fullDay(lastDate)}.`,
     notice: ({ visit, hours, firstDate }) => `${mayuscula(visit)} necesita al menos ${avisoTexto(hours)} de anticipación, así que el primer día que puedo reservar es el ${fullDay(firstDate)}.`,
     clinicClosed: ({ date, note }) => `La clínica está cerrada el ${fullDay(date)}${note ? ` (${note})` : ''}.`,
@@ -354,7 +357,7 @@ export const es: LanguagePack = {
       if (!days.length) return '';
       const [first, ...rest] = days.map((d) => ({ day: fullDay(d.date), times: horas(d) }));
       const others = rest.map((d, i) => `${i === rest.length - 1 ? 'o ' : ''}el ${d.day} ${d.times}`);
-      return `El ${first!.day} tengo ${[first!.times, ...others].join(', ')}${provider ? `, con ${provider}` : ''}.`;
+      return `El ${first!.day} tengo ${[first!.times, ...others].join(', ')}${provider ? `, ${con(provider)}` : ''}.`;
     },
     dayShift: ({ days, day }) => {
       const n = Math.abs(days);

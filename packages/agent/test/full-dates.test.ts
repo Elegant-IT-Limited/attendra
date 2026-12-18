@@ -58,7 +58,7 @@ describe('a move to another day', () => {
     expect(PACKS.en.readbackBooking({ when: 'Wednesday, October 7, at 4:00 PM', provider: 'Dr. Elena Ruiz', providerKind: 'person', visit: 'wellness exam', replacing: 'Wednesday, September 30, at 5:00 PM', pet: 'Biscuit', shift: "that's one week later" }))
       .toBe("move Biscuit's wellness exam from Wednesday, September 30, at 5:00 PM to Wednesday, October 7, at 4:00 PM with Dr. Elena Ruiz, that's one week later");
     expect(PACKS.es.readbackBooking({ when: 'el miércoles 7 de octubre a las 4:00 de la tarde', provider: 'Dra. Elena Ruiz', providerKind: 'person', visit: 'chequeo general', replacing: 'el miércoles 30 de septiembre a las 5:00 de la tarde', pet: 'Biscuit', shift: 'es una semana después, el miércoles 7 de octubre' }))
-      .toBe('cambiar la cita de Biscuit del miércoles 30 de septiembre a las 5:00 de la tarde al miércoles 7 de octubre a las 4:00 de la tarde con Dra. Elena Ruiz; es una semana después, el miércoles 7 de octubre');
+      .toBe('cambiar la cita de Biscuit del miércoles 30 de septiembre a las 5:00 de la tarde al miércoles 7 de octubre a las 4:00 de la tarde con la Dra. Elena Ruiz; es una semana después, el miércoles 7 de octubre');
     expect(PACKS.es.spoken.readback({ readback: 'cambiar la cita de Biscuit del lunes al martes', textNote: null, move: true })).toBe('Entonces, quiere cambiar la cita de Biscuit del lunes al martes. ¿Hago el cambio?');
   });
 

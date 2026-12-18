@@ -54,30 +54,30 @@ describe('offerTimes', () => {
   it('one day, one vet: the date and the vet once', () => {
     const slots = [slot('ruiz', '2026-11-04', '08:00'), slot('ruiz', '2026-11-04', '08:40'), slot('ruiz', '2026-11-04', '09:20')];
     expect(offerTimesLine(slots, clinic, 'en')).toBe('On Wednesday, November 4, I have 8:00, 8:40 or 9:20 AM with Dr. Elena Ruiz.');
-    expect(offerTimesLine(slots, clinic, 'es')).toBe('El miércoles 4 de noviembre tengo a las 8:00, 8:40 o 9:20 de la mañana, con Dr. Elena Ruiz.');
+    expect(offerTimesLine(slots, clinic, 'es')).toBe('El miércoles 4 de noviembre tengo a las 8:00, 8:40 o 9:20 de la mañana, con el Dr. Elena Ruiz.');
   });
 
   it('two days', () => {
     const slots = [slot('ruiz', '2026-11-04', '08:00'), slot('ruiz', '2026-11-05', '09:20')];
     expect(offerTimesLine(slots, clinic, 'en')).toBe('On Wednesday, November 4, I have 8:00 AM, or on Thursday, November 5, 9:20 AM with Dr. Elena Ruiz.');
-    expect(offerTimesLine(slots, clinic, 'es')).toBe('El miércoles 4 de noviembre tengo a las 8:00 de la mañana, o el jueves 5 de noviembre a las 9:20 de la mañana, con Dr. Elena Ruiz.');
+    expect(offerTimesLine(slots, clinic, 'es')).toBe('El miércoles 4 de noviembre tengo a las 8:00 de la mañana, o el jueves 5 de noviembre a las 9:20 de la mañana, con el Dr. Elena Ruiz.');
   });
 
   it('several vets: each time with its vet', () => {
     const slots = [slot('ruiz', '2026-11-04', '08:00'), slot('patel', '2026-11-04', '08:40')];
     expect(offerTimesLine(slots, clinic, 'en')).toBe('On Wednesday, November 4, I have 8:00 AM with Dr. Elena Ruiz or 8:40 AM with Dr. Raj Patel.');
-    expect(offerTimesLine(slots, clinic, 'es')).toBe('El miércoles 4 de noviembre tengo a las 8:00 de la mañana con Dr. Elena Ruiz o a las 8:40 de la mañana con Dr. Raj Patel.');
+    expect(offerTimesLine(slots, clinic, 'es')).toBe('El miércoles 4 de noviembre tengo a las 8:00 de la mañana con el Dr. Elena Ruiz o a las 8:40 de la mañana con el Dr. Raj Patel.');
   });
 
   it('Spanish "o" is "u" before a time said with an o sound ("ocho", "once")', () => {
     const slots = [slot('ruiz', '2026-11-04', '07:20'), slot('ruiz', '2026-11-04', '08:00')];
-    expect(offerTimesLine(slots, clinic, 'es')).toBe('El miércoles 4 de noviembre tengo a las 7:20 u 8:00 de la mañana, con Dr. Elena Ruiz.');
+    expect(offerTimesLine(slots, clinic, 'es')).toBe('El miércoles 4 de noviembre tengo a las 7:20 u 8:00 de la mañana, con el Dr. Elena Ruiz.');
   });
 
   it('morning and afternoon on one day say each part', () => {
     const slots = [slot('ruiz', '2026-11-04', '11:20'), slot('ruiz', '2026-11-04', '14:00')];
     expect(offerTimesLine(slots, clinic, 'en')).toBe('On Wednesday, November 4, I have 11:20 AM or 2:00 PM with Dr. Elena Ruiz.');
-    expect(offerTimesLine(slots, clinic, 'es')).toBe('El miércoles 4 de noviembre tengo a las 11:20 de la mañana o 2:00 de la tarde, con Dr. Elena Ruiz.');
+    expect(offerTimesLine(slots, clinic, 'es')).toBe('El miércoles 4 de noviembre tengo a las 11:20 de la mañana o 2:00 de la tarde, con el Dr. Elena Ruiz.');
   });
 
   it('groups by day in the order the days first come', () => {

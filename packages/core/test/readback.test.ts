@@ -12,7 +12,7 @@ const MON_1440 = zonedInstant('2026-09-28', '14:40', TZ);
 describe('saysSlot: the day and the time, in digits or words, EN and ES', () => {
   it('reads the usual read-backs', () => {
     expect(saysSlot('Friday, October 2, at 5:30 PM with Dr. Mara Vance for a sick visit?', FRI_530, TZ, NOW)).toBe(true);
-    expect(saysSlot('el viernes 2 de octubre a las 5:30 de la tarde con Dra. Mara Vance', FRI_530, TZ, NOW)).toBe(true);
+    expect(saysSlot('el viernes 2 de octubre a las 5:30 de la tarde con la Dra. Mara Vance', FRI_530, TZ, NOW)).toBe(true);
     expect(saysSlot('That\'s Friday at five thirty with Dr. Vance.', FRI_530, TZ, NOW)).toBe(true);
     expect(saysSlot('el viernes a las cinco y media', FRI_530, TZ, NOW)).toBe(true);
     expect(saysSlot('Tuesday at 9 AM', TUE_9, TZ, NOW)).toBe(true);

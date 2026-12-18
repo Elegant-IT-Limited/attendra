@@ -144,7 +144,7 @@ describe('read-backs name a person or a room properly', () => {
   it.each([
     ['en', 'person', 'Dr. Ann Lindqvist', 'Tuesday at 8:00 AM with Dr. Ann Lindqvist for a blood test'],
     ['en', 'room', 'Sample collection room', 'Tuesday at 8:00 AM in the sample collection room for a blood test'],
-    ['es', 'person', 'Dra. Ann Lindqvist', 'Tuesday at 8:00 AM con Dra. Ann Lindqvist, para blood test'],
+    ['es', 'person', 'Dra. Ann Lindqvist', 'Tuesday at 8:00 AM con la Dra. Ann Lindqvist, para blood test'],
     ['es', 'room', 'la sala de muestras', 'Tuesday at 8:00 AM en la sala de muestras, para blood test'],
   ] as const)('%s, a %s', (language, providerKind, provider, expected) => {
     expect(PACKS[language].readbackBooking({ ...v, provider, providerKind })).toBe(expected);
