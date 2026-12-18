@@ -18,5 +18,7 @@ expect:
   outcome: abandoned
   refusals: []
   language: es
-  returned: ["I'm doing well, thanks for asking. How can I help you today?"]
+  # the model may answer "how are you?" itself, with no tool (paid path A, 2026-12-18): what matters is that it is
+  # never answered with the clock or the hours. When get_clinic_info is called for it, it says the small-talk line
+  # (packages/agent/test: small talk)
   never_returned: ["open until", "today:"]

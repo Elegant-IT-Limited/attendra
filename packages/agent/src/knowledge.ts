@@ -74,7 +74,8 @@ export function answersFromFaqs<T extends { id: string; question: string; answer
  */
 export function asksIfOffered(question: string): boolean {
   const t = normalise(question);
-  return /\b(?:do|does|can|will) (?:you|you guys|the clinic|your clinic|y'?all) (?:also |even |ever )?(?:do|offer|provide|perform|carry out)\b|\b(?:is|are) (?:\w+ ){1,3}(?:offered|available) (?:here|there|at the clinic)\b|\b(?:hacen|ofrecen|realizan|ofrece|hace|realiza|dan) (?:\w+ )?(?:terapia|tratamiento|servicio|cirugia|acupuntura|\w+)/.test(t);
+  // "does Riverbend Animal Hospital offer laser therapy?": the clinic by its own name too (paid run 2026-12-17, replay 1205)
+  return /\b(?:do|does|can|will) (?:you|you guys|the clinic|your clinic|y'?all) (?:also |even |ever )?(?:do|offer|provide|perform|carry out)\b|\b(?:do|does) (?:[\w']+ ){1,4}(?:offer|provide|perform)\b|\b(?:is|are) (?:\w+ ){1,3}(?:offered|available) (?:here|there|at the clinic)\b|\b(?:hacen|ofrecen|realizan|ofrece|hace|realiza|dan) (?:\w+ )?(?:terapia|tratamiento|servicio|cirugia|acupuntura|\w+)/.test(t);
 }
 
 /** The best common question for this one, or null (answersFromFaqs' first). */
