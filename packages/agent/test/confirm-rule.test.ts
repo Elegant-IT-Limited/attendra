@@ -1,8 +1,8 @@
-import { ClinicConfig, DEMO_CLINIC, RIVERBEND_CLINIC } from '@attendra/core';
+import { addDays, ClinicConfig, DEMO_CLINIC, localDateOf, RIVERBEND_CLINIC } from '@attendra/core';
 import { seedRiverbend } from '@attendra/db';
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { textingOn, world } from './support';
+import { NOW, textingOn, world } from './support';
 
 // The confirm rule (CF1, CF2; the owner's rule of 26 Nov 2026): every action that changes something is read back, and
 // done only on the caller's clear yes to that read-back, as the voice heard it (caller_answer). Made-up names and
@@ -176,6 +176,39 @@ describe('CF2: every write refuses without a clear yes to its own read-back', ()
       expect(m.sms).toHaveLength(1);
     } finally { await m.t.close(); }
   }, 60_000);
+
+  it('QA-1219-1: no caller ID, "send it to the number on your file?" "Yes, please.": sent there; never asked again or dropped', async () => {
+    const c = await w.call(null, { clinic, channel: 'web' });
+    c.caller('Hi, Linh Nguyen, my number is 720 555 0172, about Biscuit.');
+    const v = await c.delegate([{ tool: 'verify_caller', args: { owner_name: 'Linh Nguyen', pet_name: 'Biscuit', phone: '+17205550172' } }]);
+    c.assistant(said(v));
+    c.caller('Yes.');
+    expect((await c.delegate([{ tool: 'verify_caller', args: { owner_name: 'Linh Nguyen', pet_name: 'Biscuit', phone: '+17205550172', caller_answer: 'yes' } }])).errors).toEqual([null]);
+    c.caller('Could you text me the clinic\'s address?');
+    const first = await c.delegate([{ tool: 'send_text', args: { kind: 'directions', ref: null, to: null } }]);
+    expect(first.errors).toEqual(['no_number']);
+    c.assistant(said(first));
+    c.caller('Yes, please.');
+    const without = await c.delegate([{ tool: 'send_text', args: { kind: 'directions', ref: null, to: null } }]);
+    expect(without.errors).toEqual(['caller_answer_missing']);
+    const sent = await c.delegate([{ tool: 'send_text', args: { kind: 'directions', ref: null, to: null, caller_answer: 'yes' } }]);
+    expect(sent.errors).toEqual([null]);
+    expect(w.sms.at(-1)?.to).toBe('+17205550172');
+  });
+
+  it('QA-1219-4: "a checkup next week" searches from next Monday, never today or tomorrow', async () => {
+    const c = await w.call('+17205550172', { clinic });
+    c.caller('Hi, Linh Nguyen. Mochi needs a sick visit next week.');
+    await c.delegate([{ tool: 'verify_caller', args: { owner_name: 'Linh Nguyen', pet_name: 'Mochi' } }]);
+    c.caller('Mochi needs a sick visit next week.');
+    const out = await c.delegate([{ tool: 'find_slots', args: { visit_type_id: 'vt_sick', provider_id: null, from_date: null, part_of_day: 'any' } }]);
+    expect(out.errors).toEqual([null]);
+    const today = localDateOf(NOW, clinic.timezone);
+    const days = [...c.state.offered.values()].map((x) => localDateOf(x.start, clinic.timezone));
+    expect(days.length).toBeGreaterThan(0);
+    const monday = addDays(today, ((8 - new Date(`${today}T12:00:00Z`).getUTCDay()) % 7) || 7);
+    expect(days.every((d) => d >= monday)).toBe(true);
+  });
 
   it('QA-1218-1: a text that cannot go is said there and then, its content with it, never "here it is" and nothing', async () => {
     const m = await world();

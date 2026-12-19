@@ -371,6 +371,8 @@ export interface ToolLines {
   busy: (v: { pet: string | null }) => string;
   textOnlyTo: string;
   noCallerNumber: string;
+  /** No number to text at all (none calling, none on file): what the text holds is said instead. */
+  noNumberSayIt: string;
   notTextable: string;
   textLimit: string;
     /** Batch I (refusals always say why): the caller turned the text down, or never gave a clear yes after it was asked twice. */

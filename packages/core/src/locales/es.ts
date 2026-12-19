@@ -210,6 +210,7 @@ export const es: LanguagePack = {
     busy: ({ pet }) => `${pet ?? 'Usted'} ya tiene una cita a esa hora.`,
     textOnlyTo: 'Solo puedo enviar mensajes al número desde el que llama o al número de su ficha.',
     noCallerNumber: 'No veo el número desde el que llama. ¿Lo envío al número de su ficha?',
+    noNumberSayIt: 'No veo un número al que enviarlo, así que se lo digo ahora.',
     notTextable: 'Este número no recibe mensajes, así que se lo digo ahora.',
     textLimit: 'No puedo enviar más mensajes en esta llamada, así que se lo digo ahora.',
     textDeclined: 'De acuerdo, no lo envío.',

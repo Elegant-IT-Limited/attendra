@@ -1291,6 +1291,14 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
         const line = PACKS[lang].teamBooks({ visit: localName(visitType, lang), notice: visitType.noticeHours ? noticeWords(visitType.noticeHours) : null, related: related ? localName(related, lang) : null });
         return refuse('staff_books', line);
       }
+      // "next week" is next week: never today or tomorrow. "Book a checkup next week" on a Friday was offered that Friday and
+      // the Saturday (QA-2026-12-19 #4): the start of the search is the coming Monday, at the earliest
+      if (/\bnext week\b|pr[oó]xima semana|semana que viene/i.test(state.lastTurn('caller'))) {
+        const today = localDateOf(ctx.now(), clinic.timezone);
+        const weekday = new Date(`${today}T12:00:00Z`).getUTCDay();
+        const monday = addDays(today, ((8 - weekday) % 7) || 7);
+        if (!args.from_date || String(args.from_date) < monday) args.from_date = monday;
+      }
       // a pick from the offer waiting is not a new search: the offer stays. "The first time you said" after "anything
       // Friday?" was searched again for Thursday, the first day asked, which became the offer and was booked (PAID-1217-2)
       const waiting = state.memory.asked;
@@ -1992,20 +2000,37 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
       }
       // the hospital's details go once a call (FRIDAY notes: text once, to a confirmed number)
       if (kind === 'emergency_hospital' && state.emergencyTextSent) return picked === 'emergency_hospital' ? refuse('already_sent', PACKS[lang].tool.hospitalAlreadySent) : refuse('emergency_in_progress', null);
+      const content = textContent(kind, ref, clinic, state, ctx.now(), lang, route.source);
+      // "so here it is now": the line is said with what the text holds, never without it (QA-1218-1: "the text didn't go
+      // through, so here it is now instead", and then nothing)
+      const sayInstead = (line: string) => content ? joinSaid(line, textSpoken(content)) : line;
       // only to the number they are calling from, or the one on their file: never another person's
       const asked = (args.to as string | null) ?? null;
       const onFile = state.verifiedPatient?.phone ?? null;
       let to: string | null = null;
       let target: 'this' | 'file' = 'this';
+      // a yes to "send it to the number on your file?" is the yes to the text too: never asked a second time
+      let fileYesAtMs: number | null = null;
       if (asked) {
         if (ctx.callerNumber && samePhone(asked, ctx.callerNumber, clinic)) to = ctx.callerNumber;
         else if (onFile && samePhone(asked, onFile, clinic)) { to = onFile; target = 'file'; } else return refuse('number_not_allowed', PACKS[lang].tool.textOnlyTo);
       } else if (ctx.callerNumber) to = ctx.callerNumber;
-      if (!to) return refuse('no_number', PACKS[lang].tool.noCallerNumber);
-      const content = textContent(kind, ref, clinic, state, ctx.now(), lang, route.source);
-      // "so here it is now": the line is said with what the text holds, never without it (QA-1218-1: "the text didn't go
-      // through, so here it is now instead", and then nothing)
-      const sayInstead = (line: string) => content ? joinSaid(line, textSpoken(content)) : line;
+      else if (onFile) {
+        // no caller ID (a test call, a withheld number): "Shall I send it to the number on your file?" is asked once, and
+        // the answer to it decides. A yes sends it there; it was refused no_number again and again, then dropped
+        // (QA-2026-12-19 #1-#3: three "Yes, please." and a 6 s silence, then "anything else?")
+        if (!state.guardsSaid.has('file_number_asked')) {
+          state.guardsSaid.add('file_number_asked');
+          return refuse('no_number', PACKS[lang].tool.noCallerNumber);
+        }
+        const answer = state.lastTurn('caller');
+        const heard = heardAnswer(args.caller_answer, answer);
+        if (heard === 'yes') { to = onFile; target = 'file'; fileYesAtMs = state.turns.findLast((t) => t.speaker === 'caller')?.startMs ?? state.lastMs(); }
+        else if (missingAnswer(args.caller_answer, answer)) return refuse('caller_answer_missing', null);
+        else if (heard === 'no') return refuse('not_sent', sayInstead(PACKS[lang].tool.noNumberSayIt));
+        else return refuse('no_clear_yes', PACKS[lang].tool.noCallerNumber);
+      }
+      if (!to) return refuse('no_number', sayInstead(PACKS[lang].tool.noNumberSayIt));
       // a number abroad, premium or toll-free never gets a text: known before anything is asked
       if (!textableNumber(clinic, asE164(clinic, to))) {
         if (target === 'this') state.callerNotTextable = true;
@@ -2024,7 +2049,9 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
       // the caller asking for the text, to the phone they are calling from, is their consent: "can you send me the
       // text?" (call quality Q2, 2026-11-18: asked three times, refused three times as "no clear yes"). Once per turn.
       const lastCaller = state.turns.findLast((t) => t.speaker === 'caller');
-      if (target === 'this' && lastCaller && lastCaller.startMs > state.lastTextConsentMs && asksForText(lastCaller.text)) {
+      if (fileYesAtMs !== null) {
+        consentAtMs = fileYesAtMs;
+      } else if (target === 'this' && lastCaller && lastCaller.startMs > state.lastTextConsentMs && asksForText(lastCaller.text)) {
         consentAtMs = lastCaller.startMs;
       } else if (same && offer.askedAtMs !== null) {
         const answer = state.answerToTextOffer();
