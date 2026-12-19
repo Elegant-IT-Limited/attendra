@@ -91,7 +91,7 @@ export const TOOL_CODES: Record<string, string> = {
   text_yes_again: 'ask the words given, once',
   texting_off: 'it was said already that this cannot be texted: say the words given, then answer what they say now',
   number_not_allowed: 'say the words given',
-  no_number: 'ask the words given',
+  no_number: 'say the words given; when they ask about the number on file, call send_text again after the caller answers, with caller_answer',
   not_textable: 'say the words given and read it out slowly; offer no text again',
   opted_out: 'say the words given and read it out slowly',
   rate_limited: 'say the words given and read it out',

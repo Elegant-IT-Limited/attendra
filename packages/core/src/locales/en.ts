@@ -187,6 +187,7 @@ export const en: LanguagePack = {
     busy: ({ pet }) => `${pet ?? 'You'} already ${pet ? 'has' : 'have'} a visit at that time.`,
     textOnlyTo: "I can only text the number you're calling from or the number on your file.",
     noCallerNumber: "I can't see the number you're calling from. Shall I send it to the number on your file?",
+    noNumberSayIt: "I can't see a number to text it to, so here it is now.",
     notTextable: "This number can't get texts, so here it is now instead.",
     textLimit: "I can't send more texts on this call, so here it is now instead.",
     textDeclined: "Okay, I won't send it.",
