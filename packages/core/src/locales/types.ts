@@ -373,6 +373,8 @@ export interface ToolLines {
   noCallerNumber: string;
   /** No number to text at all (none calling, none on file): what the text holds is said instead. */
   noNumberSayIt: string;
+    /** After "I can only text ...": the number on file offered instead, as a question. */
+    fileNumberInstead: string;
   notTextable: string;
   textLimit: string;
     /** Batch I (refusals always say why): the caller turned the text down, or never gave a clear yes after it was asked twice. */
@@ -459,6 +461,8 @@ export interface SlotLines {
   fullyBooked: (v: { provider: string | null; date: string }) => string;
   /** Nothing at all in the search: "I can't find a free time with Dr. Vance through Friday, December 4." */
   nothingThrough: (v: { provider: string | null; date: string }) => string;
+  /** "Next week" asked, and its first days are full: the first open day, in that week or after it. */
+  firstOpenNextWeek: (v: { provider: string | null; date: string; inWeek: boolean }) => string;
   /** "We book dental cleanings up to 30 days ahead, so the last day I can book is Friday, December 4." */
   tooFarAhead: (v: { visit: string; days: number; lastDate: string }) => string;
   /** "A dental cleaning needs 48 hours' notice, so the first day I can book is Friday, November 6." */

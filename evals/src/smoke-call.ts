@@ -5,7 +5,7 @@
  * against the real schedule. smoke.ts has the steps and the checks; this file has the call around them.
  */
 import { CallAgent, CallState, offerInSpokenOrder, type Planner, type PlannerTiming } from '@attendra/agent';
-import { callPath, ClinicConfig, clinicNow, type Messenger, openAiEngineOf } from '@attendra/core';
+import { asE164, callPath, ClinicConfig, clinicNow, type Messenger, openAiEngineOf, REPLY_TRIGGERS } from '@attendra/core';
 import { TwilioMessenger } from '@attendra/telephony';
 import { CallEventLog, CallRepository, clinicById, type Database, type PhiCipher, phiContext, PostgresAuditLog, PostgresPatientDirectory, PostgresTaskQueue, schema, withClinic } from '@attendra/db';
 import type { Logger } from '@attendra/observability';
@@ -52,6 +52,8 @@ export async function cancelLeftovers(db: Database, clinicId: string, callId: st
 export interface SmokeCall {
   callId: string;
   driver: SmokeDriver;
+  /** The caller's longest wait for the first word of a reply (a hold line counts, as on a call), ms. */
+  longestWaitMs(): number;
   probe: SmokeProbe;
   /** Every model request of the call, with its tokens. */
   timings: PlannerTiming[];
@@ -67,7 +69,7 @@ export interface SmokeCall {
  * model's finished text; the path is the clinic's engine with the tools flow). Texts are refused as a test call's are,
  * before any carrier, with their row: `refusedTexts` counts the rows of texts the caller asked for (not confirmations).
  */
-export async function openSmokeCall(o: { db: Database; cipher: PhiCipher; clinicId: string; planner: Planner; log: Logger; now?: () => Date }): Promise<SmokeCall> {
+export async function openSmokeCall(o: { db: Database; cipher: PhiCipher; clinicId: string; planner: Planner; log: Logger; now?: () => Date; callerId?: string | null }): Promise<SmokeCall> {
   const { db, cipher, clinicId, log } = o;
   const now = o.now ?? (() => new Date());
   const parsed = ClinicConfig.safeParse(await clinicById(db, clinicId));
@@ -96,6 +98,7 @@ export async function openSmokeCall(o: { db: Database; cipher: PhiCipher; clinic
     readsNotes: true,
     plan: async (input, execute) => {
       const out = await o.planner.plan({ ...input, notes: [...(input.notes ?? []), ...notes] }, async (name, args) => {
+        firstToolAt ??= at();
         events.add({ type: 'response.function_call_arguments.done', atMs: at() });
         return execute(name, args);
       });
@@ -103,17 +106,26 @@ export async function openSmokeCall(o: { db: Database; cipher: PhiCipher; clinic
       return out;
     },
   };
-  const agent = new CallAgent(new CallState(), { clinic, reloadClinic, callId, callerNumber: null, history: null, now, log, channel: 'web' }, backend, planner, log, actions);
+  // with --caller-id the household's own number is the caller ID, as on a real phone call; without it, none (a browser
+  // test call, a withheld number): the two branches every identity and text step has (foundation 2026-12-20, 6.1)
+  const callerNumber = o.callerId ? asE164(clinic, o.callerId) : null;
+  const agent = new CallAgent(new CallState(), { clinic, reloadClinic, callId, callerNumber, history: null, now, log, channel: 'web' }, backend, planner, log, actions);
   agent.state.answersAcrossPieces = true;
   let turn = 0;
   agent.onAgentTranscript(clinic.greeting, 0, 1);
   await calls.appendSegment(clinic.id, callId, { speaker: 'agent', text: clinic.greeting, startMs: 0, endMs: 1 });
 
   let turnStart = 0;
+  // the voice's hold line on a call (realtime.ts, on the turn's silence clock): "One moment." once tools are out and the
+  // caller has heard nothing for tool_hold_line ms. The smoke has no audio, so it is logged where the call would say it,
+  // and the turn's speed reads as the caller hears it (batch N)
+  let firstToolAt: number | null = null;
+  let longestWait = 0;
   const driver: SmokeDriver = {
     async reply(text) {
       const t0 = at();
       turnStart = t0;
+      firstToolAt = null;
       events.add({ type: 'input_audio_buffer.speech_started', atMs: Math.max(0, t0 - 1) });
       events.add({ type: 'input_audio_buffer.speech_stopped', atMs: t0 });
       const heard = agent.onCallerTranscript(text, t0, t0 + 1);
@@ -122,10 +134,29 @@ export async function openSmokeCall(o: { db: Database; cipher: PhiCipher; clinic
       const out = await agent.onDelegation(`smoke_${++turn}`);
       const said = out.flatMap((x) => (x.type === 'commentary' ? [x.content] : [])).join(' ').trim() || null;
       const t1 = at();
+      const holdAt = firstToolAt === null ? null : Math.max(t0 + REPLY_TRIGGERS.tool_hold_line.ms, firstToolAt);
+      if (said) longestWait = Math.max(longestWait, (holdAt !== null && holdAt < t1 ? holdAt : t1) - t0);
+      if (said && holdAt !== null && holdAt < t1) {
+        events.add({ type: 'turn.hold_for_tools', atMs: holdAt });
+        events.add({ type: 'output_audio_buffer.started', atMs: holdAt });
+      }
       if (said) {
         events.add({ type: 'output_audio_buffer.started', atMs: t1 });
-        agent.onAgentTranscript(said, t1, t1 + 1);
+        const guard = agent.onAgentTranscript(said, t1, t1 + 1);
         await calls.appendSegment(clinic.id, callId, { speaker: 'agent', text: said, startMs: t1, endMs: t1 + 1 });
+        // a guard on what was said (a claim with no tool, a request passed over) starts a reply of its own on a call:
+        // played here too, so the smoke hears what a caller would
+        const again = guard.flatMap((x) => (x.type === 'instructions' && !x.context ? [x.content] : []));
+        if (again.length) {
+          notes = again;
+          const more = (await agent.onDelegation(`smoke_${++turn}`)).flatMap((x) => (x.type === 'commentary' ? [x.content] : [])).join(' ').trim();
+          if (more) {
+            const t2 = at();
+            agent.onAgentTranscript(more, t2, t2 + 1);
+            await calls.appendSegment(clinic.id, callId, { speaker: 'agent', text: more, startMs: t2, endMs: t2 + 1 });
+            return `${said} ${more}`;
+          }
+        }
       }
       return said;
     },
@@ -156,7 +187,7 @@ export async function openSmokeCall(o: { db: Database; cipher: PhiCipher; clinic
   const clock: SmokeClock = { canBook: local.visitsNow === 'book', local: `${local.time} ${local.zone}` };
 
   return {
-    callId, driver, probe, timings, clock,
+    callId, driver, probe, timings, clock, longestWaitMs: () => longestWait,
     async close(usage, model) {
       await agent.onCallEnd().catch(() => {});
       await calls.close(clinic.id, callId, {

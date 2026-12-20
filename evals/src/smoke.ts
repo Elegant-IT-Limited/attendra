@@ -227,11 +227,16 @@ export async function playSmoke(lang: SmokeLang, caller: SmokeCaller, driver: Sm
     }
     // a booking written early is still there: the move and the cancellation are played on it
     if (step === 'book') bookedOk = pass || early !== null;
+    // the same question asked twice in a step is a fail, even when the step got done (foundation 2026-12-20, 6.2)
+    const asks = transcript.filter((t) => t.startsWith('assistant: ') && /\?\s*$/.test(t)).map((t) => t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim());
+    const repeated = asks.find((q, i) => asks.indexOf(q) !== i);
+    if (pass && repeated) { pass = false; wrongFact = `the same question asked twice: "${repeated.slice(0, 80)}"`; }
     const detail = pass ? `done in ${said} caller line${said === 1 ? '' : 's'}`
       : wrongFact !== null ? wrongFact
       : early !== null ? `written before the caller's yes (after "${early.slice(0, 80)}")`
         : `not done after ${said} caller lines${last ? '' : ' (the assistant said nothing)'}`;
-    out.push({ lang, step, pass, detail, callerLines: said, ...(pass ? {} : { transcript }) });
+    // a step that passed in more lines than its least shows its words too, so a pass that took an extra round is seen
+    out.push({ lang, step, pass, detail, callerLines: said, ...(pass && said <= 3 ? {} : { transcript }) });
   }
   try { await driver.reply(GOODBYE[lang]); } catch { /* the goodbye is not a step */ }
   return out;
@@ -283,7 +288,7 @@ export function smokeCostUsd(u: SmokeUsage, model: string): number | null {
 /** The deploy log's lines: one per step, then the cost of the run. Fixed words first, so a script can grep them. */
 export function smokeReport(lines: readonly SmokeLine[], costs: { lang: SmokeLang; usd: number | null; usage: SmokeUsage }[]): string[] {
   // a failed step's exchange follows its line, so the one log shows why (the demo clinic's made-up records only)
-  const out = lines.flatMap((l) => [`SMOKE ${l.skipped ? 'SKIP' : l.pass ? 'PASS' : 'FAIL'} ${l.lang} ${l.step}: ${l.detail}`, ...(l.pass ? [] : (l.transcript ?? []).map((t) => `SMOKE SAID ${l.lang} ${l.step} ${t.slice(0, 200)}`))]);
+  const out = lines.flatMap((l) => [`SMOKE ${l.skipped ? 'SKIP' : l.pass ? 'PASS' : 'FAIL'} ${l.lang} ${l.step}: ${l.detail}`, ...(l.transcript ?? []).map((t) => `SMOKE SAID ${l.lang} ${l.step} ${t.slice(0, 200)}`)]);
   for (const c of costs) out.push(`SMOKE COST ${c.lang} ${c.usd === null ? 'unknown (model not in the rates table)' : `$${c.usd.toFixed(3)}`} (${c.usage.requests} requests, ${c.usage.input} input tokens of which ${c.usage.cached} cached, ${c.usage.output} output)`);
   const total = costs.reduce((n, c) => n + (c.usd ?? 0), 0);
   const failed = lines.filter((l) => !l.pass).length;

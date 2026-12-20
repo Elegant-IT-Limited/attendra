@@ -6,6 +6,7 @@
  * and on a laptop, against an in-process copy of the veterinary demo clinic, to measure it (needs OPENAI_API_KEY):
  *   pnpm --filter @attendra/evals exec tsx scripts/smoke-call.ts --local-demo
  * Options: --clinic <id> (required unless --local-demo: the deploy passes its demo clinic), --lang=en,es (default both),
+ * --caller-id (the household's number as the caller ID, as a phone call has; default none, as a browser test call),
  * --at=HH:MM (with --local-demo only, for tests: the clinic's clock pinned to that local time today, so the whole flow can
  * be measured at any hour). A clinic that books only in opening hours and is closed now: book, move and cancel print
  * SMOKE SKIP with its local time, and SMOKE PASS|FAIL <language> after_hours checks the voice offered a callback and made
@@ -30,6 +31,11 @@ const langs = (flag('--lang') ?? 'en,es').split(',').filter((l): l is SmokeLang 
 const model = process.env.ATTENDRA_REALTIME_MODEL || 'gpt-realtime-2.1';
 const stop = (why: string): never => { console.log(`SMOKE-FAILED could not start: ${why}`); process.exit(2); };
 const pinned = flag('--at');
+const withCallerId = args.includes('--caller-id');
+const SMOKE_MAX_WAIT_MS = 4000;
+// --day=YYYY-MM-DD (with --local-demo and --at only): that day instead of today, so a weekend run can play the weekday flow
+const pinnedDay = flag('--day');
+if (pinnedDay && (!local || !pinned || !/^\d{4}-\d{2}-\d{2}$/.test(pinnedDay))) stop('--day=YYYY-MM-DD goes with --local-demo and --at');
 if (pinned && !local) stop('--at is for --local-demo only: a deploy calls the clinic at its real time');
 if (pinned && !/^([01]\d|2[0-3]):[0-5]\d$/.test(pinned)) stop('--at takes HH:MM, the clinic\'s local time');
 
@@ -65,7 +71,7 @@ const since = new Date();
 let now: (() => Date) | undefined;
 if (pinned) {
   const zone = (await clinicById(db, clinicId))?.timezone ?? 'UTC';
-  const start = zonedInstant(localDateOf(new Date(), zone), pinned, zone);
+  const start = zonedInstant(pinnedDay ?? localDateOf(new Date(), zone), pinned, zone);
   const began = Date.now();
   now = () => new Date(start.getTime() + (Date.now() - began));
 }
@@ -77,10 +83,13 @@ for (const lang of langs) {
   const voice = new ToolsPathPlanner(new OpenAI({ maxRetries: 1 }), 'a', model);
   let callId: string | null = null;
   try {
-    const call = await openSmokeCall({ db, cipher, clinicId, planner: voice, log, now });
+    const call = await openSmokeCall({ db, cipher, clinicId, planner: voice, log, now, callerId: withCallerId ? caller.phone : null });
     callId = call.callId;
     callIds.push(call.callId);
     lines.push(...await playSmoke(lang, caller!, call.driver, call.probe, undefined, call.clock));
+    // a reply the caller waited for longer than this, with nothing said, fails the call (foundation 2026-12-20, 6.2)
+    const wait = call.longestWaitMs();
+    extra.push(wait > SMOKE_MAX_WAIT_MS ? `SMOKE FAIL ${lang} speed: the caller waited ${(wait / 1000).toFixed(1)} s with nothing said (limit ${SMOKE_MAX_WAIT_MS / 1000} s)` : `SMOKE NOTE ${lang} longest wait ${(wait / 1000).toFixed(1)} s`);
     const usage = usageOf(call.timings);
     costs.push({ lang, usd: smokeCostUsd(usage, model), usage });
     const left = await cancelLeftovers(db, clinicId, call.callId);

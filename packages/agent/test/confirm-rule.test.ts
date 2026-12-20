@@ -196,6 +196,52 @@ describe('CF2: every write refuses without a clear yes to its own read-back', ()
     expect(w.sms.at(-1)?.to).toBe('+17205550172');
   });
 
+  it('QA-1219-5: a number the caller says is read by the code: another person\'s is refused with why, the file number offered, and a yes sends it there', async () => {
+    const c = await w.call(null, { clinic, channel: 'web' });
+    c.caller('Hi, Linh Nguyen, my number is 720 555 0172, about Biscuit.');
+    const v = await c.delegate([{ tool: 'verify_caller', args: { owner_name: 'Linh Nguyen', pet_name: 'Biscuit', phone: '+17205550172' } }]);
+    c.assistant(said(v));
+    c.caller('Yes.');
+    await c.delegate([{ tool: 'verify_caller', args: { owner_name: 'Linh Nguyen', pet_name: 'Biscuit', phone: '+17205550172', caller_answer: 'yes' } }]);
+    c.caller('Could you text me the clinic\'s address?');
+    c.assistant(said(await c.delegate([{ tool: 'send_text', args: { kind: 'directions', ref: null, to: null } }])));
+    c.caller('Mi número es 303 555 0199.'); // the model passed no number (Spanish, QA-2026-12-19 #5)
+    const other = await c.delegate([{ tool: 'send_text', args: { kind: 'directions', ref: null, to: null } }]);
+    expect(other.errors).toEqual(['number_not_allowed']);
+    expect(said(other)).toMatch(/¿Lo envío al número de su ficha\?/);
+    c.assistant(said(other));
+    c.caller('Yes, please.');
+    const sent = await c.delegate([{ tool: 'send_text', args: { kind: 'directions', ref: null, to: null, caller_answer: 'yes' } }]);
+    expect(sent.errors).toEqual([null]);
+    expect(w.sms.at(-1)?.to).toBe('+17205550172');
+  });
+
+  it('QA-1219-5: the number on file said back as the answer sends there, with no second question', async () => {
+    const c = await w.call(null, { clinic, channel: 'web' });
+    c.caller('Hi, Linh Nguyen, my number is 720 555 0172, about Biscuit.');
+    const v = await c.delegate([{ tool: 'verify_caller', args: { owner_name: 'Linh Nguyen', pet_name: 'Biscuit', phone: '+17205550172' } }]);
+    c.assistant(said(v));
+    c.caller('Yes.');
+    await c.delegate([{ tool: 'verify_caller', args: { owner_name: 'Linh Nguyen', pet_name: 'Biscuit', phone: '+17205550172', caller_answer: 'yes' } }]);
+    c.caller('Could you text me the clinic\'s address?');
+    c.assistant(said(await c.delegate([{ tool: 'send_text', args: { kind: 'directions', ref: null, to: null } }])));
+    c.caller('Send it to seven two zero, five five five, zero one seven two.');
+    const out = await c.delegate([{ tool: 'send_text', args: { kind: 'directions', ref: null, to: null } }]);
+    expect(out.errors).toEqual([null]);
+    expect(w.sms.at(-1)?.to).toBe('+17205550172');
+  });
+
+  it('QA-1220-3: "next week" with its first days closed says the first open day before the times', async () => {
+    const closed = { ...clinic, holidays: ['2026-10-05', '2026-10-06', '2026-10-07', '2026-10-08'] };
+    const c = await w.call('+17205550172', { clinic: closed });
+    c.caller('Hi, Linh Nguyen. Mochi needs a sick visit next week.');
+    await c.delegate([{ tool: 'verify_caller', args: { owner_name: 'Linh Nguyen', pet_name: 'Mochi' } }]);
+    c.caller('Mochi needs a sick visit next week.');
+    const out = await c.delegate([{ tool: 'find_slots', args: { visit_type_id: 'vt_sick', provider_id: null, from_date: null, part_of_day: 'any' } }]);
+    expect(out.errors).toEqual([null]);
+    expect(said(out)).toMatch(/The first opening next week is Friday, October 9/);
+  });
+
   it('QA-1219-4: "a checkup next week" searches from next Monday, never today or tomorrow', async () => {
     const c = await w.call('+17205550172', { clinic });
     c.caller('Hi, Linh Nguyen. Mochi needs a sick visit next week.');
