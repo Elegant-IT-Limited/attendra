@@ -149,9 +149,6 @@ export const PATH_A_DROPS: readonly RegExp[] = [
   // side talk in another script is never answered, word for word by Delegation.checkGuards; another language is the
   // language line's, background talk the listening line's
   /^Speech that is not said to you/,
-  // the hundred result codes' steps: each result carries its own (do, flow/voice-tools stepFor), so the voice reads the
-  // step where it applies instead of a 10 KB glossary on every request (batch N)
-  /^Result codes \(what to do;/,
 ];
 
 /** Sentences cut from a line on path A, each with the code that does it instead. */
