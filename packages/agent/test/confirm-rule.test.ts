@@ -242,14 +242,6 @@ describe('CF2: every write refuses without a clear yes to its own read-back', ()
     expect(said(out)).toMatch(/The first opening next week is Friday, October 9/);
   });
 
-  it('a text request looked up as a question (get_clinic_info) goes through the text flow: asking is the yes, sent to the caller ID', async () => {
-    const c = await w.call('+17205550172', { clinic });
-    c.caller('Could you text me the clinic\'s address?');
-    const out = await c.delegate([{ tool: 'get_clinic_info', args: { question: 'What is the clinic address?', date: null } }]);
-    expect(out.errors).toEqual([null]);
-    expect(w.sms.at(-1)?.to).toBe('+17205550172');
-  });
-
   it('QA-1219-4: "a checkup next week" searches from next Monday, never today or tomorrow', async () => {
     const c = await w.call('+17205550172', { clinic });
     c.caller('Hi, Linh Nguyen. Mochi needs a sick visit next week.');

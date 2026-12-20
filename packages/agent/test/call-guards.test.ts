@@ -138,6 +138,12 @@ describe('no result without a tool', () => {
     e.caller('What are your hours on Saturday?');
     await e.delegate([{ tool: 'get_clinic_info', args: { question: 'hours Saturday', date: null } }]);
     expect(instructions(e.agent.onAgentTranscript('Is there anything else I can help you with?', 5000, 6000))).toBe('');
+    // a text asked for, only looked up (the address), then "anything else?": passed over (caller-ID smoke, 2026-12-20)
+    const f = await w.call('+17205550172', { clinic: open });
+    f.agent.onAgentTranscript('How can I help?', 1000, 2000);
+    f.caller("Could you text me the clinic's address?");
+    await f.delegate([{ tool: 'get_clinic_info', args: { question: 'What is the clinic address?', date: null } }]);
+    expect(instructions(f.agent.onAgentTranscript('Is there anything else I can help you with?', 5000, 6000))).toContain('You have not answered it');
   });
 
   it('a vet\'s day said before any lookup is a claim; after a slot search it is the schedule (batch 1c, live runs)', async () => {

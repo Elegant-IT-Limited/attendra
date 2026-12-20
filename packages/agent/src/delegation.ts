@@ -1139,9 +1139,13 @@ export class CallAgent {
     const s = this.state;
     const closers = [PACKS.en.spoken.anythingElse, PACKS.es.spoken.anythingElse].map(plainWords);
     if (!closers.includes(plainWords(reply))) return null;
-    if (s.toolLog.length > this.toolsAtReply || this.toolsAtReply > this.toolsAtPrevReply || s.ending || s.emergencyLocked) return null;
+    if (s.toolLog.length > this.toolsAtReply || s.ending || s.emergencyLocked) return null;
     const callerAt = s.turns.findLastIndex((t) => t.speaker === 'caller');
     const words = callerAt >= 0 ? s.turns[callerAt]!.text.trim() : '';
+    // passed over: no tool ran for this reply, or the caller asked for a text and only a lookup ran (the address looked
+    // up, then "anything else?": the caller-ID smoke, 2026-12-20)
+    const ran = s.toolLog.slice(this.toolsAtPrevReply, this.toolsAtReply).map((t) => t.name);
+    if (ran.length && !(asksForText(words) && !ran.includes('send_text'))) return null;
     if (!words || words.split(/\s+/).length < 3 || CLOSING_WORDS.test(words.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim()) || s.guardsSaid.has(`ignored:${callerAt}`)) return null;
     s.guardsSaid.add(`ignored:${callerAt}`);
     this.log.warn({ call_id: this.ctx.callId }, 'the reply passed over the caller\'s request');
@@ -1215,13 +1219,6 @@ export class CallAgent {
    * rules in runTool, the live view for staff, the call's record of the step, and any call control it returns.
    */
   private async execute(name: ToolName, args: unknown, revision: number, controls: Outbound[]): Promise<ToolResult> {
-    // "Could you text me the address?" is a text request, whichever tool was picked for it: looked up as a question
-    // (get_clinic_info), the answer came back and the reply was only "anything else?" (caller-ID smoke 2026-12-20). The
-    // text flow answers it (what to send, to which number, the caller's yes), the same on every path
-    const s = this.state;
-    if (name === 'get_clinic_info' && s.turns.at(-1)?.speaker === 'caller' && asksForText(s.lastTurn('caller')) && textingOf(this.ctx.clinic).enabled) {
-      return this.execute('send_text', { kind: 'answer', ref: null, to: null }, revision, controls);
-    }
     this.doing = DOING[name] ?? null;
     this.emit({ type: 'tool', tool: name, status: 'started', code: null });
     this.emitState();
