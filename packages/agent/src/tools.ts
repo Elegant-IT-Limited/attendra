@@ -89,6 +89,13 @@ const WAITS_FOR_ANSWER = new Set<ToolName>(['find_slots', 'propose_booking', 'co
 const ASK_FIRST = new Set<ToolName>(['create_callback', 'create_refill_request', 'propose_booking']);
 
 /** The note on a booking for the team: who booked it (when not the owner on file), and what an emergency the caller cleared reported. */
+
+/** A phone number in what the caller just said (seven digits or more, spoken or written), as digits; null if none. */
+export function numberSaid(said: string): string | null {
+  const run = spokenDigits(said).match(/\+?\d[\d\s(),.-]{5,}\d/g)?.map((r) => r.replace(/\D/g, '')).find((d) => d.length >= 7);
+  return run ?? null;
+}
+
 function bookingNote(state: CallState, byCaller: string | null, clinic: ClinicConfig): { note?: string } {
   const pack = PACKS[clinic.primaryLanguage];
   const notes = [byCaller ? pack.bookedByCallerNote({ name: byCaller }) : state.foundByLastFour ? pack.foundByLastFourNote : null, ...state.emergencyNotes].filter((n): n is string => !!n);
@@ -1293,11 +1300,12 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
       }
       // "next week" is next week: never today or tomorrow. "Book a checkup next week" on a Friday was offered that Friday and
       // the Saturday (QA-2026-12-19 #4): the start of the search is the coming Monday, at the earliest
+      let weekStart: string | null = null;
       if (/\bnext week\b|pr[oó]xima semana|semana que viene/i.test(state.lastTurn('caller'))) {
         const today = localDateOf(ctx.now(), clinic.timezone);
         const weekday = new Date(`${today}T12:00:00Z`).getUTCDay();
         const monday = addDays(today, ((8 - weekday) % 7) || 7);
-        if (!args.from_date || String(args.from_date) < monday) args.from_date = monday;
+        if (!args.from_date || String(args.from_date) < monday) { args.from_date = monday; weekStart = monday; }
       }
       // a pick from the offer waiting is not a new search: the offer stays. "The first time you said" after "anything
       // Friday?" was searched again for Thursday, the first day asked, which became the offer and was booked (PAID-1217-2)
@@ -1531,7 +1539,12 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
         state.visitPutForward = next!.id;
         facts.move_instead = next!.id;
       }
-      const sayAs = [booked, reason?.line, outside, frontDeskLine(clinic, slots, lang)].filter((x): x is string => !!x);
+      // "next week" with its first days full: said before the times, never only a Friday with no word about the rest
+      // (QA-2026-12-20 #3)
+      const firstDay = anyone.length ? anyone.map((s) => localDateOf(s.start, clinic.timezone)).sort()[0]! : null;
+      const weekLine = weekStart && !reason && firstDay && firstDay > weekStart
+        ? PACKS[lang].slots.firstOpenNextWeek({ provider: one ? (nameOf(one.id) ?? null) : null, date: firstDay, inWeek: firstDay < addDays(weekStart, 7) }) : null;
+      const sayAs = [booked, reason?.line, weekLine, outside, frontDeskLine(clinic, slots, lang)].filter((x): x is string => !!x);
       const askedTime = { hour: Math.floor(target / 60), minute: target % 60 };
       if (slots === anyone && exactSlot) sayAs.push(pack.slots.exactFree({ date: from, time: askedTime, provider: nameOf(exactSlot.providerId) ?? null }));
       else if (slots === anyone && near && sameDay.length) {
@@ -2005,15 +2018,26 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
       // through, so here it is now instead", and then nothing)
       const sayInstead = (line: string) => content ? joinSaid(line, textSpoken(content)) : line;
       // only to the number they are calling from, or the one on their file: never another person's
-      const asked = (args.to as string | null) ?? null;
       const onFile = state.verifiedPatient?.phone ?? null;
+      // a number the caller says in their answer is read by the code, the same in every language, not left to the model
+      // to pass on (QA-2026-12-19 #5: "Mi número es ..." was passed in English, dropped in Spanish)
+      const asked = (args.to as string | null) ?? numberSaid(state.lastTurn('caller'));
       let to: string | null = null;
       let target: 'this' | 'file' = 'this';
       // a yes to "send it to the number on your file?" is the yes to the text too: never asked a second time
       let fileYesAtMs: number | null = null;
       if (asked) {
         if (ctx.callerNumber && samePhone(asked, ctx.callerNumber, clinic)) to = ctx.callerNumber;
-        else if (onFile && samePhone(asked, onFile, clinic)) { to = onFile; target = 'file'; } else return refuse('number_not_allowed', PACKS[lang].tool.textOnlyTo);
+        else if (onFile && samePhone(asked, onFile, clinic)) {
+          to = onFile;
+          target = 'file';
+          // the number on file said back to "send it to the number on your file?": that is their yes
+          if (state.guardsSaid.has('file_number_asked')) fileYesAtMs = state.turns.findLast((t) => t.speaker === 'caller')?.startMs ?? state.lastMs();
+        } else if (!ctx.callerNumber && onFile) {
+          // never another person's number: why, then the number on file offered, and the caller's answer to that decides
+          state.guardsSaid.add('file_number_asked');
+          return refuse('number_not_allowed', joinSaid(PACKS[lang].tool.textOnlyTo, PACKS[lang].tool.fileNumberInstead));
+        } else return refuse('number_not_allowed', PACKS[lang].tool.textOnlyTo);
       } else if (ctx.callerNumber) to = ctx.callerNumber;
       else if (onFile) {
         // no caller ID (a test call, a withheld number): "Shall I send it to the number on your file?" is asked once, and

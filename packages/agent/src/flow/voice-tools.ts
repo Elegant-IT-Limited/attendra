@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { type ClinicConfig, joinSaid, localName, PACKS, TOOL_NAMES, type ToolName } from '@attendra/core';
+import { type ClinicConfig, joinSaid, localName, PACKS, TOOL_CODES, TOOL_NAMES, type ToolName } from '@attendra/core';
 import { toolDefinitions } from '../planner';
 import type { ToolResult } from '../tools';
 import type { FlowStage, NextStep } from './booking';
@@ -43,7 +43,8 @@ export function voiceToolDefinitions(clinic: ClinicConfig) {
 /**
  * What a tool hands the voice, the same for every engine (G7: {code, say}):
  * - `ok`, and `code`: a reason code when refused ("not_verified", "slot_taken", "after_hours"), else what happened; what
- *   each code means for the voice is said once, in the prompt (core TOOL_CODES), never in the result;
+ *   each code means for the voice comes with the result that carries it (`do`, core TOOL_CODES): the step is read where
+ *   it applies, not looked up in a glossary of a hundred codes in the prompt (batch N);
  * - `say`: the words for the caller, from the locale tables, in their language (said as written, or lightly smoothed,
  *   never changed); none when the step is the voice's alone;
  * - `data`: the facts (times, names, hours), nothing else is to be stated;
@@ -51,6 +52,14 @@ export function voiceToolDefinitions(clinic: ClinicConfig) {
  */
 export interface VoiceToolOutput {
   ok: boolean; code: string; say?: string; data: Record<string, unknown>; stage?: FlowStage; next?: string;
+  /** What to do now for this code (core TOOL_CODES), when the code has a step of its own. */
+  do?: string;
+}
+
+/** The step for a result's code, when it has one: what the voice does next, read where it applies. */
+export function stepFor(code: string): { do?: string } {
+  const step = TOOL_CODES[code];
+  return step ? { do: step } : {};
 }
 
 /**
@@ -76,7 +85,7 @@ export function shapeForVoice(name: string, result: ToolResult, stage: FlowStage
   // a tool with words of its own has the last word; the flow's next step is for when it has none, and a read-back's
   if (next && !out.say) { out.next = next.code; if (next.say) out.say = next.say; }
   else if (next && result.ok && stage === 'readback_pending') out.next = next.code;
-  return out;
+  return { ...out, ...stepFor(out.code) };
 }
 
 const okOutcome = (name: string, data: Record<string, unknown>) => {

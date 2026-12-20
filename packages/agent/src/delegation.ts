@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { addTokens, answerVeto, emergencyHandlingSummary, isSmallTalk, joinSaid, bySubject, callFacts, claimsAuthority, type DemoLimitCode, demoEmergency, EMERGENCY_LINES, type EmergencyMatch, emergencyRoute, clinicDays, clinicNow, clinicNowLine, crisisLineFor, detectEmergencies, isAbusive, isInjectionAttempt, isReturningCall, isMedicalQuestion, leakIn, talksAboutInternals, redactSensitive, REPLY_TRIGGERS, languageAfterTurn, emergencyNumberFor, emergencyHospitalsOf, hospitalNow, industryPack, isPetEmergency, type Language, localDateOf, normalise, PACKS, resolveTransfer, textingOf, TRANSFER_KINDS, type ExcerptLine, type HandoffKind, type HandoffReason, type HandoffStep, type ToolName } from '@attendra/core';
+import { addTokens, answerVeto, asksForText, emergencyHandlingSummary, isSmallTalk, joinSaid, bySubject, callFacts, claimsAuthority, type DemoLimitCode, demoEmergency, EMERGENCY_LINES, type EmergencyMatch, emergencyRoute, clinicDays, clinicNow, clinicNowLine, crisisLineFor, detectEmergencies, isAbusive, isInjectionAttempt, isReturningCall, isMedicalQuestion, leakIn, talksAboutInternals, redactSensitive, REPLY_TRIGGERS, languageAfterTurn, emergencyNumberFor, emergencyHospitalsOf, hospitalNow, industryPack, isPetEmergency, type Language, localDateOf, normalise, PACKS, resolveTransfer, textingOf, TRANSFER_KINDS, type ExcerptLine, type HandoffKind, type HandoffReason, type HandoffStep, type ToolName } from '@attendra/core';
 import type { Logger } from '@attendra/observability';
 import type { CallState } from './call-state';
 import { coachingInstruction, DOING, type LiveEvent, shortName } from './live';
@@ -10,7 +10,7 @@ import { excerptFor, handoffFor, type HandoffEvent, lastSteps, noteNames, reason
 import { answerTo, BORDERLINE, confirmsCleared, doneAfterEmergency, justAsking, type EmergencyCase, lastQuestionIsOurs, MILD, pastAndFineNow, SEVERE, saysSevere, staffNote } from './flow/emergency';
 import { namedIn, asksEmergencyHandling, askedAboutRecording, askedIfHuman, asksIfHeard, askedWhy, heardLine, saysMoreThanHeard, claimsIn, DISPUTE_NOTE, disputes, humanLine, notInTheClinicsLanguages, recordingLine, saysTextsNotArriving, sideTalkLine, textsNotArrivingNote, WHY } from './flow/guards';
 import { outOfScopeLine } from '@attendra/knowledge/scope';
-import { isVoiceTool, shapeForVoice, type VoiceToolOutput } from './flow/voice-tools';
+import { isVoiceTool, shapeForVoice, stepFor, type VoiceToolOutput } from './flow/voice-tools';
 import { asksHours, type Backend, type CallContext, dropDeclined, readbackQuestion, runTool, textOfferAfter, type ToolResult } from './tools';
 
 
@@ -33,6 +33,9 @@ export function promisesCallback(agentText: string): boolean {
 }
 
 /** What the voice engine should send or do. The engine owns the socket; the agent owns the decisions. */
+/** A caller turn that ends things or needs no answer of its own: never a request passed over. */
+const CLOSING_WORDS = /^(?:no|nope|nothing|that s (?:all|it)|thats (?:all|it)|thanks?|thank you|bye|goodbye|nada|no gracias|eso es todo|gracias|adios|hasta luego)\b/;
+
 // Claims of an action done (FND-1108-5): with no tool behind them they are cut off and corrected as they are heard.
 const ACTION_CLAIMS = new Set<string>(['booked', 'moved', 'cancelled', 'registered', 'requested']);
 // The booking flow's own tools: only their results carry its next step (flow/booking.ts nextStep).
@@ -176,6 +179,9 @@ export class CallAgent {
   private handoffSteps: HandoffStep[] = [];
   private readonly namesSeen = seenNames();
   /** An emergency is one handoff, however many steps it takes (the route, the urgent request after it). */
+  /** The tool count when the current reply began, and when the one before it began (ignoredRequest). */
+  private toolsAtReply = 0;
+  private toolsAtPrevReply = 0;
   private emergencyHandedOff = false;
   /** The emergency script sent last, when it was sent, and whether the caller has heard the number yet. */
   private emergencyScript: { content: string; number: string; sentAt: number; said: boolean; heard: string } | null = null;
@@ -740,6 +746,9 @@ export class CallAgent {
 
   /** The assistant's words: kept, captioned, and checked (an emergency line said; a result claimed with no tool behind it, corrected). */
   onAgentTranscript(delta: string, startMs: number, endMs: number): Outbound[] {
+    // the tools run for this reply: those since the last reply began (a caller's words can be transcribed after the
+    // tools they asked for, so the count is kept by reply, not by caller turn)
+    if (this.state.turns.at(-1)?.speaker !== 'agent') { this.toolsAtPrevReply = this.toolsAtReply; this.toolsAtReply = this.state.toolLog.length; }
     this.state.addTranscript('agent', delta, startMs, endMs);
     this.sinceLock = ''; // only what the caller says after the assistant's last words may lift an emergency
     this.emit({ type: 'caption', speaker: 'agent', text: delta, atMs: startMs });
@@ -1064,6 +1073,8 @@ export class CallAgent {
     const last = s.turns.at(-1);
     const turn = said !== undefined ? { text: said } : last?.speaker === 'agent' ? last : null;
     if (!turn) return [];
+    const ignored = said === undefined ? this.ignoredRequest(turn.text) : null;
+    if (ignored) return [ignored];
     const committed = s.toolLog.some((t) => t.name === 'commit_pending' && t.ok);
     const backed: Record<ReturnType<typeof claimsIn>[number], boolean> = {
       booked: committed || s.outcome === 'booked' || s.outcome === 'rescheduled',
@@ -1117,6 +1128,24 @@ export class CallAgent {
         : `You just said something no tool returned (${claim.replace('_', ' ')}). Correct it now, in a few words: say what is really happening ("Let me look that up now", or what the last tool said), and call the tool if it is still needed. Never state a result a tool did not give you.` });
     }
     return out;
+  }
+
+  /**
+   * A request the reply passed over (QA-1202-2, QA-1218-3, seen again in the caller-ID smoke 2026-12-20): "Could you
+   * text me the clinic's address?" answered only with "Is there anything else I can help you with?", no tool run for
+   * it. The voice is told once, with their words, to answer it. Never for a no, a thank-you or a goodbye.
+   */
+  private ignoredRequest(reply: string): Outbound | null {
+    const s = this.state;
+    const closers = [PACKS.en.spoken.anythingElse, PACKS.es.spoken.anythingElse].map(plainWords);
+    if (!closers.includes(plainWords(reply))) return null;
+    if (s.toolLog.length > this.toolsAtReply || this.toolsAtReply > this.toolsAtPrevReply || s.ending || s.emergencyLocked) return null;
+    const callerAt = s.turns.findLastIndex((t) => t.speaker === 'caller');
+    const words = callerAt >= 0 ? s.turns[callerAt]!.text.trim() : '';
+    if (!words || words.split(/\s+/).length < 3 || CLOSING_WORDS.test(words.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim()) || s.guardsSaid.has(`ignored:${callerAt}`)) return null;
+    s.guardsSaid.add(`ignored:${callerAt}`);
+    this.log.warn({ call_id: this.ctx.callId }, 'the reply passed over the caller\'s request');
+    return { type: 'instructions', delegationId: null, content: `The caller just said: "${words}". You have not answered it. Answer it now, calling the tool it needs, in the caller's language.` };
   }
 
   /** An emergency in progress on the call, or words that carry its line: the emergency number, a hospital, "emergency". */
@@ -1186,6 +1215,13 @@ export class CallAgent {
    * rules in runTool, the live view for staff, the call's record of the step, and any call control it returns.
    */
   private async execute(name: ToolName, args: unknown, revision: number, controls: Outbound[]): Promise<ToolResult> {
+    // "Could you text me the address?" is a text request, whichever tool was picked for it: looked up as a question
+    // (get_clinic_info), the answer came back and the reply was only "anything else?" (caller-ID smoke 2026-12-20). The
+    // text flow answers it (what to send, to which number, the caller's yes), the same on every path
+    const s = this.state;
+    if (name === 'get_clinic_info' && s.turns.at(-1)?.speaker === 'caller' && asksForText(s.lastTurn('caller')) && textingOf(this.ctx.clinic).enabled) {
+      return this.execute('send_text', { kind: 'answer', ref: null, to: null }, revision, controls);
+    }
     this.doing = DOING[name] ?? null;
     this.emit({ type: 'tool', tool: name, status: 'started', code: null });
     this.emitState();
@@ -1256,8 +1292,8 @@ export class CallAgent {
    */
   async onToolCall(name: string, rawArgs: unknown): Promise<{ output: VoiceToolOutput; controls: Outbound[] }> {
     const s = this.state;
-    // a code with nothing to say: what each means is in the prompt (TOOL_CODES), never prose in the result (G7)
-    const quiet = (code: string) => ({ output: { ok: false, code, data: {}, stage: flowStage(s, this.flow) }, controls: [] as Outbound[] });
+    // a code with nothing to say, with its step (TOOL_CODES)
+    const quiet = (code: string) => ({ output: { ok: false, code, data: {}, stage: flowStage(s, this.flow), ...stepFor(code) }, controls: [] as Outbound[] });
     if (s.ending) return quiet('call_ending');
     if (this.justHeardAnimalScript()) return quiet('emergency_script_just_said');
     if (!isVoiceTool(name)) return quiet('unknown_tool');

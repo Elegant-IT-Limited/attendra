@@ -116,6 +116,30 @@ describe('no result without a tool', () => {
     expect(claimsIn("I'll ask the team to call you back at this number. Okay?")).toEqual([]);
   });
 
+  it('QA-1218-3: a request passed over with only "anything else?" is answered, once; never after a no or a goodbye', async () => {
+    const c = await w.call('+17205550172', { clinic: open });
+    c.caller('Hi, Linh Nguyen, about Biscuit.');
+    await c.delegate([{ tool: 'verify_caller', args: { owner_name: 'Linh Nguyen', pet_name: 'Biscuit' } }]);
+    c.agent.onAgentTranscript('Thanks, I found Biscuit. How can I help?', 3000, 4000);
+    c.caller("Could you text me the clinic's address?");
+    const out = c.agent.onAgentTranscript('Is there anything else I can help you with?', 6000, 7000);
+    expect(instructions(out)).toContain('"Could you text me the clinic\'s address?". You have not answered it.');
+    // said again for the same words: not repeated
+    c.caller('Hello?');
+    expect(instructions(c.agent.onAgentTranscript('Is there anything else I can help you with?', 9000, 10_000))).not.toContain('You have not answered it');
+    // a no is answered by the closer itself
+    const d = await w.call('+17205550172', { clinic: open });
+    d.agent.onAgentTranscript('Done, that visit is booked.', 1000, 2000);
+    d.caller("No, that's all, thanks.");
+    expect(instructions(d.agent.onAgentTranscript('Is there anything else I can help you with?', 3000, 4000))).toBe('');
+    // a reply after a tool ran for it is not passed over
+    const e = await w.call('+17205550172', { clinic: open });
+    e.agent.onAgentTranscript('How can I help?', 1000, 2000);
+    e.caller('What are your hours on Saturday?');
+    await e.delegate([{ tool: 'get_clinic_info', args: { question: 'hours Saturday', date: null } }]);
+    expect(instructions(e.agent.onAgentTranscript('Is there anything else I can help you with?', 5000, 6000))).toBe('');
+  });
+
   it('a vet\'s day said before any lookup is a claim; after a slot search it is the schedule (batch 1c, live runs)', async () => {
     expect(claimsIn('No, Dr. Vance isn\'t in on Tuesday.')).toEqual(['vet_day']);
     expect(claimsIn('Lo siento, la doctora Vance no está disponible el viernes.')).toEqual(['vet_day']);

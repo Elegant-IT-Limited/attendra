@@ -3,7 +3,7 @@ import { DEMO_CLINIC, RIVERBEND_CLINIC, zonedInstant } from '@attendra/core';
 import { createLogger } from '@attendra/observability';
 import { Writable } from 'node:stream';
 import { describe, expect, it, vi } from 'vitest';
-import { CALLER_TALKING_MAX_MS, CallRunner, HOLD_LINE, NOT_UNDERSTOOD, RealtimeEngine, type RealtimeSocket, type Sideband, type SidebandEvent, type VoiceEngine } from '../src';
+import { CALLER_TALKING_MAX_MS, CallRunner, HOLD_LINE, TOOLS_HOLD_AFTER_MS, NOT_UNDERSTOOD, RealtimeEngine, type RealtimeSocket, type Sideband, type SidebandEvent, type VoiceEngine } from '../src';
 
 // A tester's 14-minute call on the demo clinic (2026-11-24): silences of 13, 17 and 20 s that the call page showed as
 // "Longest wait 2.6 s", an opening reply that started "Sorry for the wait. One If ..." and said a sentence twice, and
@@ -109,22 +109,59 @@ describe('T4: what can hold a reply, each with a cap', () => {
     vi.useRealTimers();
   });
 
-  it('T4: a slow tool is never silence: one hold line after 2.5 s, a thank-you later, and nothing doubled', async () => {
+  it('T4: a slow tool is never silence: one hold line after 1.8 s of quiet, a thank-you later, and nothing doubled', async () => {
     vi.useFakeTimers();
     const { s } = await engineFor('rtc_t4c');
     turn(s, 'i1', 'Can you book another pet?');
     toolCalled(s, 'call_1', 'verify_caller');
     const start = s.sent.length;
-    vi.advanceTimersByTime(2400);
+    vi.advanceTimersByTime(TOOLS_HOLD_AFTER_MS - 100);
     expect(creates(s, start)).toHaveLength(0);
     vi.advanceTimersByTime(200);
     const holds = () => creates(s, start).map((x) => (x.response as { instructions?: string } | undefined)?.instructions);
     expect(holds()).toEqual([HOLD_LINE]);
     s.play({ type: 'response.created', event_id: 'h_rc' });
     s.play({ type: 'response.done', event_id: 'h_rd' });
-    vi.advanceTimersByTime(8000);
+    vi.advanceTimersByTime(8200);
     expect(holds()).toHaveLength(2);
     expect(holds()[1]).not.toBe(HOLD_LINE);
+    vi.useRealTimers();
+  });
+
+  it('QA-1220-1: two tool rounds, each quicker than the hold time, still get "One moment." on the turn\'s silence clock', async () => {
+    vi.useFakeTimers();
+    const { s, sideband } = await engineFor('rtc_q1220');
+    turn(s, 'i1', 'Actually, could you move that visit one day later?');
+    const start = s.sent.length;
+    const holds = () => creates(s, start).filter((x) => (x.response as { instructions?: string } | undefined)?.instructions === HOLD_LINE);
+    vi.advanceTimersByTime(800); // the model's first round, silent
+    toolCalled(s, 'call_a', 'find_slots');
+    vi.advanceTimersByTime(700);
+    sideband.send({ type: 'tool.result', event_id: 'r_a', call_id: 'call_a', output: '{"ok":true}' } as never);
+    s.play({ type: 'response.created', event_id: 'r2_rc' });
+    s.play({ type: 'response.done', event_id: 'r2_rd' }); // (the follow-up request goes out)
+    vi.advanceTimersByTime(200);
+    toolCalled(s, 'call_b', 'find_slots'); // the second round: 1.7 s of silence so far
+    expect(holds()).toHaveLength(0);
+    vi.advanceTimersByTime(TOOLS_HOLD_AFTER_MS - 1700 + 50);
+    expect(holds()).toHaveLength(1);
+    vi.useRealTimers();
+  });
+
+  it('the silence clock starts again after words the caller heard: no "One moment." right after "Sure."', async () => {
+    vi.useFakeTimers();
+    const { s } = await engineFor('rtc_q1220b');
+    turn(s, 'i1', 'Can you find me a time on Friday?');
+    const start = s.sent.length;
+    const holds = () => creates(s, start).filter((x) => (x.response as { instructions?: string } | undefined)?.instructions === HOLD_LINE);
+    s.play({ type: 'output_audio_buffer.started', event_id: 'a1' });
+    vi.advanceTimersByTime(1500);
+    toolCalled(s, 'call_c', 'find_slots');
+    s.play({ type: 'output_audio_buffer.stopped', event_id: 'a2' });
+    vi.advanceTimersByTime(TOOLS_HOLD_AFTER_MS - 100);
+    expect(holds()).toHaveLength(0);
+    vi.advanceTimersByTime(200);
+    expect(holds()).toHaveLength(1);
     vi.useRealTimers();
   });
 });

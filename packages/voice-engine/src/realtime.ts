@@ -532,6 +532,16 @@ export class RealtimeEngine implements VoiceEngine {
     /** The hold lines said this turn while tools ran: never the same one twice. */
     let held_ = 0;
     const clearHoldTimers = () => { if (holdTimer) clearTimeout(holdTimer); if (holdAgainTimer) clearTimeout(holdAgainTimer); holdTimer = null; holdAgainTimer = null; };
+    // One silence clock per caller turn, as the caller hears it (QA-2026-12-20 #1): from the end of their words, or of
+    // the last words said to them, while nothing plays. The hold lines are timed on it, not on each tool round: two
+    // rounds of tools, each under the hold time, were 5.2 s of silence with nothing said. null while audio plays.
+    let quietSince: number | null = null;
+    let holdRearms = 0;
+    const quietFor = () => (quietSince === null ? 0 : ms() - quietSince);
+    const armHold = () => {
+      holdTimer ??= setTimeout(() => holdForTools(1), Math.max(0, TOOLS_HOLD_AFTER_MS - quietFor()));
+      holdAgainTimer ??= setTimeout(() => holdForTools(2), Math.max(0, TOOLS_HOLD_AGAIN_MS - quietFor()));
+    };
     // each outstanding tool call's name, by its call id
     const toolNames = new Map<string, string>();
     // the last tool question among the results of one response, said once all of them are back
@@ -659,6 +669,9 @@ export class RealtimeEngine implements VoiceEngine {
     const holdForTools = (nth: 1 | 2) => {
       if (nth === 1) holdTimer = null; else holdAgainTimer = null;
       if (!outstanding.size || ending || callerTalking() || held_ >= nth) return;
+      // words are playing (an acknowledgement before the tool call): the clock starts again when they end
+      // (a few times at most: a lost stop event never keeps a hold line from going)
+      if (audioPlaying && holdRearms++ < 3) { armHold(); return; }
       // "One moment." once a turn: after the reply's own or the acknowledgement's, a thank-you instead (T9)
       const said = held_ > 0 || acked || /\b(?:one moment|un momento)\b/i.test(replyText);
       held_ = nth;
@@ -762,6 +775,8 @@ export class RealtimeEngine implements VoiceEngine {
           clearTalkCap();
           acked = false;
           held_ = 0;
+          quietSince = ms();
+          holdRearms = 0;
           // the tools path: the turn's note right after the caller's words, where the model weighs it most (batch 1b:
           // a rule in the session prompt alone still let it say "let me check..." before most tool calls)
           if (toolsPath) turnNote();
@@ -862,11 +877,13 @@ export class RealtimeEngine implements VoiceEngine {
         // the caller's line starts playing the assistant's audio (WebRTC and phone calls): the runner's first audio
         case 'output_audio_buffer.started':
           audioPlaying = true;
+          quietSince = null;
           emit({ type: 'session.output_audio.delta', event_id: id(e), delta: '' });
           return;
         case 'output_audio_buffer.stopped':
         case 'output_audio_buffer.cleared':
           audioPlaying = false;
+          quietSince = ms();
           return;
         case 'response.done': {
           spoken(e, true);
@@ -887,8 +904,7 @@ export class RealtimeEngine implements VoiceEngine {
             gate.waitForTools();
             toolsTimer ??= setTimeout(() => { toolsTimer = null; gate.toolsDone(); }, TOOL_RESULT_WAIT_MS);
             // slow results are never silence: a hold line, then a thank-you, each once (T4)
-            holdTimer ??= setTimeout(() => holdForTools(1), TOOLS_HOLD_AFTER_MS);
-            holdAgainTimer ??= setTimeout(() => holdForTools(2), TOOLS_HOLD_AGAIN_MS);
+            armHold();
             const call: SidebandEvent = { type: 'session.tool_call', event_id: id(e), call_id: e.call_id, name: e.name, arguments: typeof e.arguments === 'string' ? e.arguments : '{}' };
             // a lookup reads nothing the caller just said, so it runs at once; anything that may act on their words (a
             // yes to a read-back, a booking, a text, a transfer) waits for their words to be transcribed, as before
