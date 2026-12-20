@@ -242,6 +242,23 @@ describe('CF2: every write refuses without a clear yes to its own read-back', ()
     expect(said(out)).toMatch(/The first opening next week is Friday, October 9/);
   });
 
+  it('path A 1202: "Now I need the vaccines" searches vaccines, even when a sick visit is passed from earlier in the call', async () => {
+    const c = await w.call('+17205550172', { clinic });
+    c.caller('Hi, Linh Nguyen, about Biscuit.');
+    await c.delegate([{ tool: 'verify_caller', args: { owner_name: 'Linh Nguyen', pet_name: 'Biscuit' } }]);
+    c.caller('Now I need the vaccines. Do you have any other doctor except Dr. Ruiz? Dr. Bell on Wednesday.');
+    const out = await c.delegate([{ tool: 'find_slots', args: { visit_type_id: 'vt_sick', provider_id: null, from_date: null, part_of_day: 'any' } }]);
+    expect(out.errors).toEqual([null]);
+    expect([...c.state.offered.values()].every((x) => x.visitTypeId === 'vt_vaccines')).toBe(true);
+    // the visit the caller names, passed as it is, is kept
+    const d = await w.call('+17205550172', { clinic });
+    d.caller('Hi, Linh Nguyen, about Biscuit.');
+    await d.delegate([{ tool: 'verify_caller', args: { owner_name: 'Linh Nguyen', pet_name: 'Biscuit' } }]);
+    d.caller('Biscuit is sick, he is coughing. Anything on Wednesday?');
+    await d.delegate([{ tool: 'find_slots', args: { visit_type_id: 'vt_sick', provider_id: null, from_date: '2026-09-30', part_of_day: 'any' } }]);
+    expect([...d.state.offered.values()].every((x) => x.visitTypeId === 'vt_sick')).toBe(true);
+  });
+
   it('QA-1219-4: "a checkup next week" searches from next Monday, never today or tomorrow', async () => {
     const c = await w.call('+17205550172', { clinic });
     c.caller('Hi, Linh Nguyen. Mochi needs a sick visit next week.');

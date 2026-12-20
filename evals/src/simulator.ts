@@ -459,10 +459,26 @@ export async function playScenario(db: Database, cipher: PhiCipher, patientIds: 
         agent.onAgentTranscript(line, clock, clock + 500);
         if (livePlanner) transcript.push({ speaker: 'assistant', text: line });
       }
+      // a guard on what was said (a claim with no tool, a request passed over) starts a reply of its own on a call (the
+      // runner sends it to the voice): live, it is played here too, once, so a scenario hears what a caller would
+      const guards: string[] = [];
       for (const o of out) if (o.type === 'commentary') {
         clock += 1500;
-        agent.onAgentTranscript(o.content, clock, clock + 1000);
-        if (livePlanner) transcript.push({ speaker: 'assistant', text: o.content });
+        const g = agent.onAgentTranscript(o.content, clock, clock + 1000);
+        if (livePlanner) {
+          transcript.push({ speaker: 'assistant', text: o.content });
+          guards.push(...g.flatMap((x) => (x.type === 'instructions' && !x.context ? [x.content] : [])));
+        }
+      }
+      if (livePlanner && guards.length && !over()) {
+        queue.push({ plan: (input, execute) => livePlanner.plan({ ...input, notes: guards }, execute) });
+        const more = await agent.onDelegation(`item_${++delegations}`);
+        outbound.push(...more);
+        for (const o of more) if (o.type === 'commentary') {
+          clock += 1500;
+          agent.onAgentTranscript(o.content, clock, clock + 1000);
+          transcript.push({ speaker: 'assistant', text: o.content });
+        }
       }
       if (state.pending) lastReadback = state.pending.readback;
       await say();

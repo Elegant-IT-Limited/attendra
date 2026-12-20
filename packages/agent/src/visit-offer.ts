@@ -65,3 +65,19 @@ export function visitSharesTopic(v: VisitType, asked: string): boolean {
   return askedTopicWords(asked).some((w) => own.has(w));
 }
 
+
+/**
+ * The one bookable visit the caller's words name ("the vaccines", "a dental check"), or null when they name none or
+ * more than one: the search is then the model's.
+ */
+export function visitNamedIn(clinic: Pick<ClinicConfig, 'visitTypes'>, words: string, patient: { isNew?: boolean } | null): VisitType | null {
+  const asked = askedTopicWords(words);
+  if (!asked.length) return null;
+  // "vaccines" names the "vaccine appointment": a shared start of five letters or more is the same word
+  const same = (a: string, b: string) => a === b || (Math.min(a.length, b.length) >= 5 && (a.startsWith(b) || b.startsWith(a)));
+  const named = bookableVisits(clinic, patient).filter((v) => {
+    const own = nameWords([v.name, ...Object.values(v.names ?? {})].join(' '));
+    return asked.some((w) => own.some((o) => same(w, o)));
+  });
+  return named.length === 1 ? named[0]! : null;
+}

@@ -10,7 +10,7 @@ import { excerptFor, handoffFor, type HandoffEvent, lastSteps, noteNames, reason
 import { answerTo, BORDERLINE, confirmsCleared, doneAfterEmergency, justAsking, type EmergencyCase, lastQuestionIsOurs, MILD, pastAndFineNow, SEVERE, saysSevere, staffNote } from './flow/emergency';
 import { namedIn, asksEmergencyHandling, askedAboutRecording, askedIfHuman, asksIfHeard, askedWhy, heardLine, saysMoreThanHeard, claimsIn, DISPUTE_NOTE, disputes, humanLine, notInTheClinicsLanguages, recordingLine, saysTextsNotArriving, sideTalkLine, textsNotArrivingNote, WHY } from './flow/guards';
 import { outOfScopeLine } from '@attendra/knowledge/scope';
-import { isVoiceTool, shapeForVoice, stepFor, type VoiceToolOutput } from './flow/voice-tools';
+import { isVoiceTool, shapeForVoice, type VoiceToolOutput } from './flow/voice-tools';
 import { asksHours, type Backend, type CallContext, dropDeclined, readbackQuestion, runTool, textOfferAfter, type ToolResult } from './tools';
 
 
@@ -1137,15 +1137,25 @@ export class CallAgent {
    */
   private ignoredRequest(reply: string): Outbound | null {
     const s = this.state;
-    const closers = [PACKS.en.spoken.anythingElse, PACKS.es.spoken.anythingElse].map(plainWords);
-    if (!closers.includes(plainWords(reply))) return null;
     if (s.toolLog.length > this.toolsAtReply || s.ending || s.emergencyLocked) return null;
     const callerAt = s.turns.findLastIndex((t) => t.speaker === 'caller');
     const words = callerAt >= 0 ? s.turns[callerAt]!.text.trim() : '';
+    const ran = s.toolLog.slice(this.toolsAtPrevReply, this.toolsAtReply).map((t) => t.name);
+    // a text asked for is the text tool's to decide (what goes, to which number, or why not), never the voice's: "You can
+    // send me text." answered "Directions or our hours?", and "¿me lo manda por mensaje?" answered "I can't send that as a
+    // text from here" (path A 1204, 1208). Once the reply has asked or refused, it is told to call send_text
+    // (a change just made sends its own confirmation: "book it and send me the text" is that text)
+    const textAsked = asksForText(words) && !ran.includes('send_text') && !ran.includes('commit_pending');
+    if (textAsked && /\?\s*$|\b(?:can'?t|cannot|unable to|no puedo|no es posible)\b/i.test(reply) && !s.guardsSaid.has(`text_tool:${callerAt}`)) {
+      s.guardsSaid.add(`text_tool:${callerAt}`);
+      this.log.warn({ call_id: this.ctx.callId }, 'a text was asked for and the reply did not use the text tool');
+      return { type: 'instructions', delegationId: null, content: 'The caller asked for a text. Call send_text now: kind answer with ref null sends what you last told them (the address is directions). Say only what it gives you.' };
+    }
+    const closers = [PACKS.en.spoken.anythingElse, PACKS.es.spoken.anythingElse].map(plainWords);
+    if (!closers.includes(plainWords(reply))) return null;
     // passed over: no tool ran for this reply, or the caller asked for a text and only a lookup ran (the address looked
     // up, then "anything else?": the caller-ID smoke, 2026-12-20)
-    const ran = s.toolLog.slice(this.toolsAtPrevReply, this.toolsAtReply).map((t) => t.name);
-    if (ran.length && !(asksForText(words) && !ran.includes('send_text'))) return null;
+    if (ran.length && !textAsked) return null;
     if (!words || words.split(/\s+/).length < 3 || CLOSING_WORDS.test(words.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim()) || s.guardsSaid.has(`ignored:${callerAt}`)) return null;
     s.guardsSaid.add(`ignored:${callerAt}`);
     this.log.warn({ call_id: this.ctx.callId }, 'the reply passed over the caller\'s request');
@@ -1289,8 +1299,8 @@ export class CallAgent {
    */
   async onToolCall(name: string, rawArgs: unknown): Promise<{ output: VoiceToolOutput; controls: Outbound[] }> {
     const s = this.state;
-    // a code with nothing to say, with its step (TOOL_CODES)
-    const quiet = (code: string) => ({ output: { ok: false, code, data: {}, stage: flowStage(s, this.flow), ...stepFor(code) }, controls: [] as Outbound[] });
+    // a code with nothing to say: what each means is in the prompt (TOOL_CODES), never prose in the result (G7)
+    const quiet = (code: string) => ({ output: { ok: false, code, data: {}, stage: flowStage(s, this.flow) }, controls: [] as Outbound[] });
     if (s.ending) return quiet('call_ending');
     if (this.justHeardAnimalScript()) return quiet('emergency_script_just_said');
     if (!isVoiceTool(name)) return quiet('unknown_tool');
