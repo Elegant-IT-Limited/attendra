@@ -18,7 +18,7 @@ import { type ConfirmTool, heardAnswer, keyOf, stageWrite, writeStep } from './f
 import { householdNames } from './flow/voice-tools';
 import type { CallState } from './call-state';
 import { answerForAsked, answersFromFaqs, asksIfOffered } from './knowledge';
-import { askedVisitWords, asksWhatVisits, bookableVisits, closestVisits, visitChoicesIn, visitSharesTopic } from './visit-offer';
+import { askedVisitWords, asksWhatVisits, bookableVisits, closestVisits, visitChoicesIn, visitNamedIn, visitSharesTopic } from './visit-offer';
 import { namedIn, asksAboutTraining, asksAboutVets, asksEmergencyHandling, asksWhichVet, offersCallback, requestHeldForPrivacy, saysTextsNotArriving, textsNotArrivingNote, withoutMeaningAsk } from './flow/guards';
 import { offerInSpokenOrder, pickedByWords, pickFromOffer } from './flow/offer-pick';
 import { ordinalIn, type UpcomingVisit, visitChangedLine, visitMeant, vetsNamedIn, whichVisitLine, whichVisitShort } from './flow/visit-pick';
@@ -1289,6 +1289,13 @@ async function toolCall(name: ToolName, rawArgs: unknown, state: CallState, ctx:
     }
 
     case 'find_slots': {
+      // the visit the caller names now, in their words, over one carried from earlier in the call: "Now I need the
+      // vaccines... Dr. Bell on Wednesday" after a sick visit was searched as a sick visit and booked as one (path A 1202)
+      const namedNow = visitNamedIn(clinic, state.lastTurn('caller'), state.verifiedPatient);
+      if (namedNow && namedNow.id !== args.visit_type_id) {
+        const passed = clinic.visitTypes.find((v) => v.id === args.visit_type_id);
+        if (!passed || !visitSharesTopic(passed, state.lastTurn('caller'))) args.visit_type_id = namedNow.id;
+      }
       const visitType = clinic.visitTypes.find((v) => v.id === args.visit_type_id);
       if (!visitType) return visitNotOffered(String(args.visit_type_id), state, clinic, lang);
       // the clinic books this one itself: a request for the team, never a time from the assistant

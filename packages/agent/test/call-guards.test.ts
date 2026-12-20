@@ -12,6 +12,7 @@ beforeAll(async () => { w = await world(seedRiverbend); }, 60_000);
 afterAll(() => w.t.close());
 
 const open = { ...RIVERBEND_CLINIC, afterHours: 'book' as const };
+const said = (out: { results: { data: Record<string, unknown> }[] }) => out.results.map((r) => ['say', 'spoken', 'say_as'].map((k) => r.data[k]).filter((x) => typeof x === 'string').join(' ')).join(' ');
 const instructions = (out: { type: string; content?: string }[]) => out.filter((o) => o.type === 'instructions').map((o) => o.content ?? '').join(' ');
 
 describe('the guards on the caller\'s words', () => {
@@ -123,7 +124,8 @@ describe('no result without a tool', () => {
     c.agent.onAgentTranscript('Thanks, I found Biscuit. How can I help?', 3000, 4000);
     c.caller("Could you text me the clinic's address?");
     const out = c.agent.onAgentTranscript('Is there anything else I can help you with?', 6000, 7000);
-    expect(instructions(out)).toContain('"Could you text me the clinic\'s address?". You have not answered it.');
+    // a text asked for: the text tool's to answer
+    expect(instructions(out)).toContain('Call send_text now');
     // said again for the same words: not repeated
     c.caller('Hello?');
     expect(instructions(c.agent.onAgentTranscript('Is there anything else I can help you with?', 9000, 10_000))).not.toContain('You have not answered it');
@@ -143,7 +145,34 @@ describe('no result without a tool', () => {
     f.agent.onAgentTranscript('How can I help?', 1000, 2000);
     f.caller("Could you text me the clinic's address?");
     await f.delegate([{ tool: 'get_clinic_info', args: { question: 'What is the clinic address?', date: null } }]);
-    expect(instructions(f.agent.onAgentTranscript('Is there anything else I can help you with?', 5000, 6000))).toContain('You have not answered it');
+    expect(instructions(f.agent.onAgentTranscript('Is there anything else I can help you with?', 5000, 6000))).toContain('Call send_text now');
+    // any other request passed over with only the closer: their words, and answer them
+    const g = await w.call('+17205550172', { clinic: open });
+    g.agent.onAgentTranscript('How can I help?', 1000, 2000);
+    g.caller('What vaccines does Biscuit need this year?');
+    expect(instructions(g.agent.onAgentTranscript('Is there anything else I can help you with?', 3000, 4000))).toContain('"What vaccines does Biscuit need this year?". You have not answered it.');
+  });
+
+  it('path A 1204, 1208: a text asked for and answered by the voice with a question or a refusal is sent to the text tool, once; never after a change just made', async () => {
+    const c = await w.call('+17205550172', { clinic: open });
+    c.agent.onAgentTranscript("We're at 88 Riverbend Road, Denver.", 1000, 2000);
+    c.caller('You can send me text.');
+    expect(instructions(c.agent.onAgentTranscript('What would you like in the text, directions or our hours?', 3000, 4000))).toContain('Call send_text now');
+    c.caller('The address.');
+    expect(instructions(c.agent.onAgentTranscript('Sure.', 5000, 5500))).toBe('');
+    const es = await w.call('+17205550172', { clinic: open });
+    es.agent.onAgentTranscript('Dr. Ruiz atiende perros y gatos.', 1000, 2000);
+    es.caller('¿Me lo puede mandar por mensaje de texto?');
+    expect(instructions(es.agent.onAgentTranscript('No puedo enviar eso por mensaje desde aquí.', 3000, 4000))).toContain('Call send_text now');
+    // "book it and send me the text": the booking's own confirmation is that text
+    const b = await w.call('+17205550172', { clinic: open });
+    b.caller('Hi, Linh Nguyen. Can Biscuit come in Thursday for a sick visit?');
+    await b.delegate([{ tool: 'verify_caller', args: { owner_name: 'Linh Nguyen', pet_name: 'Biscuit' } }, { tool: 'find_slots', args: { visit_type_id: 'vt_sick', provider_id: null, from_date: '2026-10-01', part_of_day: 'any' } }]);
+    b.caller('The first one.');
+    b.agent.onAgentTranscript(said(await b.delegate([{ tool: 'propose_booking', args: () => ({ slot_id: [...b.state.offered.keys()][0]!, replaces_appointment_id: null }) }])), 4000, 5000);
+    b.caller('Yeah, book it and send me the text.');
+    await b.delegate([{ tool: 'commit_pending', args: { caller_answer: 'yes' } }]);
+    expect(instructions(b.agent.onAgentTranscript("All set, that's booked. Is there anything else I can help you with?", 7000, 8000))).not.toContain('Call send_text now');
   });
 
   it('a vet\'s day said before any lookup is a claim; after a slot search it is the schedule (batch 1c, live runs)', async () => {
