@@ -3,7 +3,7 @@ import { DEMO_CLINIC, RIVERBEND_CLINIC, zonedInstant } from '@attendra/core';
 import { createLogger } from '@attendra/observability';
 import { Writable } from 'node:stream';
 import { describe, expect, it, vi } from 'vitest';
-import { CALLER_TALKING_MAX_MS, CallRunner, HOLD_LINE, TOOLS_HOLD_AFTER_MS, NOT_UNDERSTOOD, RealtimeEngine, type RealtimeSocket, type Sideband, type SidebandEvent, type VoiceEngine } from '../src';
+import { ACK_SAID_NOTE, CALLER_TALKING_MAX_MS, CallRunner, HOLD_LINE, TOOLS_HOLD_AFTER_MS, NOT_UNDERSTOOD, RealtimeEngine, type RealtimeSocket, type Sideband, type SidebandEvent, type VoiceEngine } from '../src';
 
 // A tester's 14-minute call on the demo clinic (2026-11-24): silences of 13, 17 and 20 s that the call page showed as
 // "Longest wait 2.6 s", an opening reply that started "Sorry for the wait. One If ..." and said a sentence twice, and
@@ -162,6 +162,30 @@ describe('T4: what can hold a reply, each with a cap', () => {
     expect(holds()).toHaveLength(0);
     vi.advanceTimersByTime(200);
     expect(holds()).toHaveLength(1);
+    vi.useRealTimers();
+  });
+
+  it('path A 1202: words the reply said restart the clock with no audio events, and after a hold line the answer adds no "Sure."', async () => {
+    vi.useFakeTimers();
+    const { s, sideband } = await engineFor('rtc_n2');
+    turn(s, 'i1', 'Do you have any time tomorrow with Dr. Ruiz?');
+    const start = s.sent.length;
+    const holds = () => creates(s, start).filter((x) => (x.response as { instructions?: string } | undefined)?.instructions === HOLD_LINE);
+    vi.advanceTimersByTime(1000);
+    // "Sure." and a tool call in one reply, with no audio buffer events (an eval socket)
+    s.play({ type: 'response.created', event_id: 'w_rc' });
+    s.play({ type: 'response.output_audio_transcript.delta', event_id: 'w_d', delta: 'Sure.' });
+    s.play({ type: 'response.function_call_arguments.done', event_id: 'w_f', call_id: 'call_w', name: 'find_slots', arguments: '{}' });
+    s.play({ type: 'response.done', event_id: 'w_rd' });
+    vi.advanceTimersByTime(TOOLS_HOLD_AFTER_MS - 100);
+    expect(holds()).toHaveLength(0);
+    vi.advanceTimersByTime(200);
+    expect(holds()).toHaveLength(1);
+    s.play({ type: 'response.created', event_id: 'h_rc' });
+    s.play({ type: 'response.done', event_id: 'h_rd' });
+    sideband.send({ type: 'tool.result', event_id: 'r_w', call_id: 'call_w', output: '{"ok":true}' } as never);
+    const notes = s.sent.slice(start).filter((x) => x.type === 'conversation.item.create' && JSON.stringify(x).includes(ACK_SAID_NOTE.slice(0, 40)));
+    expect(notes).toHaveLength(1);
     vi.useRealTimers();
   });
 });

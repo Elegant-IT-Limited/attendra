@@ -887,6 +887,13 @@ export class RealtimeEngine implements VoiceEngine {
           return;
         case 'response.done': {
           spoken(e, true);
+          // a reply with words: the silence clock starts again from its end (audio buffer events refine it when they come;
+          // without them, "Sure." said and then a hold line was "One moment.Sure." on path A, 2026-12-20)
+          if (replyText.trim() && !audioPlaying) {
+            quietSince = ms();
+            // a hold timed before these words were in is timed again from their end
+            if (outstanding.size && (holdTimer || holdAgainTimer)) { clearHoldTimers(); armHold(); }
+          }
           // what the reply cost: audio and text tokens, each with its cached part, priced per modality (call_costs)
           // each with its own event id: the runner drops an event id it has seen (the reply's own words carry this one)
           for (const u of replyUsage(this.models.get(callId) ?? this.model, (e as { response?: { usage?: RealtimeUsage } }).response?.usage)) emit({ type: 'session.model_usage', event_id: `${id(e)}_usage_${u.model}`, ...u });
@@ -970,6 +977,8 @@ export class RealtimeEngine implements VoiceEngine {
           // 0101"), so the line is not said; their turn's reply answers with everything (R3)
           if (callerTalking()) { note(CALLER_WENT_ON_NOTE); instructions = null; }
           // asked while the gate still waits for the tools: it merges with a reply the caller's words asked for meanwhile
+          // a hold line went this turn: the answer says no "Sure." or "One moment." of its own (path A 1202, 2026-12-20)
+          if (held_ > 0 && !instructions) note(ACK_SAID_NOTE);
           if (instructions) sayNext(instructions);
           else respond();
           if (endsCall) ending = true;
